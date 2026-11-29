@@ -1736,7 +1736,7 @@ git commit -m "feat(engines): add Apple SpeechAnalyzer streaming recognizer"
 - Create: `Packages/ZclackEngines/Sources/FluidAudioEngine/SpeechOnsetDetector.swift`
 - Test: `Packages/ZclackEngines/Tests/FluidAudioEngineTests/FluidAudioEngineTests.swift`
 
-API reference (verified in FluidAudio 0.18.5 source): `AsrModels.download(to:version:)`, `AsrModels.load(from:version:)`, `AsrManager(config:)`, `loadModels(_:)`, `decoderLayerCount`, `TdtDecoderState.make(decoderLayers:)`, `transcribe(_ samples: [Float], decoderState: inout TdtDecoderState) -> ASRResult` (`.text`, `.tokenTimings`), `VadManager(config:modelDirectory:)` loads from `<dir>/Models/silero-vad-coreml` and downloads if missing, `VadManager.chunkSize == 4096`, `processStreamingChunk(_:state:config:returnSeconds:timeResolution:) -> VadStreamResult` (`.state`, `.event?.kind`, `.event?.time`), `segmentSpeech(_:config:) -> [VadSegment]`, `ModelHub.offlineMode`.
+API reference (verified in FluidAudio 0.18.5 source): `AsrModels.download(to:version:)`, `AsrModels.load(from:version:)`, `AsrManager(config:)`, `loadModels(_:)`, `decoderLayerCount`, `TdtDecoderState.make(decoderLayers:)`, `transcribe(_ samples: [Float], decoderState: inout TdtDecoderState) -> ASRResult` (`.text`, `.tokenTimings`), `VadManager(config:modelDirectory:)` loads from `<dir>/Models/silero-vad` and downloads if missing, `VadManager.chunkSize == 4096`, `processStreamingChunk(_:state:config:returnSeconds:timeResolution:) -> VadStreamResult` (`.state`, `.event?.kind`, `.event?.time`), `segmentSpeech(_:config:) -> [VadSegment]`, `ModelHub.offlineMode`.
 
 **Licensing note:** FluidAudio's default traits pull a prebuilt `NemoTextProcessing.xcframework` binary plus TTS and diarization code. We disable all traits (`traits: []`) so only ASR + VAD compile. `FastClusterWrapper` and `MachTaskSelfWrapper` are still linked and get recorded in Task 12.
 
@@ -1811,8 +1811,8 @@ private func fox() throws -> [Float] {
 
 @Test func modelPathsFollowFluidAudioLayout() {
     let root = URL(filePath: "/tmp/m")
-    #expect(FluidModelFetcher.parakeetDirectory(root).path == "/tmp/m/Models/parakeet-tdt-0.6b-v3-coreml")
-    #expect(FluidModelFetcher.vadDirectory(root).path == "/tmp/m/Models/silero-vad-coreml")
+    #expect(FluidModelFetcher.parakeetDirectory(root).path == "/tmp/m/Models/parakeet-tdt-0.6b-v3")
+    #expect(FluidModelFetcher.vadDirectory(root).path == "/tmp/m/Models/silero-vad")
 }
 
 @Test(.enabled(if: integration))
@@ -1865,11 +1865,11 @@ public enum FluidEngineError: Error, Equatable {
 /// The shipping app never calls this; it bundles or imports models (ADR-004).
 public enum FluidModelFetcher {
     public static func parakeetDirectory(_ root: URL) -> URL {
-        root.appending(path: "Models/parakeet-tdt-0.6b-v3-coreml")
+        root.appending(path: "Models/parakeet-tdt-0.6b-v3")
     }
 
     public static func vadDirectory(_ root: URL) -> URL {
-        root.appending(path: "Models/silero-vad-coreml")
+        root.appending(path: "Models/silero-vad")
     }
 
     public static func fetchAll(to root: URL) async throws {
@@ -2596,7 +2596,7 @@ Expected: the owner types `y`; final line reads `Status now: installed`.
 Run: `swift run --package-path Tools/spike zclack-spike fetch-models`
 Expected: last line `Saved .../zclack-spike/models.json`. Then:
 `cat ~/Library/Application\ Support/zclack-spike/models.json && ls ~/Library/Application\ Support/zclack-spike/Models`
-Expected: five paths; `Models` contains `parakeet-tdt-0.6b-v3-coreml` and `silero-vad-coreml`.
+Expected: five paths; `Models` contains `parakeet-tdt-0.6b-v3` and `silero-vad`.
 If WhisperKit reports "Multiple models found" or "No models found" for a variant, run `curl -s https://huggingface.co/api/models/argmaxinc/whisperkit-coreml | python3 -I -c "import json,sys; print('\n'.join(s['rfilename'].split('/')[0] for s in json.load(sys.stdin)['siblings'] if s['rfilename'].endswith('config.json')))"` to list folder names, then change the variant string in `Setup.swift` to a unique suffix of the right folder.
 
 - [ ] **Step 9: Run all engine integration tests**

@@ -22,8 +22,8 @@ private func fox() throws -> [Float] {
 
 @Test func modelPathsFollowFluidAudioLayout() {
     let root = URL(filePath: "/tmp/m")
-    #expect(FluidModelFetcher.parakeetDirectory(root).path == "/tmp/m/Models/parakeet-tdt-0.6b-v3-coreml")
-    #expect(FluidModelFetcher.vadDirectory(root).path == "/tmp/m/Models/silero-vad-coreml")
+    #expect(FluidModelFetcher.parakeetDirectory(root).path == "/tmp/m/Models/parakeet-tdt-0.6b-v3")
+    #expect(FluidModelFetcher.vadDirectory(root).path == "/tmp/m/Models/silero-vad")
 }
 
 @Test(.enabled(if: integration))

@@ -9,11 +9,11 @@ public enum FluidEngineError: Error, Equatable {
 /// The shipping app never calls this; it bundles or imports models (ADR-004).
 public enum FluidModelFetcher {
     public static func parakeetDirectory(_ root: URL) -> URL {
-        root.appending(path: "Models/parakeet-tdt-0.6b-v3-coreml")
+        root.appending(path: "Models/parakeet-tdt-0.6b-v3")
     }
 
     public static func vadDirectory(_ root: URL) -> URL {
-        root.appending(path: "Models/silero-vad-coreml")
+        root.appending(path: "Models/silero-vad")
     }
 
     public static func fetchAll(to root: URL) async throws {
