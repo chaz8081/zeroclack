@@ -16,6 +16,9 @@ public enum AppleSpeechError: Error, Equatable {
 public struct AppleStreamingRecognizer: StreamingRecognizer {
     public let locale: Locale
 
+    /// Keep the model resident so per-utterance latency excludes model load.
+    let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
+
     public init(locale: Locale = Locale(identifier: "en-US")) {
         self.locale = locale
     }
@@ -47,6 +50,13 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
             throw AppleSpeechError.unsupportedLocale(locale.identifier)
         }
         guard await assetStatus() == .installed else { throw AppleSpeechError.assetsNotInstalled }
+
+        // Warm up: load the model now (cold-load cost belongs to prepare, not run).
+        let warmupTranscriber = makeTranscriber()
+        let warmup = SpeechAnalyzer(modules: [warmupTranscriber], options: options)
+        let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [warmupTranscriber])
+        try await warmup.prepareToAnalyze(in: format)
+        await warmup.cancelAndFinishNow()
     }
 
     public func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (RecognitionEvent) -> Void) async throws {
@@ -54,7 +64,7 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw AppleSpeechError.noCompatibleAudioFormat
         }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let analyzer = SpeechAnalyzer(modules: [transcriber], options: options)
         try await analyzer.prepareToAnalyze(in: format)
         let converter = try PCMConverter(from: AudioFormats.pipeline, to: format)
 
