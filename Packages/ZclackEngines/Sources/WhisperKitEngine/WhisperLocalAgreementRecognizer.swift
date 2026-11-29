@@ -113,7 +113,7 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
             let audioEnd = bufferStart + Double(buffer.count) / sampleRate
 
             // An empty decode (silence, suppressed hallucination) must not erase the pending hypothesis.
-            let words = try await decode(buffer, bufferStart)
+            let words = Self.droppingFutureWords(try await decode(buffer, bufferStart), offset: bufferStart, sampleCount: buffer.count)
             if !words.isEmpty {
                 confirm(agreement.insert(words))
                 // Like Apple's volatile results: the hypothesis is only the unconfirmed tail.
@@ -134,10 +134,18 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
         }
         drain()
         if !buffer.isEmpty {
-            let words = try await decode(buffer, bufferStart)
+            let words = Self.droppingFutureWords(try await decode(buffer, bufferStart), offset: bufferStart, sampleCount: buffer.count)
             if !words.isEmpty { confirm(agreement.insert(words)) }
         }
         confirm(agreement.flush())
+    }
+
+    /// Drops words that start after the decoded audio ends (plus 0.5 s of slack). Whisper can emit
+    /// bogus far-future timestamps; once committed, such a word would advance `committedEnd` past
+    /// all real speech and LocalAgreement would discard every later word.
+    static func droppingFutureWords(_ words: [TimedWord], offset: TimeInterval, sampleCount: Int) -> [TimedWord] {
+        let limit = offset + Double(sampleCount) / Double(ZclackCore.AudioChunk.sampleRate) + 0.5
+        return words.filter { $0.span.start <= limit }
     }
 
     /// Whisper's usual silence guard is the no-speech probability, but WhisperKit hard-codes
