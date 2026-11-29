@@ -69,17 +69,28 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
             }
         }
 
-        let inputs = AsyncStream<AnalyzerInput> { continuation in
+        let exactRate = format.sampleRate == 16_000
+        let inputs = AsyncThrowingStream<AnalyzerInput, Error> { continuation in
             let feeder = Task {
-                for await chunk in audio {
-                    guard let buffer = try? converter.convert(.make(samples: chunk.samples)),
-                          buffer.frameLength > 0 else { continue }
-                    continuation.yield(AnalyzerInput(buffer: buffer))
+                do {
+                    for await chunk in audio {
+                        let buffer = try converter.convert(.make(samples: chunk.samples))
+                        guard buffer.frameLength > 0 else { continue }
+                        if exactRate {
+                            let start = CMTime(value: CMTimeValue(chunk.startSample), timescale: 16_000)
+                            continuation.yield(AnalyzerInput(buffer: buffer, bufferStartTime: start))
+                        } else {
+                            continuation.yield(AnalyzerInput(buffer: buffer))
+                        }
+                    }
+                    let tail = try converter.convert(.make(samples: []), isFinal: true)
+                    if tail.frameLength > 0 {
+                        continuation.yield(AnalyzerInput(buffer: tail))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                if let tail = try? converter.convert(.make(samples: []), isFinal: true), tail.frameLength > 0 {
-                    continuation.yield(AnalyzerInput(buffer: tail))
-                }
-                continuation.finish()
             }
             continuation.onTermination = { _ in feeder.cancel() }
         }
