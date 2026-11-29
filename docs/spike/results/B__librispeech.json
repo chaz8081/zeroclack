@@ -1,0 +1,45 @@
+{
+  "audioSeconds" : 15.190000000000001,
+  "coldLoad" : 20.218389291,
+  "cpuSeconds" : 1.7508660000000003,
+  "date" : "2026-11-29T20:30:05Z",
+  "externalCPUSeconds" : 0,
+  "modelSizeMB" : 0,
+  "peakMemDeltaMB" : 52.422218322753906,
+  "pipeline" : "B",
+  "realtime" : true,
+  "rows" : [
+    {
+      "confirmLatencies" : [
+        0.2651320409999993
+      ],
+      "duration" : 10.435,
+      "errors" : 0,
+      "firstWord" : 0.6070109159999999,
+      "hypothesis" : "He hoped there would be stew for dinner, turnips and carrots and bruised potatoes, and fat mutton pieces to be ladled out in thick, peppered, flour fattened sauce.",
+      "id" : "1089-134686-0000",
+      "onset" : 0.512,
+      "reference" : "he hoped there would be stew for dinner turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick peppered flour fattened sauce",
+      "referenceWords" : 28,
+      "stopToFinal" : 0.16658341599999993
+    },
+    {
+      "confirmLatencies" : [
+
+      ],
+      "duration" : 4.755,
+      "errors" : 12,
+      "firstWord" : 0.6173804169999999,
+      "hypothesis" : "",
+      "id" : "1089-134691-0014",
+      "onset" : 0.512,
+      "reference" : "the phrase and the day and the scene harmonized in a chord",
+      "referenceWords" : 12,
+      "stopToFinal" : 0.060055457999999895
+    }
+  ],
+  "set" : "librispeech",
+  "watchedProcesses" : [
+
+  ]
+}

@@ -1,0 +1,55 @@
+import Foundation
+import ZclackCore
+
+func generateReport() throws {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let files = try FileManager.default.contentsOfDirectory(at: Paths.results, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "json" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    let runs = try files.map { try decoder.decode(RunResult.self, from: Data(contentsOf: $0)) }
+
+    var table = """
+    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm p50 / p90 (s) | Stop→final p50 / p90 (s) | Cold load (s) | Peak mem Δ (MB) | CPU s / audio s | Ext. CPU s | Model size (MB) |
+    |---|---|---|---|---|---|---|---|---|---|---|---|
+
+    """
+    for run in runs {
+        let wer = run.rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
+        let first = run.rows.compactMap(\.firstWord)
+        let confirms = run.rows.flatMap(\.confirmLatencies)
+        let stops = run.rows.map(\.stopToFinal)
+        let cells: [String] = [
+            run.pipeline,
+            run.set,
+            String(run.rows.count),
+            String(format: "%.2f%%", wer.rate * 100),
+            pair(first),
+            pair(confirms),
+            pair(stops),
+            String(format: "%.2f", run.coldLoad),
+            String(format: "%.0f", run.peakMemDeltaMB),
+            String(format: "%.2f", run.audioSeconds > 0 ? run.cpuSeconds / run.audioSeconds : 0),
+            run.watchedProcesses.isEmpty ? "–" : String(format: "%.1f", run.externalCPUSeconds),
+            run.modelSizeMB.map { String(format: "%.0f", $0) } ?? "OS-managed",
+        ]
+        table += "| " + cells.joined(separator: " | ") + " |\n"
+    }
+    if runs.contains(where: { !$0.realtime }) {
+        table += "\nRuns marked fast (not real-time) have meaningless latency columns.\n"
+    }
+
+    var report = try String(contentsOf: Paths.report, encoding: .utf8)
+    guard let start = report.range(of: "<!-- results:start -->"),
+          let end = report.range(of: "<!-- results:end -->") else {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+    report.replaceSubrange(start.upperBound..<end.lowerBound, with: "\n" + table + "\n")
+    try report.write(to: Paths.report, atomically: true, encoding: .utf8)
+    print("Updated \(Paths.report.path) with \(runs.count) runs")
+}
+
+private func pair(_ values: [Double]) -> String {
+    guard let p50 = Stats.median(values), let p90 = Stats.percentile(values, 90) else { return "–" }
+    return String(format: "%.2f / %.2f", p50, p90)
+}

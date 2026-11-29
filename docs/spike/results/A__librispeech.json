@@ -1,0 +1,86 @@
+{
+  "audioSeconds" : 36.215,
+  "coldLoad" : 0.077955208,
+  "cpuSeconds" : 0.5287199999999999,
+  "date" : "2026-11-29T20:32:54Z",
+  "externalCPUSeconds" : 0,
+  "peakMemDeltaMB" : 2.781341552734375,
+  "pipeline" : "A",
+  "realtime" : true,
+  "rows" : [
+    {
+      "confirmLatencies" : [
+        0.19790991599999863
+      ],
+      "duration" : 10.435,
+      "errors" : 1,
+      "firstWord" : 0.6057561250000001,
+      "hypothesis" : "He hoped there would be stew for dinner, turnips, and carrots, and bruised potatoes, and fat mutton pieces to be ladled out in thick peppered flower, fattened sauce.",
+      "id" : "1089-134686-0000",
+      "onset" : 0.512,
+      "reference" : "he hoped there would be stew for dinner turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick peppered flour fattened sauce",
+      "referenceWords" : 28,
+      "stopToFinal" : 0.20133283300000038
+    },
+    {
+      "confirmLatencies" : [
+        0.05941954199999966
+      ],
+      "duration" : 4.755,
+      "errors" : 2,
+      "firstWord" : 0.613337708,
+      "hypothesis" : "The phrase and the day and the scene harmonized in accord.",
+      "id" : "1089-134691-0014",
+      "onset" : 0.512,
+      "reference" : "the phrase and the day and the scene harmonized in a chord",
+      "referenceWords" : 12,
+      "stopToFinal" : 0.06116825000000059
+    },
+    {
+      "confirmLatencies" : [
+        0.050875000000000004
+      ],
+      "duration" : 3.23,
+      "errors" : 0,
+      "firstWord" : 0.6028527079999999,
+      "hypothesis" : "The crampness and the poverty are all intended.",
+      "id" : "1188-133604-0040",
+      "onset" : 0.512,
+      "reference" : "the crampness and the poverty are all intended",
+      "referenceWords" : 8,
+      "stopToFinal" : 0.05277820799999988
+    },
+    {
+      "confirmLatencies" : [
+        0.08092399999999955
+      ],
+      "duration" : 5.075,
+      "errors" : 0,
+      "firstWord" : 0.8628905840000001,
+      "hypothesis" : "Well, if I don't know who she was in love with, I know who he was.",
+      "id" : "121-127105-0022",
+      "onset" : 0.256,
+      "reference" : "well if i don't know who she was in love with i know who he was",
+      "referenceWords" : 16,
+      "stopToFinal" : 0.08302758399999988
+    },
+    {
+      "confirmLatencies" : [
+        0.2859861660000007
+      ],
+      "duration" : 12.72,
+      "errors" : 0,
+      "firstWord" : 0.8659551249999999,
+      "hypothesis" : "Pearl accordingly ran to the bow window at the further end of the hall, and looked along the vista of a garden walk, carpeted with closely shaven grass, and bordered with some rude and immature attempt at shrubbery.",
+      "id" : "1221-135767-0021",
+      "onset" : 0.256,
+      "reference" : "pearl accordingly ran to the bow window at the further end of the hall and looked along the vista of a garden walk carpeted with closely shaven grass and bordered with some rude and immature attempt at shrubbery",
+      "referenceWords" : 38,
+      "stopToFinal" : 0.22952466599999966
+    }
+  ],
+  "set" : "librispeech",
+  "watchedProcesses" : [
+
+  ]
+}
