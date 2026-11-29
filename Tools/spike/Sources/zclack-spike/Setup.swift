@@ -22,12 +22,22 @@ func fetchModels() async throws {
     print("Saved \(ModelManifest.url.path)")
 }
 
-/// Asks before letting macOS download Apple's speech model.
+/// Asks before letting macOS download Apple's speech model. Does nothing if already installed.
 func installAppleAssets() async throws {
     let recognizer = AppleStreamingRecognizer()
-    print("Apple speech asset status: \(await recognizer.assetStatus())")
-    print("macOS will download the en-US speech model from Apple. zclack-spike itself makes no network request. Continue? [y/N]")
-    guard readLine()?.lowercased() == "y" else {
+    let status = await recognizer.assetStatus()
+    guard status != .installed else {
+        print("Apple en-US speech assets are already installed for this app. Nothing to do.")
+        return
+    }
+    print("Apple speech asset status: \(status)")
+    print("""
+    macOS will download the en-US speech model from Apple once and reserve it for this app \
+    (a persistent reservation that keeps the model installed). The download is done by macOS; \
+    zclack-spike itself makes no network request. Continue? [y/N]
+    """)
+    let answer = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard answer == "y" || answer == "yes" else {
         print("Skipped.")
         return
     }
