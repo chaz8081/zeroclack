@@ -10,6 +10,9 @@ import Testing
     ("pi is 3.14", ["pi", "is", "three", "point", "fourteen"]),
     ("'quoted'", ["quoted"]),
     ("   ", []),
+    ("hello\u{2014}world", ["hello", "world"]),
+    ("pages 3\u{2013}5", ["pages", "three", "five"]),
+    ("and/or", ["and", "or"]),
 ])
 func normalizesForWER(input: String, expected: [String]) {
     #expect(TextNormalizer.words(input) == expected)
