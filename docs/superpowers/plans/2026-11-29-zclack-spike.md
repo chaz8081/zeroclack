@@ -19,6 +19,7 @@ Spec: `docs/superpowers/specs/2026-11-29-zclack-design.md`
   ```bash
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
   ```
+- **`swift` on PATH is swiftly's 6.1.2 (`~/.swiftly/bin/swift`) and shadows Xcode.** Every `swift …` command in this plan must be run as `xcrun swift …` with `DEVELOPER_DIR` set, e.g. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test --package-path Packages/ZclackCore`. Plain `swift` fails with "using Swift tools version 6.2.0 but the installed version is 6.1.2".
 - Tests use Swift Testing (`import Testing`, `@Test`, `#expect`). Run with `swift test --package-path <pkg>`.
 - Integration tests that need models or Apple speech assets are gated on `ZCLACK_INTEGRATION=1` and are skipped otherwise.
 - Never add a dependency without recording it in `THIRD_PARTY_LICENSES.md` in the same commit.
