@@ -121,3 +121,29 @@ private func makeRecognizer(stepSeconds: TimeInterval = 1.0, maxBufferSeconds: T
     #expect(log.calls.count >= 2)
     #expect(Transcript.final(from: recorder.events) == "hello world")
 }
+
+@Test func bufferStaysBoundedDuringSilence() async throws {
+    let recognizer = makeRecognizer(stepSeconds: 1, maxBufferSeconds: 3)
+    let log = DecodeLog()
+    let (decoded, signal) = AsyncStream<Void>.makeStream()
+    let (audio, input) = AsyncStream<AudioChunk>.makeStream()
+
+    async let finished: Void = recognizer.stream(audio: audio, decode: { samples, offset in
+        _ = log.record(samples, offset)
+        signal.yield()
+        return []
+    }, emit: { _ in })
+
+    // Feed 10 s of silence one step at a time, waiting for each decode.
+    var decodes = decoded.makeAsyncIterator()
+    for chunk in AudioChunk.split(silence(seconds: 10), chunkSize: AudioChunk.sampleRate) {
+        input.yield(chunk)
+        await decodes.next()
+    }
+    input.finish()
+    try await finished
+
+    let longest = log.calls.map(\.sampleCount).max() ?? 0
+    // Trimmed to one step whenever it exceeds 3 s; never more than 3 s + one step.
+    #expect(longest <= 4 * AudioChunk.sampleRate, "decode sizes: \(log.calls.map(\.sampleCount))")
+}

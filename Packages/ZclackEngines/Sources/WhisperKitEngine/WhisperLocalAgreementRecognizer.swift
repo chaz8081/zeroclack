@@ -105,7 +105,10 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
 
             if audioEnd - bufferStart > maxBufferSeconds {
                 if agreement.committedEnd <= bufferStart { confirm(agreement.flush()) }
-                let cut = max(bufferStart, agreement.committedEnd)
+                // Nothing committed (e.g. silence): keep only the last step so the buffer stays bounded.
+                let cut = agreement.committedEnd > bufferStart
+                    ? agreement.committedEnd
+                    : max(bufferStart, audioEnd - stepSeconds)
                 let drop = min(buffer.count, Int(((cut - bufferStart) * sampleRate).rounded()))
                 buffer.removeFirst(drop)
                 bufferStart += Double(drop) / sampleRate
