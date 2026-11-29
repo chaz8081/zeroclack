@@ -1,0 +1,14 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+build/
+
+# Dev-only datasets (fetched by script, never committed)
+Tests/fixtures/librispeech/
+
+# Large model files (bundled at build time from a verified source)
+*.mlmodelc/
+*.mlpackage/
