@@ -53,7 +53,7 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         guard let span = input.span else {
             print("WARN \(input.item.id): no speech detected, skipped")
             rows.append(UtteranceRow(
-                id: input.item.id, duration: 0, skipped: "no speech", confirmLatencies: [], stopToFinal: 0,
+                id: input.item.id, duration: 0, skipped: "no speech", confirmLatencies: [], confirmWordLatencies: [], stopToFinal: 0,
                 referenceWords: 0, errors: 0, reference: input.item.reference, hypothesis: ""
             ))
             continue
@@ -78,6 +78,7 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         rows.append(UtteranceRow(
             id: input.item.id, duration: duration, speechStart: span.start, speechEnd: span.end,
             firstWord: latency.firstWord, confirmLatencies: latency.confirmLatencies,
+            confirmWordLatencies: confirmWordLatencies(recorder.timedEvents, speechEnd: span.end),
             stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
             firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag, referenceWords: wer.referenceWords, errors: wer.errors,
             reference: input.item.reference, hypothesis: text
