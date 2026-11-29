@@ -12,11 +12,14 @@ let package = Package(
     products: [
         .library(name: "AppleSpeechEngine", targets: ["AppleSpeechEngine"]),
         .library(name: "FluidAudioEngine", targets: ["FluidAudioEngine"]),
+        .library(name: "WhisperKitEngine", targets: ["WhisperKitEngine"]),
     ],
     dependencies: [
         .package(path: "../ZclackCore"),
         // Apache-2.0. traits: [] drops the prebuilt NemoTextProcessing binary, TTS and diarizer.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5", traits: []),
+        // MIT.
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
     ],
     targets: [
         .target(name: "AppleSpeechEngine", dependencies: core),
@@ -24,7 +27,12 @@ let package = Package(
             name: "FluidAudioEngine",
             dependencies: core + [.product(name: "FluidAudio", package: "FluidAudio")]
         ),
+        .target(
+            name: "WhisperKitEngine",
+            dependencies: core + [.product(name: "WhisperKit", package: "argmax-oss-swift")]
+        ),
         .testTarget(name: "AppleSpeechEngineTests", dependencies: ["AppleSpeechEngine"] + core),
         .testTarget(name: "FluidAudioEngineTests", dependencies: ["FluidAudioEngine"] + core),
+        .testTarget(name: "WhisperKitEngineTests", dependencies: ["WhisperKitEngine"] + core),
     ]
 )
