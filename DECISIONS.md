@@ -46,3 +46,12 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 - **Status:** Accepted
 - **Context:** FluidAudio's Nemotron streaming CoreML model is tagged `nvidia-open-model-license`, a bespoke license.
 - **Decision:** Not evaluated or adopted unless the owner approves after a terms summary.
+
+## ADR-007: FluidAudio contains model-download networking code
+- **Date:** 2026-11-29
+- **Status:** Open (resolve before shipping)
+- **Context:** FluidAudio includes a Hugging Face downloader built on `URLSession`. The spec's CI check requires the shipped binary to reference no `URLSession` symbols. FluidAudio offers `ModelHub.offlineMode = true`, which makes every download path throw.
+- **Context:** FluidAudio's `NemoTextProcessing` binary target is downloaded at package resolve time even with `traits: []`; verified not compiled or linked (verbose build log has zero references, test binary has no NemoTextProcessing symbols).
+- **Decision (spike):** Use FluidAudio 0.18.5 with `traits: []` (drops the prebuilt NemoTextProcessing binary, TTS and diarization) and `offlineMode = true` at load time. Downloads happen only in the dev-only `fetch-models` command.
+- **Options before shipping:** (a) keep FluidAudio and change the CI check to "no network entitlement + App Sandbox + offlineMode set at startup"; (b) vendor only the Apache-2.0 ASR/VAD sources we use, without the downloader, keeping FluidAudio's LICENSE and NOTICE.
+- **Consequences:** Must be decided when the spike recommends a stack that includes FluidAudio.
