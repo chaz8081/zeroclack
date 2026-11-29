@@ -11,7 +11,10 @@ struct UtteranceRow: Codable {
     /// Why the fixture was not run (e.g. "no speech"); such rows are excluded from metrics.
     var skipped: String?
     var firstWord: Double?
+    /// Legacy: wall time minus span end per confirm event (engine-specific semantics). Not reported.
     var confirmLatencies: [Double]
+    /// One sample per confirmed word; see `confirmWordLatencies(_:speechEnd:)`.
+    var confirmWordLatencies: [Double]
     /// End of audio feed to pipeline completion.
     var stopToFinal: Double
     /// Reference speech end to pipeline completion: the push-to-talk "release to text" proxy.
@@ -53,7 +56,7 @@ enum ResultsWriter {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(run).write(to: Paths.results.appending(path: "\(run.baseName).json"))
 
-        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis\n"
+        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_word_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis\n"
         for row in run.rows {
             let fields: [String] = [
                 row.id,
@@ -62,7 +65,7 @@ enum ResultsWriter {
                 fmt(row.speechStart),
                 fmt(row.speechEnd),
                 fmt(row.firstWord),
-                fmt(Stats.median(row.confirmLatencies)),
+                fmt(Stats.median(row.confirmWordLatencies)),
                 fmt(row.stopToFinal),
                 fmt(row.speechEndToFinal),
                 fmt(row.firstPull),
