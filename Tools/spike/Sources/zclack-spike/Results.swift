@@ -36,11 +36,20 @@ struct RunResult: Codable {
     var date: Date
     var realtime: Bool
     var releaseTail: Double?
-    var coldLoad: Double
+    /// Pipeline creation + prepare(), in a fresh process.
+    var loadSeconds: Double
+    /// In-process CPU during load and during the run phase (replay of all fixtures).
+    var loadCPUSeconds: Double
+    var runCPUSeconds: Double
+    /// In-process peak physical footprint minus footprint before the pipeline was created.
     var peakMemDeltaMB: Double
-    var cpuSeconds: Double
-    var externalCPUSeconds: Double
+    /// CPU of watched external processes (e.g. localspeechrecognition) during load and run.
+    var externalLoadCPUSeconds: Double
+    var externalRunCPUSeconds: Double
+    /// Sum of per-process peak physical footprints of active watched processes.
+    var externalPeakMB: Double?
     var watchedProcesses: [String]
+    var externalProcesses: [String]
     var audioSeconds: Double
     var modelSizeMB: Double?
     var rows: [UtteranceRow]

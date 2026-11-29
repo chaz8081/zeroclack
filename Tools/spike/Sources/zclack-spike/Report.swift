@@ -10,7 +10,7 @@ func generateReport() throws {
     let runs = try files.map { try decoder.decode(RunResult.self, from: Data(contentsOf: $0)) }
 
     var table = """
-    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Cold load (s) | Peak mem Δ (MB) | CPU s / audio s | Ext. CPU s | Model size (MB) |
+    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Run CPU s / audio s | Peak mem Δ (MB) | Ext. peak (MB) | Load (fresh process) (s) | Model size (MB) |
     |---|---|---|---|---|---|---|---|---|---|---|---|---|
 
     """
@@ -33,10 +33,10 @@ func generateReport() throws {
             pair(confirms),
             pair(speechEnds),
             pair(stops),
-            String(format: "%.2f", run.coldLoad),
+            String(format: "%.2f", run.audioSeconds > 0 ? (run.runCPUSeconds + run.externalRunCPUSeconds) / run.audioSeconds : 0),
             String(format: "%.0f", run.peakMemDeltaMB),
-            String(format: "%.2f", run.audioSeconds > 0 ? run.cpuSeconds / run.audioSeconds : 0),
-            run.watchedProcesses.isEmpty ? "–" : String(format: "%.1f", run.externalCPUSeconds),
+            run.externalPeakMB.map { String(format: "%.0f", $0) } ?? "–",
+            String(format: "%.2f", run.loadSeconds),
             run.modelSizeMB.map { String(format: "%.0f", $0) } ?? "OS-managed",
         ]
         table += "| " + cells.joined(separator: " | ") + " |\n"

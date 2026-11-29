@@ -6,6 +6,8 @@ usage: zclack-spike <command> [options]
   install-apple-assets               ask macOS to install Apple speech assets (asks first)
   record [--set dictation]           guided recording of fixture prompts
   run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]...
+                                     more than one pipeline: one fresh process per pipeline
+                                     --watch default: localspeechrecognition (exact process name)
   live [--pipeline B]                live mic transcription in the terminal
   report                             regenerate the results table in docs/spike/report.md
 """
@@ -28,9 +30,17 @@ do {
     case "record": try await record(setName: option("--set") ?? "dictation")
     case "run":
         let set = try FixtureSet.load(option("--set") ?? "dictation")
-        for id in try PipelineID.parse(option("--pipeline") ?? "all") {
+        let ids = try PipelineID.parse(option("--pipeline") ?? "all")
+        if ids.count > 1 {
+            let failed = runIsolated(ids, arguments: args)
+            if !failed.isEmpty {
+                FileHandle.standardError.write(Data("failed pipelines: \(failed.map(\.rawValue).joined(separator: ", "))\n".utf8))
+                exit(1)
+            }
+        } else if let id = ids.first {
+            let watch = options("--watch")
             try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
-                             realtime: !args.contains("--fast"), watch: options("--watch"))
+                             realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch)
         }
     case "report": try generateReport()
     default: print(usage)
