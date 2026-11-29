@@ -103,8 +103,30 @@ func twoPassPipelineIsReusableAcrossSessions() async throws {
 }
 
 @Test(.enabled(if: integration))
-func onsetDetectorFindsSpeechAfterSilence() async throws {
-    let samples = [Float](repeating: 0, count: 16_000) + (try fox())
-    let onset = try await SpeechOnsetDetector(modelRoot: modelRoot).firstOnset(samples)
-    #expect(onset > 0.8 && onset < 1.4, "onset: \(onset)")
+func speechSpanCoversPaddedFixture() async throws {
+    let speech = try fox()
+    let samples = [Float](repeating: 0, count: 16_000) + speech + [Float](repeating: 0, count: 32_000)
+    let span = try await SpeechOnsetDetector(modelRoot: modelRoot).speechSpan(samples)
+    let foxEnd = 1.0 + Double(speech.count) / Double(AudioChunk.sampleRate)
+    #expect(span != nil)
+    if let span {
+        #expect(abs(span.start - 1.0) <= 0.4, "start: \(span.start)")
+        #expect(abs(span.end - foxEnd) <= 0.4, "end: \(span.end), fox ends at \(foxEnd)")
+    }
+}
+
+@Test(.enabled(if: integration))
+func speechSpanEndIgnoresShortTrailingSilence() async throws {
+    // 0.6 s of trailing silence is below Silero's 0.75 s minimum, so an unpadded pass reports the file end.
+    let speech = try fox()
+    let samples = [Float](repeating: 0, count: 16_000) + speech + [Float](repeating: 0, count: 9_600)
+    let span = try await SpeechOnsetDetector(modelRoot: modelRoot).speechSpan(samples)
+    let foxEnd = 1.0 + Double(speech.count) / Double(AudioChunk.sampleRate)
+    #expect(span.map { abs($0.end - foxEnd) <= 0.4 } == true, "span: \(String(describing: span)), fox ends at \(foxEnd)")
+}
+
+@Test(.enabled(if: integration))
+func speechSpanIsNilForSilence() async throws {
+    let samples = [Float](repeating: 0, count: 3 * 16_000)
+    #expect(try await SpeechOnsetDetector(modelRoot: modelRoot).speechSpan(samples) == nil)
 }
