@@ -11,6 +11,9 @@ public enum TextNormalizer {
         s = s.replacingOccurrences(of: #"(?<=\d),(?=\d{3})"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"(?<=\d)\.(?=\d)"#, with: " point ", options: .regularExpression)
         s = s.replacingOccurrences(of: "-", with: " ")
+        s = s.replacingOccurrences(of: "\u{2014}", with: " ")
+        s = s.replacingOccurrences(of: "\u{2013}", with: " ")
+        s = s.replacingOccurrences(of: "/", with: " ")
 
         var result: [String] = []
         for raw in s.split(whereSeparator: \.isWhitespace) {
