@@ -9,7 +9,8 @@ usage: zclack-spike <command> [options]
                                      more than one pipeline: one fresh process per pipeline
                                      --watch default: localspeechrecognition (exact process name)
   live [--pipeline B]                live mic transcription in the terminal
-  report                             regenerate the results table in docs/spike/report.md
+  report [--all]                     regenerate the results table in docs/spike/report.md
+                                     (full real-time runs only; --all adds partial runs, marked)
 """
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -42,7 +43,7 @@ do {
             try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
                              realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch)
         }
-    case "report": try generateReport()
+    case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
     }
 } catch {

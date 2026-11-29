@@ -35,6 +35,7 @@ func loadInputs(_ set: FixtureSet, limit: Int?) async throws -> [ReplayInput] {
 
 func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watch: [String]) async throws {
     print("\n=== Pipeline \(id.rawValue) on \(set.name) (\(realtime ? "real-time" : "fast")) ===")
+    let commit = gitCommit()
     let inputs = try await loadInputs(set, limit: limit)
 
     let monitor = ResourceMonitor(watch: watch)
@@ -63,13 +64,14 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
     let resources = monitor.stop()
     let audioSeconds = inputs.reduce(0) { $0 + Double($1.samples.count) / Double(AudioChunk.sampleRate) }
     let run = RunResult(
-        pipeline: id.rawValue, set: set.name, date: Date(), realtime: realtime, releaseTail: releaseTail,
+        pipeline: id.rawValue, set: set.name, date: Date(), gitCommit: commit,
+        limit: limit, setSize: set.items.count, realtime: realtime, releaseTail: releaseTail,
         loadSeconds: load, loadCPUSeconds: resources.loadCPUSeconds, runCPUSeconds: resources.runCPUSeconds,
         peakMemDeltaMB: resources.peakMemDeltaMB,
         externalLoadCPUSeconds: resources.external.loadCPU, externalRunCPUSeconds: resources.external.runCPU,
         externalPeakMB: resources.external.peakFootprintMB,
         watchedProcesses: watch, externalProcesses: resources.external.processes,
-        audioSeconds: audioSeconds, modelSizeMB: modelSizeMB(id), rows: rows
+        audioSeconds: audioSeconds, modelSize: modelSize(id), rows: rows
     )
     try ResultsWriter.write(run)
     for process in resources.external.processes { print("  external: \(process)") }
