@@ -36,8 +36,13 @@ struct RunResult: Codable {
     var pipeline: String
     var set: String
     var date: Date
+    /// Short commit hash, "-dirty" if the tree had uncommitted changes.
+    var gitCommit: String?
+    /// --limit as given, and the number of fixtures in the set.
+    var limit: Int?
+    var setSize: Int
     var realtime: Bool
-    var releaseTail: Double?
+    var releaseTail: Double
     /// Pipeline creation + prepare(), in a fresh process.
     var loadSeconds: Double
     /// In-process CPU during load and during the run phase (replay of all fixtures).
@@ -53,10 +58,21 @@ struct RunResult: Codable {
     var watchedProcesses: [String]
     var externalProcesses: [String]
     var audioSeconds: Double
-    var modelSizeMB: Double?
+    var modelSize: ModelSize
     var rows: [UtteranceRow]
 
-    var baseName: String { "\(pipeline)__\(set)" }
+    /// The limit, if it actually left fixtures out.
+    var effectiveLimit: Int? { limit.flatMap { $0 < setSize ? $0 : nil } }
+    /// Every fixture of the set, replayed in real time. Only such runs are reported by default.
+    var isFull: Bool { realtime && effectiveLimit == nil }
+
+    /// Partial runs get a distinct name so they never overwrite a full run.
+    var baseName: String {
+        var name = "\(pipeline)__\(set)"
+        if let limit = effectiveLimit { name += "__limit\(limit)" }
+        if !realtime { name += "__fast" }
+        return name
+    }
 }
 
 enum ResultsWriter {

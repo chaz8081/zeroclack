@@ -36,23 +36,56 @@ func makePipeline(_ id: PipelineID) throws -> any StreamingRecognizer {
     }
 }
 
-/// On-disk size of third-party models. nil = OS-managed (Apple assets).
-func modelSizeMB(_ id: PipelineID) -> Double? {
-    guard let manifest = try? ModelManifest.load() else { return nil }
-    switch id {
-    case .A: return nil
-    case .B: return directorySizeMB(manifest.parakeet) + directorySizeMB(manifest.vad)
-    case .C: return directorySizeMB(manifest.whisperTurbo)
-    case .cSmall: return directorySizeMB(manifest.whisperSmall)
-    }
+/// On-disk size of a pipeline's models, as shown in the report.
+struct ModelSize: Codable {
+    /// Third-party model bytes in MB; nil for A (OS-managed only) or when it could not be measured.
+    var megabytes: Double?
+    /// "OS-managed" (A), "<N> + OS" (B: Parakeet + Silero plus Apple's OS-managed assets),
+    /// "<N>" (C), or "?" when the manifest or a model folder could not be read.
+    var label: String
 }
 
-func directorySizeMB(_ path: String) -> Double {
-    let url = URL(filePath: path)
-    guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
+func modelSize(_ id: PipelineID) -> ModelSize {
+    if id == .A { return ModelSize(megabytes: nil, label: "OS-managed") }
+    let unknown = ModelSize(megabytes: nil, label: id == .B ? "? + OS" : "?")
+    guard let manifest = try? ModelManifest.load() else { return unknown }
+    let folders: [String] = switch id {
+    case .A: []
+    case .B: [manifest.parakeet, manifest.vad]
+    case .C: [manifest.whisperTurbo]
+    case .cSmall: [manifest.whisperSmall]
+    }
+    guard let megabytes = directorySizeMB(folders) else { return unknown }
+    let number = String(format: "%.0f", megabytes)
+    return ModelSize(megabytes: megabytes, label: id == .B ? "\(number) + OS" : number)
+}
+
+/// Allocated size of the given folders, following symlinks, skipping `.cache` folders (download
+/// metadata), and counting each file once even if reachable by several paths. nil if a folder is missing.
+func directorySizeMB(_ paths: [String]) -> Double? {
+    let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileResourceIdentifierKey, .isDirectoryKey, .isSymbolicLinkKey]
+    var seen = Set<NSObject>()
     var bytes = 0
-    for case let file as URL in walker {
-        bytes += (try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0
+
+    /// Counts a file or walks a directory, once per underlying file system object.
+    func visit(_ url: URL) {
+        let target = url.resolvingSymlinksInPath()
+        guard target.lastPathComponent != ".cache",
+              let values = try? target.resourceValues(forKeys: keys) else { return }
+        if let id = values.fileResourceIdentifier as? NSObject, !seen.insert(id).inserted { return }
+        guard values.isDirectory == true else {
+            bytes += values.totalFileAllocatedSize ?? 0
+            return
+        }
+        let children = (try? FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: Array(keys))) ?? []
+        for child in children { visit(child) }
+    }
+
+    for path in paths {
+        var isDirectory: ObjCBool = false
+        let root = URL(filePath: path).resolvingSymlinksInPath()
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        visit(root)
     }
     return Double(bytes) / 1_048_576
 }
