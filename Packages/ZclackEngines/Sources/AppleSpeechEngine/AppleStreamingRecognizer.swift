@@ -94,6 +94,8 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
 
         let results = Task {
             for try await result in transcriber.results {
+                let range = result.range
+                guard range.isValid, !range.start.seconds.isNaN, !range.end.seconds.isNaN else { continue }
                 let text = String(result.text.characters)
                 if result.isFinal {
                     emit(.confirmed(text: text, span: TimeSpan(result.range)))
