@@ -22,8 +22,8 @@ public final class EventRecorder: Sendable {
     }
 
     public func record(_ event: RecognitionEvent) {
-        let stamp = elapsed()
-        storage.withLock { $0.append(TimedEvent(wallClock: stamp, event: event)) }
+        // Stamp inside the lock so array order equals wall-clock order.
+        storage.withLock { $0.append(TimedEvent(wallClock: elapsed(), event: event)) }
     }
 
     public var timedEvents: [TimedEvent] { storage.withLock { $0 } }

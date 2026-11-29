@@ -69,3 +69,15 @@ private func approx(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1
     let report = LatencyCalculator.compute(events: events, speechOnset: 0.5, audioDuration: 2, finishedAt: 2)
     #expect(approx(report.firstWord, 0.5))
 }
+
+@Test func recorderOrderMatchesWallClockUnderConcurrency() async {
+    let recorder = EventRecorder()
+    await withTaskGroup(of: Void.self) { group in
+        for i in 0..<200 {
+            group.addTask { recorder.record(.hypothesis(text: "e\(i)", audioEnd: 0)) }
+        }
+    }
+    let times = recorder.timedEvents.map(\.wallClock)
+    #expect(times.count == 200)
+    #expect(zip(times, times.dropFirst()).allSatisfy { $0 <= $1 })
+}
