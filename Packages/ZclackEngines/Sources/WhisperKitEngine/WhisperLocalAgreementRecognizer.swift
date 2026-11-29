@@ -115,8 +115,10 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
             // An empty decode (silence, suppressed hallucination) must not erase the pending hypothesis.
             let words = try await decode(buffer, bufferStart)
             if !words.isEmpty {
-                emit(.hypothesis(text: words.joinedText, audioEnd: audioEnd))
                 confirm(agreement.insert(words))
+                // Like Apple's volatile results: the hypothesis is only the unconfirmed tail.
+                let tail = words.filter { $0.span.start >= agreement.committedEnd }
+                if !tail.isEmpty { emit(.hypothesis(text: tail.joinedText, audioEnd: audioEnd)) }
             }
 
             if audioEnd - bufferStart > maxBufferSeconds {

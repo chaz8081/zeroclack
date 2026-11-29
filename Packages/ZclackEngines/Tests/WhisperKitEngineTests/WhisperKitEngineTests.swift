@@ -187,3 +187,19 @@ private func makeRecognizer(stepSeconds: TimeInterval = 1.0, maxBufferSeconds: T
     // Trimmed to one step whenever it exceeds 3 s; never more than 3 s + one step.
     #expect(longest <= 4 * AudioChunk.sampleRate, "decode sizes: \(log.calls.map(\.sampleCount))")
 }
+
+@Test func hypothesesExcludeConfirmedWords() async throws {
+    let recognizer = makeRecognizer()
+    let recorder = EventRecorder()
+    // Every decode hears the same two words: the first decode is pending, the second confirms them.
+    try await recognizer.stream(audio: .of(AudioChunk.split(silence(seconds: 2))), decode: { _, _ in
+        [word("hello", 0.2, 0.5), word("world", 0.5, 0.9)]
+    }, emit: { recorder.record($0) })
+
+    let hypotheses = recorder.events.compactMap { event -> String? in
+        guard case .hypothesis(let text, _) = event else { return nil }
+        return text
+    }
+    #expect(hypotheses == ["hello world"], "events: \(recorder.events)")
+    #expect(Transcript.final(from: recorder.events) == "hello world")
+}
