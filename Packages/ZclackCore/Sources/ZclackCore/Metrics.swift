@@ -36,7 +36,7 @@ public final class EventRecorder: Sendable {
 }
 
 public struct LatencyReport: Sendable, Equatable, Codable {
-    /// Speech onset to first non-empty text.
+    /// Speech onset to first text containing a word, emitted at or after onset.
     public var firstWord: TimeInterval?
     /// For each confirmed event: wall time minus the end of its audio span.
     public var confirmLatencies: [TimeInterval]
@@ -51,13 +51,15 @@ public enum LatencyCalculator {
         audioDuration: TimeInterval,
         finishedAt: TimeInterval
     ) -> LatencyReport {
-        let first = events.first { !$0.event.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        let first = events.first {
+            $0.wallClock >= speechOnset && !TextNormalizer.words($0.event.text).isEmpty
+        }
         let confirms: [TimeInterval] = events.compactMap { timed in
             guard case .confirmed(_, let span) = timed.event else { return nil }
             return max(0, timed.wallClock - span.end)
         }
         return LatencyReport(
-            firstWord: first.map { max(0, $0.wallClock - speechOnset) },
+            firstWord: first.map { $0.wallClock - speechOnset },
             confirmLatencies: confirms,
             stopToFinal: max(0, finishedAt - audioDuration)
         )
