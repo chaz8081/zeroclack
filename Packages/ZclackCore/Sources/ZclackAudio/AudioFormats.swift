@@ -15,6 +15,7 @@ public enum AudioIOError: Error, Equatable {
     case converterUnavailable
     case conversionFailed(String)
     case bufferAllocationFailed
+    case alreadyRunning
 }
 
 extension AVAudioPCMBuffer {
