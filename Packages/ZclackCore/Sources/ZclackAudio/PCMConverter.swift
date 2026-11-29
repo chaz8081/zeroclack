@@ -25,24 +25,33 @@ public final class PCMConverter: @unchecked Sendable {
     public func convert(_ input: AVAudioPCMBuffer, isFinal: Bool = false) throws -> AVAudioPCMBuffer {
         guard let converter else { return input }
         let ratio = outputFormat.sampleRate / inputFormat.sampleRate
-        let capacity = AVAudioFrameCount((Double(input.frameLength) * ratio).rounded(.up)) + 1024
-        guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else {
-            throw AudioIOError.bufferAllocationFailed
-        }
-        var supplied = false
-        var error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, inputStatus in
-            if supplied {
-                inputStatus.pointee = isFinal ? .endOfStream : .noDataNow
-                return nil
+        let chunkCapacity = AVAudioFrameCount((Double(input.frameLength) * ratio).rounded(.up)) + 1024
+        var parts: [AVAudioPCMBuffer] = []
+        var offset: AVAudioFrameCount = 0
+        loop: while true {
+            guard let part = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: chunkCapacity) else {
+                throw AudioIOError.bufferAllocationFailed
             }
-            supplied = true
-            inputStatus.pointee = .haveData
-            return input
+            var error: NSError?
+            let status = converter.convert(to: part, error: &error) { requested, inputStatus in
+                let remaining = input.frameLength - offset
+                guard remaining > 0, let slice = input.copyFrames(from: offset, count: min(requested, remaining)) else {
+                    inputStatus.pointee = isFinal ? .endOfStream : .noDataNow
+                    return nil
+                }
+                offset += slice.frameLength
+                inputStatus.pointee = .haveData
+                return slice
+            }
+            if part.frameLength > 0 { parts.append(part) }
+            switch status {
+            case .haveData: continue                       // output full: drain more
+            case .inputRanDry, .endOfStream: break loop
+            case .error: throw AudioIOError.conversionFailed(error?.localizedDescription ?? "unknown")
+            @unknown default: throw AudioIOError.conversionFailed("unknown status")
+            }
         }
-        if status == .error {
-            throw AudioIOError.conversionFailed(error?.localizedDescription ?? "unknown")
-        }
-        return output
+        if isFinal { converter.reset() }                   // reusable after endOfStream
+        return try AVAudioPCMBuffer.concatenate(parts, format: outputFormat)
     }
 }
