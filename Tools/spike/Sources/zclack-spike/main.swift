@@ -26,6 +26,13 @@ do {
     case "fetch-models": try await fetchModels()
     case "install-apple-assets": try await installAppleAssets()
     case "record": try await record(setName: option("--set") ?? "dictation")
+    case "run":
+        let set = try FixtureSet.load(option("--set") ?? "dictation")
+        for id in try PipelineID.parse(option("--pipeline") ?? "all") {
+            try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
+                             realtime: !args.contains("--fast"), watch: options("--watch"))
+        }
+    case "report": try generateReport()
     default: print(usage)
     }
 } catch {
