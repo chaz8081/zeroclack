@@ -18,12 +18,14 @@ enum SpikeError: Error, CustomStringConvertible {
     case micDenied
     case missingManifest
     case unknownPipeline(String)
+    case unreadableManifest(String, String)
 
     var description: String {
         switch self {
         case .micDenied: "Microphone permission denied. Allow it for your terminal app in System Settings > Privacy & Security > Microphone."
         case .missingManifest: "Model manifest missing. Run: zclack-spike fetch-models"
         case .unknownPipeline(let name): "Unknown pipeline '\(name)'. Use A, B, C, C-small or all."
+        case .unreadableManifest(let path, let reason): "Cannot read \(path): \(reason). Fix or move it; recording will not start over."
         }
     }
 }
