@@ -71,7 +71,7 @@ public enum Stats {
     public static func percentile(_ values: [Double], _ p: Double) -> Double? {
         guard !values.isEmpty else { return nil }
         let sorted = values.sorted()
-        let rank = p / 100 * Double(sorted.count - 1)
+        let rank = min(max(p, 0), 100) / 100 * Double(sorted.count - 1)
         let lo = Int(rank.rounded(.down))
         let hi = Int(rank.rounded(.up))
         return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - Double(lo))
