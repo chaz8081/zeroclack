@@ -37,15 +37,13 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
     print("\n=== Pipeline \(id.rawValue) on \(set.name) (\(realtime ? "real-time" : "fast")) ===")
     let inputs = try await loadInputs(set, limit: limit)
 
-    let pipeline = try makePipeline(id)
-    let sampler = ResourceSampler()
-    var watcher = ProcessWatcher(names: watch)
-    sampler.start()
-    watcher.begin()
-
+    let monitor = ResourceMonitor(watch: watch)
+    monitor.start()
     let loadStart = ContinuousClock.now
+    let pipeline = try makePipeline(id)
     try await pipeline.prepare()
-    let coldLoad = seconds(loadStart.duration(to: .now))
+    let load = seconds(loadStart.duration(to: .now))
+    monitor.markRunStart()
 
     var rows: [UtteranceRow] = []
     var total = WERResult()
@@ -88,17 +86,22 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
                      fmt(probe.maxConsumerLag), text))
     }
 
-    let resources = sampler.stop()
+    let resources = monitor.stop()
+    let audioSeconds = inputs.reduce(0) { $0 + Double($1.samples.count) / Double(AudioChunk.sampleRate) }
     let run = RunResult(
         pipeline: id.rawValue, set: set.name, date: Date(), realtime: realtime, releaseTail: releaseTail,
-        coldLoad: coldLoad, peakMemDeltaMB: resources.peakDeltaMB, cpuSeconds: resources.cpuSeconds,
-        externalCPUSeconds: watcher.end(), watchedProcesses: watch,
-        audioSeconds: inputs.reduce(0) { $0 + Double($1.samples.count) / Double(AudioChunk.sampleRate) },
-        modelSizeMB: modelSizeMB(id), rows: rows
+        loadSeconds: load, loadCPUSeconds: resources.loadCPUSeconds, runCPUSeconds: resources.runCPUSeconds,
+        peakMemDeltaMB: resources.peakMemDeltaMB,
+        externalLoadCPUSeconds: resources.external.loadCPU, externalRunCPUSeconds: resources.external.runCPU,
+        externalPeakMB: resources.external.peakFootprintMB,
+        watchedProcesses: watch, externalProcesses: resources.external.processes,
+        audioSeconds: audioSeconds, modelSizeMB: modelSizeMB(id), rows: rows
     )
     try ResultsWriter.write(run)
-    print(String(format: "Corpus WER %.2f%%, cold load %.2fs, peak mem Δ %.0f MB, CPU %.1fs",
-                 total.rate * 100, coldLoad, resources.peakDeltaMB, resources.cpuSeconds))
+    for process in resources.external.processes { print("  external: \(process)") }
+    print(String(format: "Corpus WER %.2f%%, load %.2fs (CPU %.1fs), run CPU %.1fs + ext %.1fs over %.1fs audio, peak mem Δ %.0f MB, ext peak %@ MB",
+                 total.rate * 100, load, resources.loadCPUSeconds, resources.runCPUSeconds, resources.external.runCPU,
+                 audioSeconds, resources.peakMemDeltaMB, resources.external.peakFootprintMB.map { String(format: "%.0f", $0) } ?? "–"))
 }
 
 func seconds(_ duration: Duration) -> Double {
