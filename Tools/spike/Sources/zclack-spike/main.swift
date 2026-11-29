@@ -25,6 +25,7 @@ do {
     switch args.first {
     case "fetch-models": try await fetchModels()
     case "install-apple-assets": try await installAppleAssets()
+    case "record": try await record(setName: option("--set") ?? "dictation")
     default: print(usage)
     }
 } catch {
