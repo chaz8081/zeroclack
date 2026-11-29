@@ -6,7 +6,9 @@ import ZclackCore
 @testable import WhisperKitEngine
 
 private let env = ProcessInfo.processInfo.environment
-private let integration = env["ZCLACK_INTEGRATION"] == "1" && env["ZCLACK_WHISPER_MODEL"] != nil
+private let integration = env["ZCLACK_INTEGRATION"] == "1"
+    && env["ZCLACK_WHISPER_MODEL"] != nil
+    && env["ZCLACK_WHISPER_TOKENIZERS"] != nil
 
 private func repoRoot(_ file: String = #filePath) -> URL {
     var url = URL(filePath: file)
@@ -15,9 +17,21 @@ private func repoRoot(_ file: String = #filePath) -> URL {
 }
 
 @Test func runWithoutPrepareThrows() async {
-    let recognizer = WhisperLocalAgreementRecognizer(modelFolder: URL(filePath: "/nonexistent"), tokenizerFolder: nil)
+    let recognizer = WhisperLocalAgreementRecognizer(
+        modelFolder: URL(filePath: "/nonexistent"), tokenizerFolder: URL(filePath: "/nonexistent"))
     await #expect(throws: WhisperEngineError.notPrepared) {
         try await recognizer.run(audio: .of([])) { _ in }
+    }
+}
+
+@Test func prepareThrowsWhenTokenizerIsMissing() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "zclack-empty-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // No model either: the tokenizer check must run before WhisperKit loads anything.
+    let recognizer = WhisperLocalAgreementRecognizer(modelFolder: URL(filePath: "/nonexistent"), tokenizerFolder: folder)
+    await #expect(throws: WhisperEngineError.tokenizerMissing(folder.path)) {
+        try await recognizer.prepare()
     }
 }
 
@@ -26,7 +40,7 @@ func whisperTranscribesSmokeFixture() async throws {
     let samples = try AudioFileLoader.loadPipelineSamples(url: repoRoot().appending(path: "Tests/fixtures/smoke/fox.aiff"))
     let recognizer = WhisperLocalAgreementRecognizer(
         modelFolder: URL(filePath: env["ZCLACK_WHISPER_MODEL"]!),
-        tokenizerFolder: env["ZCLACK_WHISPER_TOKENIZERS"].map { URL(filePath: $0) })
+        tokenizerFolder: URL(filePath: env["ZCLACK_WHISPER_TOKENIZERS"]!))
     try await recognizer.prepare()
     let recorder = EventRecorder()
     try await recognizer.run(audio: .of(AudioChunk.split(samples))) { recorder.record($0) }
@@ -53,7 +67,7 @@ func whisperTranscribesSmokeFixture() async throws {
 func whisperStaysQuietOnDigitalSilence() async throws {
     let recognizer = WhisperLocalAgreementRecognizer(
         modelFolder: URL(filePath: env["ZCLACK_WHISPER_MODEL"]!),
-        tokenizerFolder: env["ZCLACK_WHISPER_TOKENIZERS"].map { URL(filePath: $0) })
+        tokenizerFolder: URL(filePath: env["ZCLACK_WHISPER_TOKENIZERS"]!))
     try await recognizer.prepare()
     let recorder = EventRecorder()
     let samples = [Float](repeating: 0, count: 5 * AudioChunk.sampleRate)

@@ -5,13 +5,15 @@ import ZclackCore
 
 public enum WhisperEngineError: Error, Equatable {
     case notPrepared
+    /// No `tokenizer.json` under the given folder. WhisperKit would fall back to downloading it.
+    case tokenizerMissing(String)
 }
 
 /// Pipeline C: re-decode a growing buffer every `stepSeconds` and confirm text with LocalAgreement-2.
 /// One `run` at a time per instance.
 public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchecked Sendable {
     private let modelFolder: URL
-    private let tokenizerFolder: URL?
+    private let tokenizerFolder: URL
     private let stepSeconds: TimeInterval
     private let maxBufferSeconds: TimeInterval
     private let options = DecodingOptions(
@@ -23,7 +25,7 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
     )
     private var pipe: WhisperKit?
 
-    public init(modelFolder: URL, tokenizerFolder: URL?, stepSeconds: TimeInterval = 1.0, maxBufferSeconds: TimeInterval = 15) {
+    public init(modelFolder: URL, tokenizerFolder: URL, stepSeconds: TimeInterval = 1.0, maxBufferSeconds: TimeInterval = 15) {
         self.modelFolder = modelFolder
         self.tokenizerFolder = tokenizerFolder
         self.stepSeconds = stepSeconds
@@ -31,6 +33,10 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
     }
 
     public func prepare() async throws {
+        // Strictly offline: WhisperKit downloads the tokenizer when it finds none locally.
+        guard Self.containsTokenizer(tokenizerFolder) else {
+            throw WhisperEngineError.tokenizerMissing(tokenizerFolder.path)
+        }
         pipe = try await WhisperKit(WhisperKitConfig(
             modelFolder: modelFolder.path,
             tokenizerFolder: tokenizerFolder,
@@ -39,6 +45,16 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
             load: true,
             download: false
         ))
+    }
+
+    private static func containsTokenizer(_ folder: URL) -> Bool {
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else {
+            return false
+        }
+        for case let file as URL in files where file.lastPathComponent == "tokenizer.json" {
+            return true
+        }
+        return false
     }
 
     public func run(audio: AsyncStream<ZclackCore.AudioChunk>, emit: @escaping @Sendable (RecognitionEvent) -> Void) async throws {
