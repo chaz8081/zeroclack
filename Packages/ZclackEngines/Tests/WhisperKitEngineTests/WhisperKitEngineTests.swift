@@ -203,3 +203,27 @@ private func makeRecognizer(stepSeconds: TimeInterval = 1.0, maxBufferSeconds: T
     #expect(hypotheses == ["hello world"], "events: \(recorder.events)")
     #expect(Transcript.final(from: recorder.events) == "hello world")
 }
+
+@Test func futureTimestampsAreDropped() async throws {
+    let recognizer = makeRecognizer()
+    let log = DecodeLog()
+    let recorder = EventRecorder()
+    // Every decode carries a bogus word 100 s past the 3 s of audio. If it were committed,
+    // committedEnd would jump to 100.5 s and the real word "b" would never be confirmed.
+    try await recognizer.stream(audio: .of(AudioChunk.split(silence(seconds: 3))), decode: { samples, offset in
+        let call = log.record(samples, offset)
+        var words = [word("a", 0.1, 0.3)]
+        if call >= 2 { words.append(word("b", 1.2, 1.5)) }
+        words.append(word("bogus", 100, 100.5))
+        return words
+    }, emit: { recorder.record($0) })
+    #expect(log.calls.count >= 3)
+    #expect(Transcript.final(from: recorder.events) == "a b", "events: \(recorder.events)")
+}
+
+@Test func futureWordFilterKeepsWordsWithinSlack() {
+    let words = [word("in", 1.0, 1.2), word("edge", 2.4, 2.6), word("late", 2.6, 2.8)]
+    // 2 s of audio at offset 0: limit is 2.5 s.
+    let kept = WhisperLocalAgreementRecognizer.droppingFutureWords(words, offset: 0, sampleCount: 2 * AudioChunk.sampleRate)
+    #expect(kept.map(\.text) == ["in", "edge"])
+}
