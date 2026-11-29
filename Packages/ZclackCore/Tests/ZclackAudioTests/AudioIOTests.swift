@@ -47,3 +47,28 @@ private func tempURL(_ ext: String) -> URL {
     let loaded = try AudioFileLoader.loadPipelineSamples(url: url)
     #expect(abs(loaded.count - 16_000) <= 320)
 }
+
+@Test func streamingMicSizedChunksHaveNoLagOrLazyReads() throws {
+    let format48 = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
+    let source = sine(count: 480_000, rate: 48_000)
+    let converter = try PCMConverter(from: format48, to: AudioFormats.pipeline)
+    var total = 0
+    for start in stride(from: 0, to: source.count, by: 4_800) {   // real tap size: 100 ms @ 48 kHz
+        let buffer = try AVAudioPCMBuffer.make(samples: Array(source[start..<start + 4_800]), format: format48)
+        let out = try converter.convert(buffer).monoFloatSamples()
+        buffer.floatChannelData![0].update(repeating: 9, count: 4_800)  // simulate engine reusing tap memory
+        #expect(out.allSatisfy { abs($0) <= 1 })
+        total += out.count
+        #expect(abs((start + 4_800) / 3 - total) <= 16)              // no hidden backlog
+    }
+    #expect(abs(total - 160_000) <= 16)
+}
+
+@Test func converterIsReusableAfterFinalCall() throws {
+    let format48 = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
+    let converter = try PCMConverter(from: format48, to: AudioFormats.pipeline)
+    let input = try AVAudioPCMBuffer.make(samples: sine(count: 4_800, rate: 48_000), format: format48)
+    _ = try converter.convert(input, isFinal: true)
+    let second = try converter.convert(input, isFinal: true)
+    #expect(abs(Int(second.frameLength) - 1_600) <= 32)
+}
