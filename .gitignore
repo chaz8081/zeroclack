@@ -12,3 +12,5 @@ Tests/fixtures/librispeech/
 # Large model files (bundled at build time from a verified source)
 *.mlmodelc/
 *.mlpackage/
+
+Tools/axprobe/build/
