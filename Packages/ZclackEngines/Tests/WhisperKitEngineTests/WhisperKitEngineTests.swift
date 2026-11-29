@@ -35,6 +35,32 @@ func whisperTranscribesSmokeFixture() async throws {
     #expect(wer.rate < 0.2, "transcript: \(text)")
 }
 
+@Test func segmentFilterDropsSilenceHallucinations() {
+    #expect(WhisperLocalAgreementRecognizer.isLikelySpeech(
+        text: " The quick brown fox.", avgLogprob: -0.2, compressionRatio: 1.0))
+    #expect(!WhisperLocalAgreementRecognizer.isLikelySpeech(
+        text: " Thank you.", avgLogprob: -1.2, compressionRatio: 1.0))
+    #expect(!WhisperLocalAgreementRecognizer.isLikelySpeech(
+        text: " you you you you you you", avgLogprob: -0.2, compressionRatio: 2.6))
+    // Observed from small.en on 5 s of digital silence: avgLogprob -0.31, compressionRatio 0.97.
+    #expect(!WhisperLocalAgreementRecognizer.isLikelySpeech(
+        text: " [BLANK_AUDIO]", avgLogprob: -0.31, compressionRatio: 0.97))
+    #expect(!WhisperLocalAgreementRecognizer.isLikelySpeech(
+        text: " (music)", avgLogprob: -0.3, compressionRatio: 1.0))
+}
+
+@Test(.enabled(if: integration))
+func whisperStaysQuietOnDigitalSilence() async throws {
+    let recognizer = WhisperLocalAgreementRecognizer(
+        modelFolder: URL(filePath: env["ZCLACK_WHISPER_MODEL"]!),
+        tokenizerFolder: env["ZCLACK_WHISPER_TOKENIZERS"].map { URL(filePath: $0) })
+    try await recognizer.prepare()
+    let recorder = EventRecorder()
+    let samples = [Float](repeating: 0, count: 5 * AudioChunk.sampleRate)
+    try await recognizer.run(audio: .of(AudioChunk.split(samples))) { recorder.record($0) }
+    #expect(Transcript.final(from: recorder.events) == "", "events: \(recorder.events)")
+}
+
 // MARK: - Streaming loop with a fake decoder (no model needed)
 
 private func silence(seconds: Double) -> [Float] {

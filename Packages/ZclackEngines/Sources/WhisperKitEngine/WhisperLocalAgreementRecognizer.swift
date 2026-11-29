@@ -122,9 +122,29 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
         confirm(agreement.flush())
     }
 
+    /// Whisper's usual silence guard is the no-speech probability, but WhisperKit hard-codes
+    /// `noSpeechProb` to 0, and with temperature fallback disabled its `logProbThreshold` and
+    /// `compressionRatioThreshold` never act either. Nothing else stops silence from decoding
+    /// to hallucinated text, so drop segments that fail Whisper's default thresholds here.
+    /// Also drop non-speech annotations such as `[BLANK_AUDIO]` or `(music)`: small.en emits
+    /// `[BLANK_AUDIO]` on digital silence with high confidence, so the thresholds keep it.
+    static func isLikelySpeech(text: String, avgLogprob: Float, compressionRatio: Float) -> Bool {
+        avgLogprob >= -1.0 && compressionRatio <= 2.4 && !isAnnotation(text)
+    }
+
+    /// True when the whole text is one bracketed or parenthesized tag.
+    private static func isAnnotation(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first, let last = trimmed.last, trimmed.count >= 2 else { return false }
+        return (first == "[" && last == "]") || (first == "(" && last == ")")
+    }
+
     private func decode(_ pipe: WhisperKit, _ samples: [Float], offset: TimeInterval) async throws -> [TimedWord] {
         let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
-        return results.flatMap(\.segments).flatMap { $0.words ?? [] }.compactMap { word in
+        let segments = results.flatMap(\.segments).filter {
+            Self.isLikelySpeech(text: $0.text, avgLogprob: $0.avgLogprob, compressionRatio: $0.compressionRatio)
+        }
+        return segments.flatMap { $0.words ?? [] }.compactMap { word in
             let text = word.word.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { return nil }
             return TimedWord(text: text, span: TimeSpan(start: offset + Double(word.start), end: offset + Double(word.end)))
