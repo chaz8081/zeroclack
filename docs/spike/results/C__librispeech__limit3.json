@@ -1,0 +1,148 @@
+{
+  "audioSeconds" : 18.306,
+  "date" : "2026-11-29T23:29:44Z",
+  "externalLoadCPUSeconds" : 0,
+  "externalPeakMB" : 0,
+  "externalProcesses" : [
+
+  ],
+  "externalRunCPUSeconds" : 0,
+  "gitCommit" : "52dfce9",
+  "limit" : 3,
+  "loadCPUSeconds" : 1.0411670000000002,
+  "loadSeconds" : 1.109827375,
+  "modelSize" : {
+    "label" : "1584",
+    "megabytes" : 1583.66015625
+  },
+  "peakMemDeltaMB" : 285.59427642822266,
+  "pipeline" : "C",
+  "realtime" : true,
+  "releaseTail" : 0.3,
+  "rows" : [
+    {
+      "confirmLatencies" : [
+        1.5167273559265135,
+        1.509800833,
+        1.6100204007795407,
+        1.8504392508083498,
+        1.6344986889265138,
+        1.92050687580835,
+        1.747777063926513,
+        1.7431248329999995,
+        1.4980524198530265
+      ],
+      "confirmWordLatencies" : [
+        2.76815596005249,
+        2.559584526031494,
+        2.351013092010498,
+        2.142441657989502,
+        1.9338702239685057,
+        1.7252987899475096,
+        1.5167273559265135,
+        2.0198008234632567,
+        1.509800833,
+        2.2633537468285314,
+        1.9366870738040363,
+        1.6100204007795407,
+        2.2504391077572024,
+        1.8504392508083498,
+        2.4744988415144045,
+        2.054498765220459,
+        1.6344986889265138,
+        2.4138400565537923,
+        2.1671734661810715,
+        1.92050687580835,
+        2.69277723558789,
+        2.377777178367431,
+        2.062777121146972,
+        1.747777063926513,
+        2.093124737632568,
+        1.7431248329999995,
+        1.9780524389265128,
+        1.4980524198530265
+      ],
+      "duration" : 10.435,
+      "errors" : 0,
+      "firstPull" : 0.0001675,
+      "firstWord" : 1.9910254579999997,
+      "hypothesis" : "He hoped there would be stew for dinner, turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick, peppered, flour -fattened sauce.",
+      "id" : "1089-134686-0000",
+      "maxConsumerLag" : -0.03046508400000114,
+      "reference" : "he hoped there would be stew for dinner turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick peppered flour fattened sauce",
+      "referenceWords" : 28,
+      "speechEnd" : 10.24,
+      "speechEndToFinal" : 1.2180603750000003,
+      "speechStart" : 0.512,
+      "stopToFinal" : 1.023060375
+    },
+    {
+      "confirmLatencies" : [
+        1.7498576383897704,
+        1.8004011193162839,
+        1.301455711853027
+      ],
+      "confirmWordLatencies" : [
+        3.0778576623508376,
+        2.7458576563605708,
+        2.413857650370304,
+        2.081857644380037,
+        1.7498576383897704,
+        2.4537344653652746,
+        2.1270677923407795,
+        1.8004011193162839,
+        2.1414557054951984,
+        1.7214557086741125,
+        1.301455711853027
+      ],
+      "duration" : 4.755,
+      "errors" : 2,
+      "firstPull" : 3.9459e-05,
+      "firstWord" : 1.936958459,
+      "hypothesis" : "The phrase and the day and the scene harmonized in accord.",
+      "id" : "1089-134691-0014",
+      "maxConsumerLag" : -0.04485533300000011,
+      "reference" : "the phrase and the day and the scene harmonized in a chord",
+      "referenceWords" : 12,
+      "speechEnd" : 4.608,
+      "speechEndToFinal" : 0.6534618340000007,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.5064618340000004
+    },
+    {
+      "confirmLatencies" : [
+        1.3760626144409178,
+        1.4617259169999999
+      ],
+      "confirmWordLatencies" : [
+        2.798919652053288,
+        2.5617768124512263,
+        2.3246339728491643,
+        2.087491133247103,
+        1.8503482936450413,
+        1.6132054540429794,
+        1.3760626144409178,
+        1.4617259169999999
+      ],
+      "duration" : 3.116,
+      "errors" : 0,
+      "firstPull" : 3.625e-05,
+      "firstWord" : 1.975427084,
+      "hypothesis" : "The crampness and the poverty are all intended.",
+      "id" : "1188-133604-0040",
+      "maxConsumerLag" : -0.007862333000000277,
+      "reference" : "the crampness and the poverty are all intended",
+      "referenceWords" : 8,
+      "speechEnd" : 2.816,
+      "speechEndToFinal" : 1.1457321670000002,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.845732167
+    }
+  ],
+  "runCPUSeconds" : 2.124272,
+  "set" : "librispeech",
+  "setSize" : 50,
+  "watchedProcesses" : [
+    "localspeechrecognition"
+  ]
+}

@@ -1,3 +1,0 @@
-id,duration_s,onset_s,first_word_s,confirm_p50_s,stop_to_final_s,ref_words,errors,wer,hypothesis
-1089-134686-0000,10.435,0.512,0.607,0.265,0.167,28,0,0.000,"He hoped there would be stew for dinner, turnips and carrots and bruised potatoes, and fat mutton pieces to be ladled out in thick, peppered, flour fattened sauce."
-1089-134691-0014,4.755,0.512,0.617,,0.060,12,12,1.000,""
