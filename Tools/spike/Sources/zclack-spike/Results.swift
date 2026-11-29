@@ -17,6 +17,10 @@ struct UtteranceRow: Codable {
     /// Reference speech end to pipeline completion: the push-to-talk "release to text" proxy.
     /// Includes the release tail by construction.
     var speechEndToFinal: Double?
+    /// Seconds from feed start to the pipeline's first chunk pull.
+    var firstPull: Double?
+    /// Max of (pull time - chunk deadline); > notRealtimeLagThreshold means the pipeline fell behind.
+    var maxConsumerLag: Double?
     var referenceWords: Int
     var errors: Int
     var reference: String
@@ -49,7 +53,7 @@ enum ResultsWriter {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(run).write(to: Paths.results.appending(path: "\(run.baseName).json"))
 
-        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_p50_s,stop_to_final_s,speech_end_to_final_s,ref_words,errors,wer,hypothesis\n"
+        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis\n"
         for row in run.rows {
             let fields: [String] = [
                 row.id,
@@ -61,6 +65,8 @@ enum ResultsWriter {
                 fmt(Stats.median(row.confirmLatencies)),
                 fmt(row.stopToFinal),
                 fmt(row.speechEndToFinal),
+                fmt(row.firstPull),
+                fmt(row.maxConsumerLag),
                 String(row.referenceWords),
                 String(row.errors),
                 fmt(row.referenceWords == 0 ? nil : Double(row.errors) / Double(row.referenceWords)),

@@ -3,23 +3,6 @@ import Foundation
 import ZclackAudio
 import ZclackCore
 
-/// Feeds samples in 100 ms chunks, each released when its audio end time is reached.
-func replayStream(_ samples: [Float], start: ContinuousClock.Instant, realtime: Bool) -> AsyncStream<AudioChunk> {
-    let chunks = AudioChunk.split(samples)
-    return AsyncStream { continuation in
-        let feeder = Task {
-            for chunk in chunks {
-                if realtime {
-                    try? await Task.sleep(until: start + .seconds(chunk.endTime), clock: .continuous)
-                }
-                continuation.yield(chunk)
-            }
-            continuation.finish()
-        }
-        continuation.onTermination = { _ in feeder.cancel() }
-    }
-}
-
 /// Push-to-talk release simulation. Each fixture is cut `releaseTail` seconds after its
 /// reference speech end, as if the user released the hotkey shortly after the last word.
 /// Without the cut, trailing fixture silence lets VAD/endpointing pipelines finish inside the
@@ -78,7 +61,8 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         let duration = Double(input.samples.count) / Double(AudioChunk.sampleRate)
         let start = ContinuousClock.now
         let recorder = EventRecorder(start: start)
-        try await pipeline.run(audio: replayStream(input.samples, start: start, realtime: realtime)) { recorder.record($0) }
+        let probe = FeedProbe()
+        try await pipeline.run(audio: replayStream(input.samples, start: start, realtime: realtime, probe: probe)) { recorder.record($0) }
         let finished = recorder.elapsed()
 
         let latency = LatencyCalculator.compute(
@@ -94,11 +78,13 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         rows.append(UtteranceRow(
             id: input.item.id, duration: duration, speechStart: span.start, speechEnd: span.end,
             firstWord: latency.firstWord, confirmLatencies: latency.confirmLatencies,
-            stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal, referenceWords: wer.referenceWords, errors: wer.errors,
+            stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
+            firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag, referenceWords: wer.referenceWords, errors: wer.errors,
             reference: input.item.reference, hypothesis: text
         ))
-        print(String(format: "%@  WER %5.1f%%  first %@s  speech-end→final %.2fs  stop→final %.2fs  | %@",
-                     input.item.id, wer.rate * 100, fmt(latency.firstWord), speechEndToFinal, latency.stopToFinal, text))
+        print(String(format: "%@  WER %5.1f%%  first %@s  speech-end→final %.2fs  stop→final %.2fs  lag %@s  | %@",
+                     input.item.id, wer.rate * 100, fmt(latency.firstWord), speechEndToFinal, latency.stopToFinal,
+                     fmt(probe.maxConsumerLag), text))
     }
 
     let resources = sampler.stop()
