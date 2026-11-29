@@ -58,3 +58,31 @@ private func w(_ text: String, _ start: Double, _ end: Double) -> TimedWord {
     #expect(la.committed.count == 2)
     #expect(la.flush().isEmpty)
 }
+
+@Test func repeatAfterPauseIsKept() {
+    var la = LocalAgreement()
+    _ = la.insert([w("stop", 0, 0.4)])
+    _ = la.insert([w("stop", 0, 0.4)])
+    _ = la.insert([w("stop", 2.5, 2.9)])
+    _ = la.insert([w("stop", 2.5, 2.9)])
+    #expect(la.committed.map(\.text) == ["stop", "stop"])
+}
+
+@Test func immediateRepeatWithinOneSecondIsStripped_knownTradeoff() {
+    var la = LocalAgreement()
+    _ = la.insert([w("stop", 0, 0.4)])
+    _ = la.insert([w("stop", 0, 0.4)])
+    _ = la.insert([w("stop", 0.5, 0.9)])
+    _ = la.insert([w("stop", 0.5, 0.9)])
+    #expect(la.committed.map(\.text) == ["stop"])
+}
+
+@Test func defaultToleranceAbsorbsTimestampJitter() {
+    var la = LocalAgreement()
+    _ = la.insert([w("a", 0, 1.0)])
+    _ = la.insert([w("a", 0, 1.0)])
+    // "b" starts 0.15 s before committedEnd: still kept as fresh (tolerance 0.2).
+    _ = la.insert([w("b", 0.85, 1.4)])
+    let newly = la.insert([w("b", 0.85, 1.4)])
+    #expect(newly.map(\.text) == ["b"])
+}

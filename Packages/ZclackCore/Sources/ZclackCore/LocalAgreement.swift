@@ -7,7 +7,7 @@ public struct LocalAgreement: Sendable {
     /// Words starting before `committedEnd - tolerance` are treated as already handled.
     public let tolerance: TimeInterval
 
-    public init(tolerance: TimeInterval = 0.1) {
+    public init(tolerance: TimeInterval = 0.2) {
         self.tolerance = tolerance
     }
 
@@ -35,9 +35,12 @@ public struct LocalAgreement: Sendable {
         return rest
     }
 
-    /// Drops leading words that repeat the committed tail (1- to 5-gram match).
+    /// Drops leading words that repeat the committed tail (1- to 5-gram match), only when the
+    /// first fresh word starts within 1 s of `committedEnd`.
     private func removingCommittedOverlap(_ words: [TimedWord]) -> [TimedWord] {
         guard !committed.isEmpty, !words.isEmpty else { return words }
+        // A repeat after a pause is real speech, not a re-decode of the committed tail.
+        guard abs(words[0].span.start - committedEnd) < 1.0 else { return words }
         let maxN = min(5, committed.count, words.count)
         for n in stride(from: maxN, through: 1, by: -1) {
             if committed.suffix(n).map(Self.key) == words.prefix(n).map(Self.key) {
