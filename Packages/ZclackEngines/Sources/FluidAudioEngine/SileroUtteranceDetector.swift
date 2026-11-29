@@ -24,6 +24,11 @@ public actor SileroUtteranceDetector: UtteranceDetector {
 
     public func process(_ chunk: AudioChunk) async throws -> [UtteranceBoundary] {
         guard let manager else { throw FluidEngineError.notPrepared }
+        // A chunk at sample 0 starts a new session; drop state left over from the previous one.
+        if chunk.startSample == 0 {
+            state = .initial()
+            pending = []
+        }
         pending.append(contentsOf: chunk.samples)
         var boundaries: [UtteranceBoundary] = []
         while pending.count >= VadManager.chunkSize {
@@ -43,8 +48,22 @@ public actor SileroUtteranceDetector: UtteranceDetector {
         return boundaries
     }
 
+    /// Closes an open utterance and resets for the next session.
     public func flush() async -> [UtteranceBoundary] {
+        defer {
+            state = .initial()
+            pending = []
+        }
         guard state.triggered else { return [] }
-        return [.speechEnd(Double(state.processedSamples) / Double(AudioChunk.sampleRate))]
+        let endSample: Int
+        if let silenceStart = state.tempEndSample {
+            // Silence already started: same end formula as VadManager.streamingStateMachine.
+            let padSamples = Int(segmentation.speechPadding * Double(AudioChunk.sampleRate))
+            endSample = max(0, silenceStart + padSamples - VadManager.chunkSize)
+        } else {
+            // Still speaking when audio ended: the utterance runs to the last sample received.
+            endSample = state.processedSamples + pending.count
+        }
+        return [.speechEnd(Double(endSample) / Double(AudioChunk.sampleRate))]
     }
 }
