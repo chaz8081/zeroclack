@@ -11,12 +11,25 @@ public enum AppleSpeechError: Error, Equatable {
     case noCompatibleAudioFormat
 }
 
+/// Shared, lock-guarded slot for the locale resolved by `supportedLocale(equivalentTo:)`.
+final class ResolvedLocaleBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Locale?
+
+    var locale: Locale? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
 /// macOS SpeechAnalyzer + SpeechTranscriber. Volatile results become hypotheses,
 /// finalized results become confirmed text.
 public struct AppleStreamingRecognizer: StreamingRecognizer {
     public let locale: Locale
 
     /// Keep the model resident so per-utterance latency excludes model load.
+    private let resolvedLocale = ResolvedLocaleBox()
+
     let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
 
     public init(locale: Locale = Locale(identifier: "en-US")) {
@@ -25,7 +38,7 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
 
     func makeTranscriber() -> SpeechTranscriber {
         SpeechTranscriber(
-            locale: locale,
+            locale: resolvedLocale.locale ?? locale,
             transcriptionOptions: [],
             reportingOptions: [.volatileResults, .fastResults],
             attributeOptions: [.audioTimeRange]
@@ -39,14 +52,25 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
     /// Asks macOS to download the speech model. Call only after the user agrees:
     /// the OS (not zclack) contacts Apple.
     public func installAssets() async throws {
+        let supported = await resolveLocale()
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [makeTranscriber()]) {
             try await request.downloadAndInstall()
+            // Reserve so the system does not purge the assets later.
+            try await AssetInventory.reserve(locale: supported ?? locale)
         }
+    }
+
+    /// Resolves and remembers the supported locale equivalent to `locale`.
+    @discardableResult
+    private func resolveLocale() async -> Locale? {
+        let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale)
+        resolvedLocale.locale = supported
+        return supported
     }
 
     public func prepare() async throws {
         guard SpeechTranscriber.isAvailable else { throw AppleSpeechError.unavailable }
-        guard await SpeechTranscriber.supportedLocale(equivalentTo: locale) != nil else {
+        guard await resolveLocale() != nil else {
             throw AppleSpeechError.unsupportedLocale(locale.identifier)
         }
         guard await assetStatus() == .installed else { throw AppleSpeechError.assetsNotInstalled }
