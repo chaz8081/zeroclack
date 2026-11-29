@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import ZclackAudio
 import ZclackCore
@@ -32,4 +33,79 @@ func whisperTranscribesSmokeFixture() async throws {
     let text = Transcript.final(from: recorder.events)
     let wer = WordErrorRate.compute(reference: "The quick brown fox jumps over the lazy dog.", hypothesis: text)
     #expect(wer.rate < 0.2, "transcript: \(text)")
+}
+
+// MARK: - Streaming loop with a fake decoder (no model needed)
+
+private func silence(seconds: Double) -> [Float] {
+    [Float](repeating: 0, count: Int(seconds * Double(AudioChunk.sampleRate)))
+}
+
+private func word(_ text: String, _ start: TimeInterval, _ end: TimeInterval) -> TimedWord {
+    TimedWord(text: text, span: TimeSpan(start: start, end: end))
+}
+
+/// Thread-safe log of fake decoder calls.
+private final class DecodeLog: Sendable {
+    struct Call: Sendable {
+        let sampleCount: Int
+        let offset: TimeInterval
+    }
+
+    private let storage = Mutex<[Call]>([])
+
+    /// Records a call and returns its 1-based index.
+    func record(_ samples: [Float], _ offset: TimeInterval) -> Int {
+        storage.withLock {
+            $0.append(Call(sampleCount: samples.count, offset: offset))
+            return $0.count
+        }
+    }
+
+    var calls: [Call] { storage.withLock { $0 } }
+}
+
+private func makeRecognizer(stepSeconds: TimeInterval = 1.0, maxBufferSeconds: TimeInterval = 15) -> WhisperLocalAgreementRecognizer {
+    WhisperLocalAgreementRecognizer(
+        modelFolder: URL(filePath: "/nonexistent"),
+        tokenizerFolder: URL(filePath: "/nonexistent"),
+        stepSeconds: stepSeconds,
+        maxBufferSeconds: maxBufferSeconds)
+}
+
+@Test func slowDecodeCoalescesInsteadOfBuildingBacklog() async throws {
+    let recognizer = makeRecognizer()
+    let log = DecodeLog()
+    let (gate, openGate) = AsyncStream<Void>.makeStream()
+    let (audio, input) = AsyncStream<AudioChunk>.makeStream()
+    let total = 10 * AudioChunk.sampleRate
+
+    async let finished: Void = recognizer.stream(audio: audio, decode: { samples, offset in
+        // The first decode stalls until all 10 s of audio has arrived.
+        if log.record(samples, offset) == 1 { for await _ in gate {} }
+        return []
+    }, emit: { _ in })
+
+    for chunk in AudioChunk.split(silence(seconds: 10), chunkSize: AudioChunk.sampleRate) { input.yield(chunk) }
+    input.finish()
+    try await Task.sleep(for: .milliseconds(300))
+    openGate.finish()
+    try await finished
+
+    let calls = log.calls
+    // Stalled decode, at most one coalesced tick, then the final decode. Old loop: 11 decodes.
+    #expect(calls.count <= 3, "decodes: \(calls.map(\.sampleCount))")
+    #expect(calls.last?.sampleCount == total)
+}
+
+@Test func bufferStartsAtFirstChunkTime() async throws {
+    let recognizer = makeRecognizer()
+    let log = DecodeLog()
+    let chunks = AudioChunk.split(silence(seconds: 2), startSample: AudioChunk.sampleRate)
+    try await recognizer.stream(audio: .of(chunks), decode: { samples, offset in
+        _ = log.record(samples, offset)
+        return []
+    }, emit: { _ in })
+    #expect(!log.calls.isEmpty)
+    #expect(log.calls.allSatisfy { $0.offset == 1.0 }, "offsets: \(log.calls.map(\.offset))")
 }

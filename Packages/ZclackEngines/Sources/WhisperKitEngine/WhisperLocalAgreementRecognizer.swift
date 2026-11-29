@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 @preconcurrency import WhisperKit
 import ZclackCore
 
@@ -42,36 +43,74 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
 
     public func run(audio: AsyncStream<ZclackCore.AudioChunk>, emit: @escaping @Sendable (RecognitionEvent) -> Void) async throws {
         guard let pipe else { throw WhisperEngineError.notPrepared }
+        try await stream(audio: audio, decode: { try await self.decode(pipe, $0, offset: $1) }, emit: emit)
+    }
+
+    /// The streaming loop, with the decoder injected so tests can run it without a model.
+    /// `decode` gets the buffered samples and their absolute start time, and returns absolute word times.
+    func stream(
+        audio: AsyncStream<ZclackCore.AudioChunk>,
+        decode: (_ samples: [Float], _ offset: TimeInterval) async throws -> [TimedWord],
+        emit: @escaping @Sendable (RecognitionEvent) -> Void
+    ) async throws {
+        let sampleRate = Double(ZclackCore.AudioChunk.sampleRate)
+        let stepSamples = max(1, Int((stepSeconds * sampleRate).rounded()))
+        let inbox = Inbox()
+        // Decoding runs apart from input: a decode slower than `stepSeconds` coalesces ticks
+        // instead of queueing one decode per step behind real-time audio.
+        let (ticks, tick) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let feeder = Task {
+            var sinceTick = 0
+            for await chunk in audio {
+                inbox.append(chunk)
+                sinceTick += chunk.samples.count
+                if sinceTick >= stepSamples {
+                    sinceTick = 0
+                    tick.yield()
+                }
+            }
+            tick.finish()
+        }
+        defer { feeder.cancel() }
+
         var buffer: [Float] = []
         var bufferStart: TimeInterval = 0
-        var lastDecodeEnd: TimeInterval = 0
+        var started = false
         var agreement = LocalAgreement()
+
+        func drain() {
+            let (samples, firstStart) = inbox.take()
+            if !started, let firstStart {
+                bufferStart = firstStart
+                started = true
+            }
+            buffer.append(contentsOf: samples)
+        }
 
         func confirm(_ words: [TimedWord]) {
             guard let first = words.first, let last = words.last else { return }
             emit(.confirmed(text: words.joinedText, span: TimeSpan(start: first.span.start, end: last.span.end)))
         }
 
-        for await chunk in audio {
-            buffer.append(contentsOf: chunk.samples)
-            let audioEnd = chunk.endTime
-            guard audioEnd - lastDecodeEnd >= stepSeconds else { continue }
-            lastDecodeEnd = audioEnd
+        for await _ in ticks {
+            drain()
+            let audioEnd = bufferStart + Double(buffer.count) / sampleRate
 
-            let words = try await decode(pipe, buffer, offset: bufferStart)
+            let words = try await decode(buffer, bufferStart)
             if !words.isEmpty { emit(.hypothesis(text: words.joinedText, audioEnd: audioEnd)) }
             confirm(agreement.insert(words))
 
             if audioEnd - bufferStart > maxBufferSeconds {
                 if agreement.committedEnd <= bufferStart { confirm(agreement.flush()) }
                 let cut = max(bufferStart, agreement.committedEnd)
-                let drop = min(buffer.count, Int(((cut - bufferStart) * Double(ZclackCore.AudioChunk.sampleRate)).rounded()))
+                let drop = min(buffer.count, Int(((cut - bufferStart) * sampleRate).rounded()))
                 buffer.removeFirst(drop)
-                bufferStart += Double(drop) / Double(ZclackCore.AudioChunk.sampleRate)
+                bufferStart += Double(drop) / sampleRate
             }
         }
+        drain()
         if !buffer.isEmpty {
-            confirm(agreement.insert(try await decode(pipe, buffer, offset: bufferStart)))
+            confirm(agreement.insert(try await decode(buffer, bufferStart)))
         }
         confirm(agreement.flush())
     }
@@ -82,6 +121,31 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
             let text = word.word.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { return nil }
             return TimedWord(text: text, span: TimeSpan(start: offset + Double(word.start), end: offset + Double(word.end)))
+        }
+    }
+}
+
+/// Samples received by the feeder task and not yet moved into the decode buffer.
+private final class Inbox: Sendable {
+    private struct State {
+        var samples: [Float] = []
+        var firstStart: TimeInterval?
+    }
+
+    private let state = Mutex(State())
+
+    func append(_ chunk: ZclackCore.AudioChunk) {
+        state.withLock { state in
+            if state.firstStart == nil { state.firstStart = chunk.startTime }
+            state.samples.append(contentsOf: chunk.samples)
+        }
+    }
+
+    /// Removes and returns pending samples, plus the session start time once known.
+    func take() -> (samples: [Float], firstStart: TimeInterval?) {
+        state.withLock { state in
+            defer { state.samples = [] }
+            return (state.samples, state.firstStart)
         }
     }
 }
