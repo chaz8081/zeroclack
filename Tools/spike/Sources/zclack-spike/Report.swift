@@ -10,24 +10,27 @@ func generateReport() throws {
     let runs = try files.map { try decoder.decode(RunResult.self, from: Data(contentsOf: $0)) }
 
     var table = """
-    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Run CPU s / audio s | Peak mem Δ (MB) | Ext. peak (MB) | Load (fresh process) (s) | Model size (MB) |
-    |---|---|---|---|---|---|---|---|---|---|---|---|---|
+    | Pipeline | Set | Items | Errors | WER | First word p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Run CPU s / audio s | Peak mem Δ (MB) | Ext. peak (MB) | Load (fresh process) (s) | Model size (MB) |
+    |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 
     """
     var notRealtime = false
     for run in runs {
         let rows = run.rows.filter { $0.skipped == nil }
+        // Errored utterances count toward WER (all deletions) but have no latency.
+        let ok = rows.filter { $0.error == nil }
         let wer = rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
-        let first = rows.compactMap(\.firstWord)
-        let confirms = rows.flatMap(\.confirmWordLatencies)
-        let speechEnds = rows.compactMap(\.speechEndToFinal)
-        let stops = rows.map(\.stopToFinal)
+        let first = ok.compactMap(\.firstWord)
+        let confirms = ok.flatMap(\.confirmWordLatencies)
+        let speechEnds = ok.compactMap(\.speechEndToFinal)
+        let stops = ok.map(\.stopToFinal)
         let lagging = rows.contains { ($0.maxConsumerLag ?? 0) > notRealtimeLagThreshold }
         if lagging { notRealtime = true }
         let cells: [String] = [
             run.pipeline + (lagging ? " (not real-time)" : ""),
             run.set,
             String(rows.count),
+            String(rows.count - ok.count),
             String(format: "%.2f%%", wer.rate * 100),
             pair(first),
             pair(confirms),
