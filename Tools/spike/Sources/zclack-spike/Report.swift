@@ -14,6 +14,7 @@ func generateReport() throws {
     |---|---|---|---|---|---|---|---|---|---|---|---|---|
 
     """
+    var notRealtime = false
     for run in runs {
         let rows = run.rows.filter { $0.skipped == nil }
         let wer = rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
@@ -21,8 +22,10 @@ func generateReport() throws {
         let confirms = rows.flatMap(\.confirmLatencies)
         let speechEnds = rows.compactMap(\.speechEndToFinal)
         let stops = rows.map(\.stopToFinal)
+        let lagging = rows.contains { ($0.maxConsumerLag ?? 0) > notRealtimeLagThreshold }
+        if lagging { notRealtime = true }
         let cells: [String] = [
-            run.pipeline,
+            run.pipeline + (lagging ? " (not real-time)" : ""),
             run.set,
             String(rows.count),
             String(format: "%.2f%%", wer.rate * 100),
@@ -37,6 +40,9 @@ func generateReport() throws {
             run.modelSizeMB.map { String(format: "%.0f", $0) } ?? "OS-managed",
         ]
         table += "| " + cells.joined(separator: " | ") + " |\n"
+    }
+    if notRealtime {
+        table += String(format: "\n\"Not real-time\": the pipeline pulled at least one audio chunk more than %.1f s after it was due, so it cannot keep up with live audio.\n", notRealtimeLagThreshold)
     }
     if runs.contains(where: { !$0.realtime }) {
         table += "\nRuns marked fast (not real-time) have meaningless latency columns.\n"
