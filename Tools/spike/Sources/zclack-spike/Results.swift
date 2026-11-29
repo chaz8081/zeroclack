@@ -24,6 +24,8 @@ struct UtteranceRow: Codable {
     var firstPull: Double?
     /// Max of (pull time - chunk deadline); > notRealtimeLagThreshold means the pipeline fell behind.
     var maxConsumerLag: Double?
+    /// The pipeline threw for this utterance; the hypothesis is empty (all deletions).
+    var error: String?
     var referenceWords: Int
     var errors: Int
     var reference: String
@@ -65,11 +67,12 @@ enum ResultsWriter {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(run).write(to: Paths.results.appending(path: "\(run.baseName).json"))
 
-        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_word_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis\n"
+        var csv = "id,skipped,error,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_word_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis\n"
         for row in run.rows {
             let fields: [String] = [
                 row.id,
                 row.skipped ?? "",
+                csvQuoted(row.error ?? ""),
                 fmt(row.duration),
                 fmt(row.speechStart),
                 fmt(row.speechEnd),
@@ -82,12 +85,16 @@ enum ResultsWriter {
                 String(row.referenceWords),
                 String(row.errors),
                 fmt(row.referenceWords == 0 ? nil : Double(row.errors) / Double(row.referenceWords)),
-                "\"" + row.hypothesis.replacingOccurrences(of: "\"", with: "\"\"") + "\"",
+                csvQuoted(row.hypothesis),
             ]
             csv += fields.joined(separator: ",") + "\n"
         }
         try csv.write(to: Paths.results.appending(path: "\(run.baseName).csv"), atomically: true, encoding: .utf8)
     }
+}
+
+private func csvQuoted(_ text: String) -> String {
+    "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
 }
 
 func fmt(_ value: Double?) -> String {

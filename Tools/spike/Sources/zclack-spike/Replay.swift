@@ -46,7 +46,6 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
     monitor.markRunStart()
 
     var rows: [UtteranceRow] = []
-    var total = WERResult()
     for input in inputs {
         guard let span = input.span else {
             print("WARN \(input.item.id): no speech detected, skipped")
@@ -56,35 +55,10 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
             ))
             continue
         }
-        let duration = Double(input.samples.count) / Double(AudioChunk.sampleRate)
-        let start = ContinuousClock.now
-        let recorder = EventRecorder(start: start)
-        let probe = FeedProbe()
-        try await pipeline.run(audio: replayStream(input.samples, start: start, realtime: realtime, probe: probe)) { recorder.record($0) }
-        let finished = recorder.elapsed()
-
-        let latency = LatencyCalculator.compute(
-            events: recorder.timedEvents,
-            speechOnset: span.start,
-            audioDuration: realtime ? duration : 0,
-            finishedAt: finished
-        )
-        let speechEndToFinal = max(0, finished - (realtime ? span.end : 0))
-        let text = Transcript.final(from: recorder.events)
-        let wer = WordErrorRate.compute(reference: input.item.reference, hypothesis: text)
-        total = total + wer
-        rows.append(UtteranceRow(
-            id: input.item.id, duration: duration, speechStart: span.start, speechEnd: span.end,
-            firstWord: latency.firstWord, confirmLatencies: latency.confirmLatencies,
-            confirmWordLatencies: confirmWordLatencies(recorder.timedEvents, speechEnd: span.end),
-            stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
-            firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag, referenceWords: wer.referenceWords, errors: wer.errors,
-            reference: input.item.reference, hypothesis: text
-        ))
-        print(String(format: "%@  WER %5.1f%%  first %@s  speech-end→final %.2fs  stop→final %.2fs  lag %@s  | %@",
-                     input.item.id, wer.rate * 100, fmt(latency.firstWord), speechEndToFinal, latency.stopToFinal,
-                     fmt(probe.maxConsumerLag), text))
+        rows.append(await runUtterance(pipeline, input: input, span: span, realtime: realtime))
     }
+    let total = rows.filter { $0.skipped == nil }
+        .reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
 
     let resources = monitor.stop()
     let audioSeconds = inputs.reduce(0) { $0 + Double($1.samples.count) / Double(AudioChunk.sampleRate) }
@@ -102,6 +76,54 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
     print(String(format: "Corpus WER %.2f%%, load %.2fs (CPU %.1fs), run CPU %.1fs + ext %.1fs over %.1fs audio, peak mem Δ %.0f MB, ext peak %@ MB",
                  total.rate * 100, load, resources.loadCPUSeconds, resources.runCPUSeconds, resources.external.runCPU,
                  audioSeconds, resources.peakMemDeltaMB, resources.external.peakFootprintMB.map { String(format: "%.0f", $0) } ?? "–"))
+}
+
+/// Replays one fixture. A pipeline error is recorded in the row (empty hypothesis, so every
+/// reference word counts as a deletion) instead of aborting the whole set.
+func runUtterance(_ pipeline: any StreamingRecognizer, input: ReplayInput, span: TimeSpan, realtime: Bool) async -> UtteranceRow {
+    let duration = Double(input.samples.count) / Double(AudioChunk.sampleRate)
+    let start = ContinuousClock.now
+    let recorder = EventRecorder(start: start)
+    let probe = FeedProbe()
+    var failure: String?
+    do {
+        try await pipeline.run(audio: replayStream(input.samples, start: start, realtime: realtime, probe: probe)) { recorder.record($0) }
+    } catch {
+        failure = String(describing: error)
+    }
+    let finished = recorder.elapsed()
+
+    if let failure {
+        let wer = WordErrorRate.compute(reference: input.item.reference, hypothesis: "")
+        print("ERROR \(input.item.id): \(failure)")
+        return UtteranceRow(
+            id: input.item.id, duration: duration, speechStart: span.start, speechEnd: span.end,
+            confirmLatencies: [], confirmWordLatencies: [], stopToFinal: 0,
+            firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag, error: failure,
+            referenceWords: wer.referenceWords, errors: wer.errors, reference: input.item.reference, hypothesis: ""
+        )
+    }
+
+    let latency = LatencyCalculator.compute(
+        events: recorder.timedEvents,
+        speechOnset: span.start,
+        audioDuration: realtime ? duration : 0,
+        finishedAt: finished
+    )
+    let speechEndToFinal = max(0, finished - (realtime ? span.end : 0))
+    let text = Transcript.final(from: recorder.events)
+    let wer = WordErrorRate.compute(reference: input.item.reference, hypothesis: text)
+    print(String(format: "%@  WER %5.1f%%  first %@s  speech-end→final %.2fs  stop→final %.2fs  lag %@s  | %@",
+                 input.item.id, wer.rate * 100, fmt(latency.firstWord), speechEndToFinal, latency.stopToFinal,
+                 fmt(probe.maxConsumerLag), text))
+    return UtteranceRow(
+        id: input.item.id, duration: duration, speechStart: span.start, speechEnd: span.end,
+        firstWord: latency.firstWord, confirmLatencies: latency.confirmLatencies,
+        confirmWordLatencies: confirmWordLatencies(recorder.timedEvents, speechEnd: span.end),
+        stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
+        firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag,
+        referenceWords: wer.referenceWords, errors: wer.errors, reference: input.item.reference, hypothesis: text
+    )
 }
 
 func seconds(_ duration: Duration) -> Double {
