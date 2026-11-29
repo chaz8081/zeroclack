@@ -43,6 +43,7 @@ do {
             try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
                              realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch)
         }
+    case "live": try await live(try PipelineID.parse(option("--pipeline") ?? "B")[0])
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
     }
