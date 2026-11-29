@@ -51,3 +51,21 @@ private func approx(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1
     #expect(timed[0].wallClock <= timed[1].wallClock)
     #expect(recorder.events.map(\.text) == ["a", "b"])
 }
+
+@Test func latencyIgnoresPunctuationOnlyHypotheses() {
+    let events = [
+        TimedEvent(wallClock: 0.8, event: .hypothesis(text: "...", audioEnd: 0.7)),
+        TimedEvent(wallClock: 1.2, event: .hypothesis(text: "hi", audioEnd: 1.0)),
+    ]
+    let report = LatencyCalculator.compute(events: events, speechOnset: 0.5, audioDuration: 2, finishedAt: 2)
+    #expect(approx(report.firstWord, 0.7))
+}
+
+@Test func latencyIgnoresTextBeforeSpeechOnset() {
+    let events = [
+        TimedEvent(wallClock: 0.2, event: .hypothesis(text: "noise", audioEnd: 0.2)),
+        TimedEvent(wallClock: 1.0, event: .hypothesis(text: "hi", audioEnd: 0.9)),
+    ]
+    let report = LatencyCalculator.compute(events: events, speechOnset: 0.5, audioDuration: 2, finishedAt: 2)
+    #expect(approx(report.firstWord, 0.5))
+}
