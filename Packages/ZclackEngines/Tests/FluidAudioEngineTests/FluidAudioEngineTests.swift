@@ -36,6 +36,15 @@ func parakeetTranscribesSmokeFixture() async throws {
 }
 
 @Test(.enabled(if: integration))
+func parakeetReturnsEmptyBelowFluidAudioMinimum() async throws {
+    let recognizer = ParakeetSegmentRecognizer(modelRoot: modelRoot)
+    try await recognizer.prepare()
+    // 0.2 s is below FluidAudio's 0.3 s guard, which would otherwise throw invalidAudioData.
+    let slice = Array(try fox().prefix(AudioChunk.sampleRate / 5))
+    #expect(try await recognizer.transcribe(samples: slice) == "")
+}
+
+@Test(.enabled(if: integration))
 func sileroFindsOneUtteranceInPaddedFixture() async throws {
     let silence = [Float](repeating: 0, count: 16_000)
     let samples = silence + (try fox()) + silence + silence

@@ -21,7 +21,10 @@ public actor ParakeetSegmentRecognizer: SegmentRecognizer {
 
     public func transcribe(samples: [Float]) async throws -> String {
         guard let manager else { throw FluidEngineError.notPrepared }
-        guard samples.count >= AudioChunk.sampleRate / 10 else { return "" }
+        // FluidAudio throws invalidAudioData below its own minimum (0.3 s); too short to hold a word.
+        guard samples.count >= ASRConstants.minimumRequiredSamples(forSampleRate: AudioChunk.sampleRate) else {
+            return ""
+        }
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(samples, decoderState: &state)
         return result.text
