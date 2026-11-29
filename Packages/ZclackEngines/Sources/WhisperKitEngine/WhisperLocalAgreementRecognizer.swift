@@ -96,9 +96,12 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
             drain()
             let audioEnd = bufferStart + Double(buffer.count) / sampleRate
 
+            // An empty decode (silence, suppressed hallucination) must not erase the pending hypothesis.
             let words = try await decode(buffer, bufferStart)
-            if !words.isEmpty { emit(.hypothesis(text: words.joinedText, audioEnd: audioEnd)) }
-            confirm(agreement.insert(words))
+            if !words.isEmpty {
+                emit(.hypothesis(text: words.joinedText, audioEnd: audioEnd))
+                confirm(agreement.insert(words))
+            }
 
             if audioEnd - bufferStart > maxBufferSeconds {
                 if agreement.committedEnd <= bufferStart { confirm(agreement.flush()) }
@@ -110,7 +113,8 @@ public final class WhisperLocalAgreementRecognizer: StreamingRecognizer, @unchec
         }
         drain()
         if !buffer.isEmpty {
-            confirm(agreement.insert(try await decode(buffer, bufferStart)))
+            let words = try await decode(buffer, bufferStart)
+            if !words.isEmpty { confirm(agreement.insert(words)) }
         }
         confirm(agreement.flush())
     }
