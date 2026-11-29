@@ -109,11 +109,15 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
             if let last = try await analyzer.analyzeSequence(inputs) {
                 try await analyzer.finalizeAndFinish(through: last)
             } else {
+                // No audio was analyzed: nothing to finalize.
                 await analyzer.cancelAndFinishNow()
+                do { try await results.value } catch is CancellationError {}
+                return
             }
         } catch {
             await analyzer.cancelAndFinishNow()
             results.cancel()
+            _ = try? await results.value
             throw error
         }
         try await results.value
