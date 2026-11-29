@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.zclack.spike</string>
+    <key>CFBundleName</key>
+    <string>zclack-spike</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>zclack-spike records your voice locally to evaluate on-device speech recognition.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>zclack-spike runs on-device speech recognition for evaluation.</string>
+</dict>
+</plist>
