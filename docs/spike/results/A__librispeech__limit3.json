@@ -1,0 +1,136 @@
+{
+  "audioSeconds" : 18.306,
+  "date" : "2026-11-29T23:28:51Z",
+  "externalLoadCPUSeconds" : 0.04956933333333333,
+  "externalPeakMB" : 24.125411987304688,
+  "externalProcesses" : [
+    "localspeechrecognition[72307] (new) run CPU 0.61s, peak 24 MB"
+  ],
+  "externalRunCPUSeconds" : 0.6106243333333333,
+  "gitCommit" : "52dfce9",
+  "limit" : 3,
+  "loadCPUSeconds" : 0.005572999999999995,
+  "loadSeconds" : 0.084063083,
+  "modelSize" : {
+    "label" : "OS-managed"
+  },
+  "peakMemDeltaMB" : 2.718841552734375,
+  "pipeline" : "A",
+  "realtime" : true,
+  "releaseTail" : 0.3,
+  "rows" : [
+    {
+      "confirmLatencies" : [
+        0.18785945900000023
+      ],
+      "confirmWordLatencies" : [
+        9.967859459000001,
+        9.612859459000001,
+        9.257859459,
+        8.902859459,
+        8.547859459000001,
+        8.192859459000001,
+        7.837859459000001,
+        7.482859459000001,
+        7.1278594590000015,
+        6.772859459000001,
+        6.417859459000001,
+        6.062859459000001,
+        5.707859459000001,
+        5.352859459000001,
+        4.997859459000001,
+        4.642859459000001,
+        4.287859459000002,
+        3.9328594590000012,
+        3.5778594590000017,
+        3.2228594590000013,
+        2.8678594590000017,
+        2.5128594590000013,
+        2.157859459000001,
+        1.8028594590000004,
+        1.447859459,
+        1.0928594589999996,
+        0.7378594590000009,
+        0.3828594590000005
+      ],
+      "duration" : 10.435,
+      "errors" : 1,
+      "firstPull" : 0.002941542,
+      "firstWord" : 0.6181237500000001,
+      "hypothesis" : "He hoped there would be stew for dinner, turnips, and carrots, and bruised potatoes, and fat mutton pieces to be ladled out in thick peppered flower, fattened sauce.",
+      "id" : "1089-134686-0000",
+      "maxConsumerLag" : -0.02603033300000135,
+      "reference" : "he hoped there would be stew for dinner turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick peppered flour fattened sauce",
+      "referenceWords" : 28,
+      "speechEnd" : 10.24,
+      "speechEndToFinal" : 0.38591791700000044,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.19091791700000016
+    },
+    {
+      "confirmLatencies" : [
+        0.09076487500000052
+      ],
+      "confirmWordLatencies" : [
+        3.9904921477272732,
+        3.615219420454546,
+        3.2399466931818184,
+        2.864673965909091,
+        2.489401238636364,
+        2.1141285113636368,
+        1.7388557840909096,
+        1.3635830568181824,
+        0.9883103295454547,
+        0.613037602272728,
+        0.23776487499999988
+      ],
+      "duration" : 4.755,
+      "errors" : 2,
+      "firstPull" : 0.00343125,
+      "firstWord" : 0.6090193340000001,
+      "hypothesis" : "The phrase and the day and the scene harmonized in accord.",
+      "id" : "1089-134691-0014",
+      "maxConsumerLag" : -0.04654641599999998,
+      "reference" : "the phrase and the day and the scene harmonized in a chord",
+      "referenceWords" : 12,
+      "speechEnd" : 4.608,
+      "speechEndToFinal" : 0.2395620420000002,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.09256204199999996
+    },
+    {
+      "confirmLatencies" : [
+        0.04726745799999987
+      ],
+      "confirmWordLatencies" : [
+        2.548767458,
+        2.2342674579999997,
+        1.919767458,
+        1.605267458,
+        1.290767458,
+        0.9762674580000001,
+        0.6617674579999999,
+        0.34726745800000014
+      ],
+      "duration" : 3.116,
+      "errors" : 0,
+      "firstPull" : 0.003296,
+      "firstWord" : 0.6152835409999999,
+      "hypothesis" : "The crampness and the poverty are all intended.",
+      "id" : "1188-133604-0040",
+      "maxConsumerLag" : -0.005674750000000284,
+      "reference" : "the crampness and the poverty are all intended",
+      "referenceWords" : 8,
+      "speechEnd" : 2.816,
+      "speechEndToFinal" : 0.34865766600000025,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.04865766599999999
+    }
+  ],
+  "runCPUSeconds" : 0.328424,
+  "set" : "librispeech",
+  "setSize" : 50,
+  "watchedProcesses" : [
+    "localspeechrecognition"
+  ]
+}

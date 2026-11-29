@@ -1,0 +1,4 @@
+id,skipped,error,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_word_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis
+1089-134686-0000,,"",10.435,0.512,10.240,0.620,5.029,0.183,0.378,0.000,-0.025,28,0,0.000,"He hoped there would be stew for dinner, turnips and carrots and bruised potatoes, and fat mutton pieces to be ladled out in thick, peppered, flour fattened sauce."
+1089-134691-0014,,"",4.755,0.512,4.608,0.617,2.123,0.072,0.219,0.000,-0.053,12,2,0.167,"the phrase and the day and the scene harmonized in accord."
+1188-133604-0040,,"",3.116,0.512,2.816,0.616,1.411,0.058,0.358,0.000,-0.007,8,0,0.000,"The crampness and the poverty are all intended."
