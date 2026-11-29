@@ -3,11 +3,20 @@ import ZclackCore
 
 struct UtteranceRow: Codable {
     var id: String
+    /// Seconds of audio fed (fixture truncated to speechEnd + releaseTail).
     var duration: Double
-    var onset: Double
+    /// Reference speech span (Silero, no padding), shared by every pipeline.
+    var speechStart: Double?
+    var speechEnd: Double?
+    /// Why the fixture was not run (e.g. "no speech"); such rows are excluded from metrics.
+    var skipped: String?
     var firstWord: Double?
     var confirmLatencies: [Double]
+    /// End of audio feed to pipeline completion.
     var stopToFinal: Double
+    /// Reference speech end to pipeline completion: the push-to-talk "release to text" proxy.
+    /// Includes the release tail by construction.
+    var speechEndToFinal: Double?
     var referenceWords: Int
     var errors: Int
     var reference: String
@@ -19,6 +28,7 @@ struct RunResult: Codable {
     var set: String
     var date: Date
     var realtime: Bool
+    var releaseTail: Double?
     var coldLoad: Double
     var peakMemDeltaMB: Double
     var cpuSeconds: Double
@@ -39,15 +49,18 @@ enum ResultsWriter {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(run).write(to: Paths.results.appending(path: "\(run.baseName).json"))
 
-        var csv = "id,duration_s,onset_s,first_word_s,confirm_p50_s,stop_to_final_s,ref_words,errors,wer,hypothesis\n"
+        var csv = "id,skipped,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_p50_s,stop_to_final_s,speech_end_to_final_s,ref_words,errors,wer,hypothesis\n"
         for row in run.rows {
             let fields: [String] = [
                 row.id,
+                row.skipped ?? "",
                 fmt(row.duration),
-                fmt(row.onset),
+                fmt(row.speechStart),
+                fmt(row.speechEnd),
                 fmt(row.firstWord),
                 fmt(Stats.median(row.confirmLatencies)),
                 fmt(row.stopToFinal),
+                fmt(row.speechEndToFinal),
                 String(row.referenceWords),
                 String(row.errors),
                 fmt(row.referenceWords == 0 ? nil : Double(row.errors) / Double(row.referenceWords)),

@@ -10,22 +10,25 @@ func generateReport() throws {
     let runs = try files.map { try decoder.decode(RunResult.self, from: Data(contentsOf: $0)) }
 
     var table = """
-    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm p50 / p90 (s) | Stop→final p50 / p90 (s) | Cold load (s) | Peak mem Δ (MB) | CPU s / audio s | Ext. CPU s | Model size (MB) |
-    |---|---|---|---|---|---|---|---|---|---|---|---|
+    | Pipeline | Set | Items | WER | First word p50 / p90 (s) | Confirm p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Cold load (s) | Peak mem Δ (MB) | CPU s / audio s | Ext. CPU s | Model size (MB) |
+    |---|---|---|---|---|---|---|---|---|---|---|---|---|
 
     """
     for run in runs {
-        let wer = run.rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
-        let first = run.rows.compactMap(\.firstWord)
-        let confirms = run.rows.flatMap(\.confirmLatencies)
-        let stops = run.rows.map(\.stopToFinal)
+        let rows = run.rows.filter { $0.skipped == nil }
+        let wer = rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
+        let first = rows.compactMap(\.firstWord)
+        let confirms = rows.flatMap(\.confirmLatencies)
+        let speechEnds = rows.compactMap(\.speechEndToFinal)
+        let stops = rows.map(\.stopToFinal)
         let cells: [String] = [
             run.pipeline,
             run.set,
-            String(run.rows.count),
+            String(rows.count),
             String(format: "%.2f%%", wer.rate * 100),
             pair(first),
             pair(confirms),
+            pair(speechEnds),
             pair(stops),
             String(format: "%.2f", run.coldLoad),
             String(format: "%.0f", run.peakMemDeltaMB),
