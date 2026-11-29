@@ -109,3 +109,15 @@ private func makeRecognizer(stepSeconds: TimeInterval = 1.0, maxBufferSeconds: T
     #expect(!log.calls.isEmpty)
     #expect(log.calls.allSatisfy { $0.offset == 1.0 }, "offsets: \(log.calls.map(\.offset))")
 }
+
+@Test func emptyDecodeKeepsPendingHypothesis() async throws {
+    let recognizer = makeRecognizer()
+    let log = DecodeLog()
+    let recorder = EventRecorder()
+    // Only the first decode hears words; later ones (silence, suppressed hallucination) are empty.
+    try await recognizer.stream(audio: .of(AudioChunk.split(silence(seconds: 2))), decode: { samples, offset in
+        log.record(samples, offset) == 1 ? [word("hello", 0.2, 0.5), word("world", 0.5, 0.9)] : []
+    }, emit: { recorder.record($0) })
+    #expect(log.calls.count >= 2)
+    #expect(Transcript.final(from: recorder.events) == "hello world")
+}
