@@ -31,6 +31,8 @@ public struct TwoPassPipeline: StreamingRecognizer {
         let (jobs, jobInput) = AsyncStream<SegmentJob>.makeStream()
         let pass1 = self.pass1
         let pass2 = self.pass2
+        let detector = self.detector
+        let padding = self.padding
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
@@ -38,27 +40,33 @@ public struct TwoPassPipeline: StreamingRecognizer {
             }
             group.addTask {
                 for await job in jobs {
+                    guard !job.samples.isEmpty else { continue }
                     let text = try await pass2.transcribe(samples: job.samples)
                     emit(.confirmed(text: text, span: job.span))
                 }
             }
-
-            var buffer = SampleBuffer()
-            var cutter = SegmentCutter(padding: padding)
-            for await chunk in audio {
-                pass1Input.yield(chunk)
-                buffer.append(chunk)
-                for boundary in try await detector.process(chunk) {
+            group.addTask {
+                defer {
+                    pass1Input.finish()
+                    jobInput.finish()
+                }
+                var buffer = SampleBuffer()
+                var cutter = SegmentCutter(padding: padding)
+                for await chunk in audio {
+                    pass1Input.yield(chunk)
+                    buffer.append(chunk)
+                    for boundary in try await detector.process(chunk) {
+                        if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
+                    }
+                }
+                pass1Input.finish()
+                for boundary in await detector.flush() {
                     if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
                 }
+                if let job = cutter.finish(buffer: buffer) { jobInput.yield(job) }
             }
-            pass1Input.finish()
-            for boundary in await detector.flush() {
-                if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
-            }
-            if let job = cutter.finish(buffer: buffer) { jobInput.yield(job) }
-            jobInput.finish()
-            try await group.waitForAll()
+            // First error exits the body, which cancels the sibling tasks.
+            for try await _ in group {}
         }
     }
 }
