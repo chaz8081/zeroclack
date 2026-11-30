@@ -67,14 +67,18 @@ private struct ScriptedRecognizer: DictationRecognizer {
 @MainActor
 private final class FakeInserter: TextInserter {
     var outcome: InsertionOutcome
+    /// Holds each insert until opened.
+    var gate: Gate?
     private(set) var texts: [String] = []
 
-    init(outcome: InsertionOutcome) {
+    init(outcome: InsertionOutcome, gate: Gate? = nil) {
         self.outcome = outcome
+        self.gate = gate
     }
 
     func insert(_ text: String) async -> InsertionOutcome {
         texts.append(text)
+        await gate?.wait()
         return outcome
     }
 }
@@ -232,6 +236,38 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             return
         }
         #expect(model.hasPendingAutoHide)
+    }
+
+    @Test func pressWhileFinishingShowsANotice() async {
+        let gate = Gate()
+        let inserter = FakeInserter(outcome: .pasted, gate: gate)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        let stop = Task { await model.stopDictation() }
+        #expect(await eventually { !inserter.texts.isEmpty })
+        #expect(model.session.phase == .finishing)
+        model.startDictation()
+        #expect(model.panelState == .notice("Finishing the previous dictation…"))
+        #expect(model.hasPendingAutoHide)
+        gate.open()
+        await stop.value
+        #expect(model.panelState == .hidden)
+        #expect(model.session.phase == .idle)
+    }
+
+    @Test func pressWhileDrainingShowsANotice() async {
+        let gate = Gate()
+        let model = makeModel(recognizer: ScriptedRecognizer(gate: gate), stopDeadline: .milliseconds(50))
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.session.phase == .draining)
+        #expect(model.panelState == .hidden)
+        model.hotkeyPressed()
+        model.hotkeyReleased()
+        #expect(model.panelState == .notice("Finishing the previous dictation…"))
+        #expect(model.hasPendingAutoHide)
+        gate.open()
+        #expect(await eventually { model.session.phase == .idle })
     }
 
     @Test func pressWhileDrainingKeepsTheKeptText() async {
