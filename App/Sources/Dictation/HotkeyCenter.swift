@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 
 /// A global hotkey through Carbon `RegisterEventHotKey` (spec §5): press and release events,
 /// no Input Monitoring permission, allowed in the App Sandbox. Lives for the app's lifetime;
-/// call `invalidate()` to tear down.
+/// call `invalidate()` to tear down (deinit does it too).
 @MainActor
 final class HotkeyCenter {
     struct Shortcut: Equatable, Sendable {
@@ -18,33 +18,46 @@ final class HotkeyCenter {
 
     struct RegistrationError: Error, CustomStringConvertible {
         let status: OSStatus
-        var description: String { "The hotkey is unavailable (error \(status)). Another app may be using it." }
+        var description: String {
+            if status == OSStatus(eventHotKeyExistsErr) {
+                return "The hotkey is already in use by another app (error \(status))."
+            }
+            return "The hotkey could not be registered (error \(status))."
+        }
     }
 
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
     private var hotKeyRef: EventHotKeyRef?
+    private var registered: Shortcut?
     private var handlerRef: EventHandlerRef?
+    /// Every center installs its own handler on the application target; the ID tells each one
+    /// which hotkey events are its own.
+    private let hotKeyID: EventHotKeyID
     private static let signature: OSType = 0x7A63_6C6B // 'zclk'
+    private static var nextID: UInt32 = 1
 
+    init() {
+        hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.nextID)
+        Self.nextID &+= 1
+    }
+
+    isolated deinit {
+        invalidate()
+    }
+
+    /// Registers `shortcut`, replacing the current one only once the new one is registered: if
+    /// it fails, the working hotkey stays.
     func register(_ shortcut: Shortcut) throws {
-        unregister()
-        if handlerRef == nil {
-            var types = [
-                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
-                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
-            ]
-            let status = InstallEventHandler(
-                GetApplicationEventTarget(), hotkeyEventHandler, types.count, &types,
-                Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
-            guard status == noErr else { throw RegistrationError(status: status) }
-        }
+        if shortcut == registered, hotKeyRef != nil { return }
+        try installHandlerIfNeeded()
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            shortcut.keyCode, shortcut.modifiers, EventHotKeyID(signature: Self.signature, id: 1),
-            GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr else { throw RegistrationError(status: status) }
+            shortcut.keyCode, shortcut.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { throw RegistrationError(status: status) }
+        unregister()
         hotKeyRef = ref
+        registered = shortcut
     }
 
     func unregister() {
@@ -52,6 +65,7 @@ final class HotkeyCenter {
             UnregisterEventHotKey(hotKeyRef)
             self.hotKeyRef = nil
         }
+        registered = nil
     }
 
     func invalidate() {
@@ -62,11 +76,60 @@ final class HotkeyCenter {
         }
     }
 
-    fileprivate func handle(kind: UInt32) {
+    private func installHandlerIfNeeded() throws {
+        guard handlerRef == nil else { return }
+        var types = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
+        let status = InstallEventHandler(
+            GetApplicationEventTarget(), hotkeyEventHandler, types.count, &types,
+            Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
+        guard status == noErr else { throw RegistrationError(status: status) }
+    }
+
+    /// Handles the event if `id` is this center's hotkey; returns whether it did.
+    fileprivate func handle(kind: UInt32, id: EventHotKeyID) -> Bool {
+        guard id.signature == hotKeyID.signature, id.id == hotKeyID.id, hotKeyRef != nil else { return false }
         switch Int(kind) {
         case kEventHotKeyPressed: onPress?()
         case kEventHotKeyReleased: onRelease?()
-        default: break
+        default: return false
+        }
+        return true
+    }
+
+    /// Whether an enabled macOS keyboard shortcut (System Settings › Keyboard › Keyboard
+    /// Shortcuts) uses the same key and modifiers. macOS takes such a key before zclack sees it.
+    static func systemShortcutConflict(for shortcut: Shortcut) -> Bool {
+        symbolicHotKeys().contains { hotKey in
+            hotKey.enabled && hotKey.keyCode == shortcut.keyCode
+                && hotKey.modifiers & relevantModifiers == shortcut.modifiers & relevantModifiers
+        }
+    }
+
+    /// The modifiers a shortcut is made of. Symbolic hot keys use the same Carbon flags, plus
+    /// others (such as the function-key flag for arrow keys) that do not matter here.
+    private static let relevantModifiers = UInt32(cmdKey | shiftKey | optionKey | controlKey)
+
+    struct SymbolicHotKey: Equatable {
+        var keyCode: UInt32
+        var modifiers: UInt32
+        var enabled: Bool
+    }
+
+    /// The system-wide symbolic hot keys from `CopySymbolicHotKeys`.
+    static func symbolicHotKeys() -> [SymbolicHotKey] {
+        var array: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&array) == noErr, let array = array?.takeRetainedValue() else { return [] }
+        let entries = (array as NSArray).compactMap { $0 as? NSDictionary }
+        return entries.compactMap { entry in
+            // The kHISymbolicHotKey* keys are CFSTR macros, which Swift does not import.
+            guard let code = (entry["kHISymbolicHotKeyCode"] as? NSNumber)?.uint32Value,
+                  let modifiers = (entry["kHISymbolicHotKeyModifiers"] as? NSNumber)?.uint32Value
+            else { return nil }
+            let enabled = (entry["kHISymbolicHotKeyEnabled"] as? NSNumber)?.boolValue ?? false
+            return SymbolicHotKey(keyCode: code, modifiers: modifiers, enabled: enabled)
         }
     }
 }
@@ -76,8 +139,13 @@ private func hotkeyEventHandler(
     _ next: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?
 ) -> OSStatus {
     guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+    var id = EventHotKeyID()
+    let status = GetEventParameter(
+        event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+        nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+    guard status == noErr else { return OSStatus(eventNotHandledErr) }
     let kind = GetEventKind(event)
     let center = Unmanaged<HotkeyCenter>.fromOpaque(userData).takeUnretainedValue()
-    MainActor.assumeIsolated { center.handle(kind: kind) }
-    return noErr
+    let handled = MainActor.assumeIsolated { center.handle(kind: kind, id: id) }
+    return handled ? noErr : OSStatus(eventNotHandledErr)
 }
