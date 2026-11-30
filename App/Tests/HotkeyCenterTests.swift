@@ -95,9 +95,7 @@ import Testing
     }
 
     @Test func systemShortcutConflictAnswersWithoutCrashing() {
-        let conflict = HotkeyCenter.systemShortcutConflict(for: .defaultDictation)
-        let space = HotkeyCenter.symbolicHotKeys().filter { $0.keyCode == UInt32(kVK_Space) }
-        print("systemShortcutConflict(⌃⌥Space) = \(conflict); Space symbolic hot keys: \(space)")
+        _ = HotkeyCenter.systemShortcutConflict(for: .defaultDictation) // either answer is fine on this Mac
         #expect(!HotkeyCenter.systemShortcutConflict(for: Self.f19))
     }
 }

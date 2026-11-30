@@ -5,8 +5,23 @@ enum WindowID {
     static let privacy = "privacy"
 }
 
+/// Starts the model's launch work once the app has finished launching, not while SwiftUI is
+/// still building the app.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by ZclackApp.init, which creates the model after AppBootstrap.run().
+    var model: AppModel?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !AppModel.isHostingTests else { return }
+        model?.launch()
+    }
+}
+
 @main
 struct ZclackApp: App {
+    // Its initializer runs before init's body: AppDelegate must not create anything itself.
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
 
     init() {
@@ -14,7 +29,7 @@ struct ZclackApp: App {
         // Created after AppBootstrap.run(): AppModel creates the FluidAudio engines (ADR-007).
         let model = AppModel()
         _model = State(initialValue: model)
-        if !AppModel.isHostingTests { model.launch() }
+        appDelegate.model = model
     }
 
     var body: some Scene {

@@ -154,7 +154,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     }
 
     @Test func launchWorkIsSkippedWhileHostingTests() {
-        // ZclackApp.init calls launch() (hotkey registration, setup window) only when this is false.
+        // AppDelegate calls launch() (hotkey registration, setup window) only when this is false.
         #expect(AppModel.isHostingTests)
     }
 
