@@ -1,0 +1,197 @@
+import Foundation
+import Observation
+import Synchronization
+
+/// Live audio for one session (the microphone, or a fake in tests).
+public protocol AudioCapture: Sendable {
+    func start() throws -> AsyncStream<AudioChunk>
+    func stop()
+}
+
+public enum InsertionOutcome: Sendable, Equatable {
+    case pasted
+    /// Accessibility is not granted: the text was left on the clipboard for the user to paste.
+    case copiedOnly
+    /// Secure input (a password field) is active: nothing was inserted (spec §3.4).
+    case blockedBySecureInput
+}
+
+@MainActor
+public protocol TextInserter: AnyObject {
+    func insert(_ text: String) async -> InsertionOutcome
+}
+
+public struct DictationResult: Sendable, Equatable {
+    public var text: String
+    /// nil when nothing was inserted (no text, or the pipeline failed while listening).
+    public var outcome: InsertionOutcome?
+    /// True when the stop deadline passed first, so unconfirmed audio used pass-1 text.
+    public var hitDeadline: Bool
+    /// Why the pipeline or microphone failed, if it did.
+    public var failure: String?
+
+    public init(text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?) {
+        self.text = text
+        self.outcome = outcome
+        self.hitDeadline = hitDeadline
+        self.failure = failure
+    }
+}
+
+/// One dictation at a time (spec §3.3, §4): start listening, merge transcript events into a
+/// snapshot, and on stop wait at most `stopDeadline` for the pipeline before inserting the
+/// best text available.
+@MainActor
+@Observable
+public final class DictationSession {
+    public enum Phase: Sendable, Equatable {
+        case idle
+        case listening
+        case finishing
+        /// Text was delivered, but the previous pipeline run is still winding down.
+        case draining
+    }
+
+    public private(set) var phase: Phase = .idle
+    public private(set) var snapshot: TranscriptSnapshot = .empty
+    public private(set) var lastResult: DictationResult?
+    /// Called when the pipeline stops by itself while listening (an engine failed).
+    @ObservationIgnored public var onUnexpectedEnd: ((DictationResult) -> Void)?
+
+    private let capture: any AudioCapture
+    private let inserter: any TextInserter
+    private let stopDeadline: Duration
+    @ObservationIgnored private var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+    @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var consumeTask: Task<Void, Never>?
+    @ObservationIgnored private var failure = RunFailure()
+    @ObservationIgnored private var acceptingEvents = false
+    @ObservationIgnored private var runFinished = true
+    @ObservationIgnored private var generation = 0
+
+    public init(capture: any AudioCapture, inserter: any TextInserter, stopDeadline: Duration = .milliseconds(1500)) {
+        self.capture = capture
+        self.inserter = inserter
+        self.stopDeadline = stopDeadline
+    }
+
+    /// Starts listening. Returns false while a session is active or still draining, or if the
+    /// microphone fails to start.
+    @discardableResult
+    public func start(with recognizer: any DictationRecognizer) -> Bool {
+        guard phase == .idle, runFinished else { return false }
+        let audio: AsyncStream<AudioChunk>
+        do {
+            audio = try capture.start()
+        } catch {
+            lastResult = DictationResult(text: "", outcome: nil, hitDeadline: false, failure: "Microphone: \(error)")
+            return false
+        }
+        generation += 1
+        let current = generation
+        let failure = RunFailure()
+        self.failure = failure
+        merger = TranscriptMerger(pass1FinalIsConfirmed: !recognizer.refines)
+        snapshot = .empty
+        lastResult = nil
+        acceptingEvents = true
+        runFinished = false
+        phase = .listening
+
+        let (events, sink) = AsyncStream<TranscriptEvent>.makeStream()
+        runTask = Task.detached {
+            do {
+                try await recognizer.run(audio: audio) { sink.yield($0) }
+            } catch {
+                failure.record(error)
+            }
+            sink.finish()
+        }
+        consumeTask = Task { [weak self] in
+            for await event in events {
+                guard let self else { return }
+                guard self.generation == current, self.acceptingEvents else { continue }
+                self.merger.apply(event)
+                self.snapshot = self.merger.snapshot
+            }
+            self?.runEnded(generation: current)
+        }
+        return true
+    }
+
+    /// Stops listening and inserts the text. Returns nil if not listening.
+    @discardableResult
+    public func stop() async -> DictationResult? {
+        guard phase == .listening, let runTask, let consumeTask else { return nil }
+        phase = .finishing
+        capture.stop()
+        let finished = await Self.waitForCompletion(of: runTask, deadline: stopDeadline)
+        if finished { await consumeTask.value } // apply every event the run produced
+        acceptingEvents = false
+        let text = merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let outcome: InsertionOutcome? = text.isEmpty ? nil : await inserter.insert(text)
+        let result = DictationResult(
+            text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil)
+        lastResult = result
+        phase = runFinished ? .idle : .draining
+        return result
+    }
+
+    private func runEnded(generation ended: Int) {
+        guard ended == generation else { return }
+        runFinished = true
+        runTask = nil
+        consumeTask = nil
+        switch phase {
+        case .listening:
+            capture.stop()
+            acceptingEvents = false
+            let result = DictationResult(
+                text: merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                outcome: nil,
+                hitDeadline: false,
+                failure: failure.value ?? "Speech recognition stopped unexpectedly."
+            )
+            lastResult = result
+            phase = .idle
+            onUnexpectedEnd?(result)
+        case .draining:
+            phase = .idle
+        case .idle, .finishing:
+            break
+        }
+    }
+
+    /// True if `task` finished before `deadline`.
+    nonisolated static func waitForCompletion(of task: Task<Void, Never>, deadline: Duration) async -> Bool {
+        let once = Once()
+        return await withCheckedContinuation { continuation in
+            Task {
+                await task.value
+                if once.claim() { continuation.resume(returning: true) }
+            }
+            Task {
+                try? await Task.sleep(for: deadline)
+                if once.claim() { continuation.resume(returning: false) }
+            }
+        }
+    }
+}
+
+/// The pipeline run's error, shared between the run task and the session.
+private final class RunFailure: Sendable {
+    private let message = Mutex<String?>(nil)
+    func record(_ error: any Error) { message.withLock { $0 = String(describing: error) } }
+    var value: String? { message.withLock { $0 } }
+}
+
+private final class Once: Sendable {
+    private let claimed = Mutex(false)
+    /// True the first time only.
+    func claim() -> Bool {
+        claimed.withLock { flag in
+            defer { flag = true }
+            return !flag
+        }
+    }
+}
