@@ -13,16 +13,35 @@ final class Permissions {
     static let microphonePane = "Privacy_Microphone"
     static let accessibilityPane = "Privacy_Accessibility"
 
+    struct Status: Equatable {
+        var microphone: Microphone
+        var accessibility: Bool
+    }
+
     private(set) var microphone: Microphone = .notDetermined
     private(set) var accessibility = false
+    private let probe: @MainActor () -> Status
 
-    func refresh() {
-        microphone = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    /// `probe` reads the current status: macOS's by default, a fixed one in tests.
+    init(probe: (@MainActor () -> Status)? = nil) {
+        self.probe = probe ?? Self.systemStatus
+    }
+
+    static func systemStatus() -> Status {
+        let microphone: Microphone = switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: .granted
         case .notDetermined: .notDetermined
         default: .denied
         }
-        accessibility = AXIsProcessTrusted()
+        return Status(microphone: microphone, accessibility: AXIsProcessTrusted())
+    }
+
+    /// Cheap enough to call before every decision. Assigns only changes, so polling does not
+    /// redraw the views that read these values.
+    func refresh() {
+        let status = probe()
+        if microphone != status.microphone { microphone = status.microphone }
+        if accessibility != status.accessibility { accessibility = status.accessibility }
     }
 
     func requestMicrophone() async {

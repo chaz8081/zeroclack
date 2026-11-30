@@ -2,14 +2,19 @@ import AppKit
 import SwiftUI
 
 /// Hosts the setup checklist in a normal window (opened at launch when something is missing).
+/// While the window is open it re-reads the permissions every second: macOS sends no
+/// notification when Accessibility is granted.
 @MainActor
-final class SetupWindowController {
+final class SetupWindowController: NSObject, NSWindowDelegate {
     private unowned let model: AppModel
     private var window: NSWindow?
+    private var pollTask: Task<Void, Never>?
 
     init(model: AppModel) {
         self.model = model
     }
+
+    var isVisible: Bool { window?.isVisible ?? false }
 
     func show() {
         if window == nil {
@@ -17,11 +22,28 @@ final class SetupWindowController {
             window.title = "Set Up zclack"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center() // once: later shows keep wherever the user moved it
             self.window = window
         }
         NSApplication.shared.activate()
-        window?.center()
         window?.makeKeyAndOrderFront(nil)
+        startPolling()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.model.permissions.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 }
 
@@ -48,13 +70,6 @@ struct SetupView: View {
         }
         .padding(24)
         .frame(width: 520)
-        .task {
-            // macOS sends no notification when Accessibility is granted, so poll while open.
-            while !Task.isCancelled {
-                model.permissions.refresh()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         .confirmationDialog("Download Apple's speech model?", isPresented: $confirmingDownload) {
             Button("Download") { Task { await model.engines.downloadSpeechModel() } }
             Button("Cancel", role: .cancel) {}
