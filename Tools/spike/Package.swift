@@ -16,6 +16,7 @@ let package = Package(
                 .product(name: "ZclackAudio", package: "ZclackCore"),
                 .product(name: "AppleSpeechEngine", package: "ZclackEngines"),
                 .product(name: "FluidAudioEngine", package: "ZclackEngines"),
+                .product(name: "FluidModelDownload", package: "ZclackEngines"),
                 .product(name: "WhisperKitEngine", package: "ZclackEngines"),
             ],
             linkerSettings: [

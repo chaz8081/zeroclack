@@ -13,7 +13,7 @@ public actor ParakeetSegmentRecognizer: SegmentRecognizer {
 
     public func prepare() async throws {
         ModelHub.offlineMode = true
-        let models = try await AsrModels.load(from: FluidModelFetcher.parakeetDirectory(modelRoot), version: .v3)
+        let models = try await AsrModels.load(from: FluidModelPaths.parakeetDirectory(modelRoot), version: .v3)
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
         self.manager = manager
