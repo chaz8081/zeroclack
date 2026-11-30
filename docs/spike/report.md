@@ -70,7 +70,20 @@ Runs marked "limit N" cover only the first N fixtures of the set; do not compare
 
 ## Accessibility insertion probe
 
-(filled in Task 17)
+Two ad-hoc signed builds of `Tools/axprobe`, identical except for the App Sandbox entitlement, were launched with `open` (so each is its own TCC client) and granted Accessibility. Each round: read the system-wide focused element and set its selected text to `[zclack AX n]` (AX path), then put `[zclack paste n]` on the pasteboard, post ⌘V with `CGEvent`, and restore the pasteboard (paste path). Logs: `/tmp/axprobe-*.log` (not committed).
+
+| Build | `AXIsProcessTrusted` after grant | AX: copy focused element | AX: set selected text | ⌘V paste via CGEvent |
+|---|---|---|---|---|
+| Sandboxed | true | fails every round, `kAXErrorCannotComplete` (-25204) | never reached | text appeared in every round (owner observation) |
+| Unsandboxed | true | succeeds (rounds 2–5); round 1 fails with -25204 | `success` | posted; owner saw inconsistent results |
+
+Findings:
+- **App Sandbox blocks the AX insertion path even with Accessibility granted.** The sandboxed process is trusted, but every attempt to read another app's focused element fails with -25204. This is a sandbox restriction, not a per-app quirk: the call fails before any target app is involved.
+- **Synthesized ⌘V works from the sandbox** once Accessibility is granted. A sandboxed zclack can insert text only through the pasteboard + ⌘V path.
+- **Unsandboxed, both paths run.** The AX set and the paste both fire in rounds 2–5, so each round tries to insert twice. That likely explains the "inconsistent" observation: the AX insert and the paste land at the cursor in quick succession, and the order and result vary by app. The first AX call after launch fails (-25204) in both unsandboxed runs; the shipping inserter should retry once after a short delay or warm up AX at launch.
+- **Coverage gap:** the frontmost app stayed TextEdit in the final runs of both builds, so per-app behavior in Safari, Notes, Slack and VS Code is not verified. That does not affect the sandbox finding, which fails at the system-wide element.
+
+Implication for ADR-003: keeping App Sandbox means paste-only insertion. The paste path briefly replaces the clipboard and restores it, and fails in apps or fields that block paste. Dropping the sandbox enables AX insertion with paste as the fallback, at the cost of enforcing "no networking" through CI binary checks instead of the missing network entitlement.
 
 ## Offline verification
 
