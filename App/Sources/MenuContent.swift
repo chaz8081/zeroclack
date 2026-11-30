@@ -1,9 +1,25 @@
 import SwiftUI
+import ZclackCore
 
 struct MenuContent: View {
+    let model: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        Text(model.statusLine)
+        Button(model.isDictating ? "Stop Dictation" : "Start Dictation (\(model.shortcut.display))") {
+            model.toggleFromMenu()
+        }
+        .disabled(!model.isDictating && !model.engines.canDictate)
+        Picker("Hotkey", selection: Bindable(model).hotkeyMode) {
+            Text("Hold to Talk").tag(HotkeyMode.holdToTalk)
+            Text("Press to Toggle").tag(HotkeyMode.toggle)
+        }
+        if let error = model.hotkeyError {
+            Text(error)
+        }
+        Divider()
+        Button("Setup…") { model.showSetup() }
         Button("Privacy…") { show(WindowID.privacy) }
         Button("Acknowledgements…") { show(WindowID.acknowledgements) }
         Divider()
