@@ -73,8 +73,45 @@ import Testing
     }
 
     @Test func duplicatedSeamTokensAreDropped() {
+        // Touching coverages (a forced cut) and no sentence end: "the" straddled the cut.
         let snapshot = merged([seg(0, "we went to the", 0, 1), seg(1, "the store", 1, 2)])
         #expect(snapshot.text == "we went to the store")
+    }
+
+    @Test func repeatsAfterASentenceEndAreKeptAtAForcedCut() {
+        let snapshot = merged([seg(0, "Should we go? No.", 0, 1), seg(1, "No, we should stay.", 1, 2)])
+        #expect(snapshot.text == "Should we go? No. No, we should stay.")
+        let question = merged([seg(0, "Really?", 0, 1), seg(1, "Really.", 1, 2)])
+        #expect(question.text == "Really? Really.")
+        let exclaim = merged([seg(0, "Go!", 0, 1), seg(1, "go now", 1, 2)])
+        #expect(exclaim.text == "Go! go now")
+    }
+
+    @Test func repeatsAcrossAGapBetweenSegmentsAreKept() {
+        // A gap means the detector closed the utterance: no word can be in both segments.
+        let snapshot = merged([seg(0, "we went to the", 0, 1), seg(1, "the the store", 1.2, 2)])
+        #expect(snapshot.text == "we went to the the the store")
+    }
+
+    @Test func forcedCutDedupeIgnoresCaseAndCommas() {
+        let snapshot = merged([seg(0, "I think that,", 0, 1), seg(1, "That works", 1.000_5, 2)])
+        #expect(snapshot.text == "I think that, works")
+    }
+
+    @Test func pass2BeforeThePass1FinalItCoversStillHidesItsWords() {
+        let snapshot = merged([
+            seg(0, "Ice cream", 0, 1.05),
+            pass1([w("I", 0, 0.4), w("scream", 0.4, 1.0), w("today", 1.1, 1.5)], final: true),
+        ])
+        #expect(snapshot.runs == [.init(text: "Ice cream", style: .confirmed), .init(text: "today", style: .tentative)])
+    }
+
+    @Test func coveredVolatileWordIsHidden() {
+        let snapshot = merged([
+            seg(0, "Ice cream", 0, 1.05),
+            pass1([w("scream", 0.4, 1.0), w("to", 1.1, 1.3)], final: false),
+        ])
+        #expect(snapshot.runs == [.init(text: "Ice cream", style: .confirmed), .init(text: "to", style: .tentative)])
     }
 
     @Test func seamOverlapIgnoresCaseAndPunctuation() {

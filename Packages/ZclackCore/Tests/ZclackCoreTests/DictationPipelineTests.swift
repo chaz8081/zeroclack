@@ -107,7 +107,8 @@ private final class Collected: Sendable {
         let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()), maxSegment: 2)
         let out = try await run(pipeline, samples: samples)
         #expect(out.segments.map(\.index) == [0, 1])
-        #expect(abs(out.segments[0].coverage.end - 1.81) < 0.000_1)
+        // Frames align to 1.5 s; the five silent frames span 1.80–1.90 and the middle is 1.84–1.86.
+        #expect(abs(out.segments[0].coverage.end - 1.85) < 0.000_1)
         #expect(out.segments[1].coverage.start == out.segments[0].coverage.end)
         #expect(out.segments[1].coverage.end == 3)
     }
