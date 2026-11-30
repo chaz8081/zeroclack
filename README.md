@@ -55,6 +55,8 @@ export ZCLACK_SIGN_IDENTITY="zclack Local Signing"
 Tools/ci/build-app.sh
 ```
 
+`ZCLACK_SIGN_IDENTITY` only applies to `Tools/ci/build-app.sh`. Builds from Xcode or `xcodebuild test` stay ad-hoc signed, so permissions granted to those builds reset on every rebuild.
+
 The certificate stays in your keychain and is never uploaded anywhere. The privacy checks pass with either signature.
 
 ## Test and verify
