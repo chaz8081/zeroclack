@@ -1,7 +1,7 @@
 # zclack (zero clack) — Design Spec
 
 Date: 2026-11-29
-Status: Approved design; spike pending
+Status: Approved design; spike complete (ADR-008); dictation core slice built (ADR-009)
 
 ## 1. Product summary
 
@@ -86,7 +86,7 @@ budget per segment; on timeout the uncleaned text is used.
 ### 3.4 Insertion
 
 Once, on stop, by paste only (ADR-008): save the clipboard, write the text, synthesize ⌘V with
-`CGEvent` (requires the Accessibility permission), then restore the clipboard. The spike's AX
+`CGEvent` (requires the Accessibility permission), then restore the clipboard about 1 s later (unless something else changed it; clipboard items marked concealed or transient, such as a copied password, are not restored). The spike's AX
 probe showed App Sandbox blocks reading other apps' focused elements (`-25204`), so the
 `AXUIElement` path is unavailable while the app stays sandboxed. If secure event input is active
 (`IsSecureEventInputEnabled`), never insert; keep text in the panel with a Copy button.
@@ -104,7 +104,7 @@ CI checks in §6.3 enforce this configuration on every build.
 
 ### 3.6 Model management
 
-- One default model bundled in `Resources/Models` (Parakeet TDT v3 if pipeline B wins).
+- One default model bundled in `Resources/Models` (Parakeet TDT v3 + Silero VAD), staged at build time from a local folder and verified against `Tools/models/models.sha256` (ADR-009).
 - User-imported models copied into `~/Library/Application Support/zclack/Models` and verified
   against a SHA-256 manifest shipped with the app. Unknown or mismatched files are refused.
 - Apple speech assets are managed by the OS via `AssetInventory`. zclack asks the user before
@@ -155,6 +155,7 @@ or times out leaves the segment at its best available text.
   volatile text in gray, cleaned text with a subtle fade-in.
 - Global hotkey via Carbon `RegisterEventHotKey` (press and release events; push-to-talk works
   without Input Monitoring permission). Modes: push-to-talk or toggle.
+  Default ⌃⌥Space, hold to talk (ADR-009); configurable later.
 - Settings: model choice, cleanup rules on/off, cleanup LLM on/off, history on/off, audio
   retention on/off, hotkey, hotkey mode.
 - Acknowledgements view renders `THIRD_PARTY_LICENSES.md`.
@@ -224,6 +225,7 @@ in `DECISIONS.md`.
 - The app links only the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and no WhisperKit or `FluidModelDownload` object is in its Release link inputs.
 - The app calls `FluidOffline.enforce()` at launch (ADR-007, option a); an app-hosted test confirms offline mode is on after launch.
 - Every remote package in each committed `Package.resolved` and in the app's own package resolution has a `THIRD_PARTY_LICENSES.md` row with the same source URL.
+- The app's bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256.
 - A self-test plants a violation for each check and confirms it fails.
 
 ## 7. Candidate license status (preliminary, 2026-11-29)

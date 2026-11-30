@@ -2,7 +2,7 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. The app shell exists; dictation, the hotkey, and the transcript panel are next.
+Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, paste). Text cleanup, history and model import are next.
 
 ## How it works
 
@@ -34,13 +34,22 @@ If `swift` on your PATH comes from swiftly or another toolchain, it may shadow X
 
 ## Build and run
 
+The app bundles the Parakeet and Silero models, so a build needs them on disk once. The fetch is a dev-only step that uses the network; the app itself never does.
+
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-xcodegen generate
-open Zclack.xcodeproj
+xcrun swift run --package-path Tools/spike zclack-spike fetch-models   # once
+Tools/ci/build-app.sh                                                  # checks models against Tools/models/models.sha256, builds Release
+open build/DerivedData/Build/Products/Release/Zclack.app
 ```
 
-Or from the command line: `Tools/ci/build-app.sh`, then `open build/DerivedData/Build/Products/Release/Zclack.app`.
+For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and `open Zclack.xcodeproj`.
+
+## Using zclack
+
+1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself.
+2. Hold ⌃⌥Space and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS's input-source shortcut also uses ⌃⌥Space, zclack's menu tells you how to turn it off.
+3. Release to paste the text into the app you were typing in. The menu-bar icon switches between hold-to-talk and press-to-toggle.
 
 ## Stable local signing
 
@@ -68,7 +77,7 @@ Tools/ci/run-all.sh
 This builds the Release app once, then runs:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
-- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox and audio input, both on (any other key, including any network entitlement, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends only on the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and its Release link inputs contain no WhisperKit or dev-downloader code; and the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`.
+- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox and audio input, both on (any other key, including any network entitlement, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends only on the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and its Release link inputs contain no WhisperKit or dev-downloader code; the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`; and the bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files).
 - **License check** (`Tools/ci/check-licenses.sh`): every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
 - **Check self-test** (`Tools/ci/test-checks.sh`): plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 
