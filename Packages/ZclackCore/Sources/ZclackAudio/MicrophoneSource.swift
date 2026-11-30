@@ -93,3 +93,5 @@ public final class MicrophoneSource: @unchecked Sendable {
         nextStartSample += samples.count
     }
 }
+
+extension MicrophoneSource: AudioCapture {}
