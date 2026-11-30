@@ -14,3 +14,6 @@ Tests/fixtures/librispeech/
 *.mlpackage/
 
 Tools/axprobe/build/
+
+# Owner voice recordings stay local (owner decision 2026-11-29)
+Tests/fixtures/dictation/*.wav
