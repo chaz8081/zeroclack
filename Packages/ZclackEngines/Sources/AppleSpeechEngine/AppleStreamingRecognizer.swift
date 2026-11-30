@@ -60,6 +60,13 @@ public struct AppleStreamingRecognizer: StreamingRecognizer, TimedStreamingRecog
         }
     }
 
+    /// Reserves already-installed assets under this app's bundle id so the system does not
+    /// purge them (ADR-008). Reserving never downloads anything.
+    public func reserveAssets() async throws {
+        let supported = await resolveLocale()
+        try await AssetInventory.reserve(locale: supported ?? locale)
+    }
+
     /// Resolves and remembers the supported locale equivalent to `locale`.
     @discardableResult
     private func resolveLocale() async -> Locale? {

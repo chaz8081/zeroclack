@@ -24,13 +24,26 @@ final class EngineHub {
     private(set) var speechModel: SpeechModel = .unknown
     private(set) var refinement: Refinement = .notStarted
 
+    /// Pass 1 of every pipeline.
     private let apple = AppleStreamingRecognizer()
+    /// Apple's model status and setup: `apple` itself except in tests.
+    private let speechEngine: any SpeechModelEngine
+    private let statusPollInterval: Duration
     private let detector: SileroUtteranceDetector
     private let parakeet: ParakeetSegmentRecognizer
+    /// The one speech-model check in flight; concurrent callers await it.
+    private var speechTask: Task<Void, Never>?
+    private var downloadTask: Task<Void, Never>?
 
-    init(modelRoot: URL = ModelLocation.root) {
+    init(
+        modelRoot: URL = ModelLocation.root,
+        speechEngine: (any SpeechModelEngine)? = nil,
+        statusPollInterval: Duration = .seconds(5)
+    ) {
         detector = SileroUtteranceDetector(modelRoot: modelRoot)
         parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoot)
+        self.speechEngine = speechEngine ?? apple
+        self.statusPollInterval = statusPollInterval
     }
 
     var canDictate: Bool { speechModel == .ready }
@@ -43,15 +56,26 @@ final class EngineHub {
     }
 
     /// Asks macOS to download Apple's speech model. Call only after the user agreed: macOS (not
-    /// zclack) contacts Apple (PRIVACY.md).
+    /// zclack) contacts Apple (PRIVACY.md). Ignored while a check or download is under way.
     func downloadSpeechModel() async {
-        speechModel = .downloading
-        do {
-            try await apple.installAssets()
-            await prepareSpeechModel()
-        } catch {
-            speechModel = .failed("Download failed: \(error.localizedDescription)")
+        guard downloadTask == nil, speechTask == nil else { return }
+        switch speechModel {
+        case .checking, .downloading, .preparing, .ready: return
+        case .unknown, .needsDownload, .unsupported, .failed: break
         }
+        let task = Task {
+            speechModel = .downloading
+            do {
+                try await speechEngine.installAssets()
+            } catch {
+                speechModel = .failed("Download failed: \(Self.userMessage(for: error))")
+                return
+            }
+            await checkSpeechModelOnce()
+        }
+        downloadTask = task
+        await task.value
+        if downloadTask == task { downloadTask = nil }
     }
 
     /// The pipeline for a new dictation, or nil until Apple's model is ready.
@@ -61,20 +85,52 @@ final class EngineHub {
         return DictationPipeline(pass1: apple, refinement: stage)
     }
 
+    /// Checks Apple's model and loads it if installed. Concurrent calls share one check; a
+    /// download in progress is awaited instead. Once ready, it stays ready.
     func prepareSpeechModel() async {
+        if let downloadTask {
+            await downloadTask.value
+            return
+        }
+        await checkSpeechModelOnce()
+    }
+
+    private func checkSpeechModelOnce() async {
+        if let speechTask {
+            await speechTask.value
+            return
+        }
+        let task = Task { await checkSpeechModel() }
+        speechTask = task
+        await task.value
+        if speechTask == task { speechTask = nil }
+    }
+
+    private func checkSpeechModel() async {
+        // The model is loaded for the process lifetime: a later check must not take it away.
+        guard speechModel != .ready else { return }
         speechModel = .checking
-        switch await apple.assetStatus() {
+        var status = await speechEngine.assetStatus()
+        // macOS is downloading it on its own (or for another app): wait for it to finish.
+        while status == .downloading {
+            speechModel = .downloading
+            try? await Task.sleep(for: statusPollInterval)
+            status = await speechEngine.assetStatus()
+        }
+        switch status {
         case .installed:
             speechModel = .preparing
+            // Best effort: keeps macOS from purging the model (ADR-008). Never downloads.
+            try? await speechEngine.reserveAssets()
             do {
-                try await apple.prepare()
+                try await speechEngine.prepare()
                 speechModel = .ready
             } catch {
-                speechModel = .failed(String(describing: error))
+                speechModel = .failed(Self.userMessage(for: error))
             }
         case .supported: speechModel = .needsDownload
-        case .downloading: speechModel = .downloading
         case .unsupported: speechModel = .unsupported
+        case .downloading: speechModel = .downloading // unreachable: the loop above waits it out
         @unknown default: speechModel = .unsupported
         }
     }
@@ -87,10 +143,38 @@ final class EngineHub {
             try await parakeet.prepare() // first launch compiles the model: about 12–20 s
             refinement = .ready
         } catch {
-            refinement = .unavailable(String(describing: error))
+            refinement = .unavailable(Self.userMessage(for: error))
         }
     }
 }
+
+extension EngineHub {
+    /// A sentence for the setup window instead of a Swift type dump.
+    nonisolated static func userMessage(for error: any Error) -> String {
+        if let apple = error as? AppleSpeechError {
+            switch apple {
+            case .unsupportedLocale: return "English isn't supported by Apple's on-device speech model on this Mac."
+            case .assetsNotInstalled: return "Apple's speech model isn't installed."
+            case .unavailable: return "Apple's on-device speech recognition isn't available on this Mac."
+            case .noCompatibleAudioFormat: return "No compatible audio format."
+            }
+        }
+        if let localized = error as? any LocalizedError, let description = localized.errorDescription {
+            return description
+        }
+        return (error as NSError).localizedDescription
+    }
+}
+
+/// What `EngineHub` needs from Apple's speech model; faked in tests.
+protocol SpeechModelEngine: Sendable {
+    func assetStatus() async -> AssetInventory.Status
+    func prepare() async throws
+    func installAssets() async throws
+    func reserveAssets() async throws
+}
+
+extension AppleStreamingRecognizer: SpeechModelEngine {}
 
 extension EngineHub.SpeechModel {
     var setupDetail: String {
