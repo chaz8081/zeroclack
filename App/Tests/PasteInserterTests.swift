@@ -173,6 +173,38 @@ private final class FakeEnvironment: InsertionEnvironment {
         pasteboard.releaseGlobally()
     }
 
+    @Test func writeLocalReplacesTheContentsWithTheItems() {
+        putOldContents()
+        let item = NSPasteboardItem()
+        item.setString("local", forType: .string)
+        item.setData(Data([4]), forType: custom)
+        let before = pasteboard.changeCount
+        let count = pasteboard.writeLocal([item])
+        #expect(count == pasteboard.changeCount)
+        #expect(count != before)
+        #expect(pasteboard.pasteboardItems?.count == 1)
+        #expect(pasteboard.string(forType: .string) == "local")
+        #expect(pasteboard.data(forType: custom) == Data([4]))
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func writeLocalStringReplacesTheContents() {
+        putOldContents()
+        pasteboard.writeLocal(string: "local")
+        #expect(pasteboard.pasteboardItems?.count == 1)
+        #expect(pasteboard.string(forType: .string) == "local")
+        #expect(pasteboard.data(forType: custom) == nil)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func writeLocalWithNoItemsClears() {
+        putOldContents()
+        let before = pasteboard.changeCount
+        #expect(pasteboard.writeLocal([]) != before)
+        #expect((pasteboard.pasteboardItems ?? []).isEmpty)
+        pasteboard.releaseGlobally()
+    }
+
     @Test func pasteKeyTypesVUnderTheCurrentLayout() throws {
         let layout = try #require(PasteKey.currentLayoutData())
         let key = try #require(PasteKey.virtualKey(forCharacter: "v", layoutData: layout))

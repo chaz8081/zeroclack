@@ -139,15 +139,22 @@ expect_fail "WhisperKit in the Release link inputs" "spike-only code in Release 
 expect_fail "missing link file list" "link file list not found" \
   env ZCLACK_LINKFILELIST="$WORK/does-not-exist.LinkFileList" "$PRIVACY" "$APP"
 
-mkdir "$WORK/no-run" "$WORK/no-enforce"
-cp "$ROOT"/App/Sources/*.swift "$WORK/no-run/"
-cp "$ROOT"/App/Sources/*.swift "$WORK/no-enforce/"
+for dir in no-run no-enforce shared-clipboard shared-general unlocal-helper; do cp -R "$ROOT/App/Sources" "$WORK/$dir"; done
 sed -i '' 's|^\([[:space:]]*\)AppBootstrap\.run()|\1// AppBootstrap.run()|' "$WORK/no-run/ZclackApp.swift"
 sed -i '' 's|^\([[:space:]]*\)FluidOffline\.enforce()|\1/* FluidOffline.enforce() */|' "$WORK/no-enforce/AppBootstrap.swift"
 expect_fail "ZclackApp no longer calls AppBootstrap.run()" "does not call AppBootstrap.run" \
   env ZCLACK_APP_SOURCES="$WORK/no-run" "$PRIVACY" "$APP"
 expect_fail "AppBootstrap no longer calls FluidOffline.enforce()" "does not call FluidOffline.enforce" \
   env ZCLACK_APP_SOURCES="$WORK/no-enforce" "$PRIVACY" "$APP"
+printf '\nfunc leak(_ p: NSPasteboard) {\n    p.clearContents()\n}\n' >>"$WORK/shared-clipboard/Dictation/AppModel.swift"
+printf '\nfunc leak() {\n    NSPasteboard.general.setString("x", forType: .string)\n}\n' >>"$WORK/shared-general/Dictation/AppModel.swift"
+sed -i '' 's|prepareForNewContents(with: .currentHostOnly)|prepareForNewContents(with: [])|' "$WORK/unlocal-helper/Dictation/LocalPasteboard.swift"
+expect_fail "a pasteboard write that bypasses writeLocal" "pasteboard write outside writeLocal: Dictation/AppModel.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/shared-clipboard" "$PRIVACY" "$APP"
+expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard write outside writeLocal: Dictation/AppModel.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/shared-general" "$PRIVACY" "$APP"
+expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
+  env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
 
 echo "--- licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
