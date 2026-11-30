@@ -24,18 +24,87 @@ BIN="$APP/Contents/MacOS/$EXE_NAME"
 ARCHS="$(xcrun lipo -archs "$BIN")" || fatal "cannot read architectures of $BIN"
 [[ -n "$ARCHS" ]] || fatal "no architectures found in $BIN"
 
-ENT="$WORK/entitlements.plist"
-codesign -d --entitlements - --xml "$APP" >"$ENT" 2>"$WORK/codesign.err" \
-  || { cat "$WORK/codesign.err" >&2; fatal "cannot read entitlements of $APP"; }
+# The signature must be intact, so what is inspected below is what macOS enforces.
+if codesign --verify --strict "$APP" 2>"$WORK/verify.err"; then pass "code signature valid"
+else cat "$WORK/verify.err"; fail "code signature invalid"; fi
 
-value() { /usr/libexec/PlistBuddy -c "Print :$1" "$ENT" 2>/dev/null || true; }
+# Entitlements are an allowlist: exactly these keys, each true. Any other key fails,
+# including network.client/server, temporary exceptions and get-task-allow.
+ALLOWED_ENTITLEMENTS="com.apple.security.app-sandbox com.apple.security.device.audio-input"
+for arch in $ARCHS; do
+  ENT="$WORK/entitlements-$arch.plist"
+  if ! codesign -d --arch "$arch" --entitlements - --xml "$APP" >"$ENT" 2>"$WORK/codesign.err"; then
+    cat "$WORK/codesign.err"; fail "cannot read entitlements of $APP ($arch)"; continue
+  fi
+  # shellcheck disable=SC2086  # word-split the allowlist into arguments
+  python3 -I - "$ENT" "$arch" $ALLOWED_ENTITLEMENTS <<'PY' || FAIL=1
+import plistlib, sys
+path, arch, allowed = sys.argv[1], sys.argv[2], sys.argv[3:]
+data = open(path, "rb").read()
+if not data.strip():
+    print(f"FAIL  no entitlements found ({arch})"); sys.exit(1)
+try:
+    ents = plistlib.loads(data)
+except Exception as e:
+    print(f"FAIL  cannot parse entitlements ({arch}): {e}"); sys.exit(1)
+if not isinstance(ents, dict):
+    print(f"FAIL  entitlements are not a dictionary ({arch})"); sys.exit(1)
+ok = True
+for key in allowed:
+    if ents.get(key) is True:
+        print(f"PASS  {key} = true ({arch})")
+    else:
+        print(f"FAIL  {key} must be true, found {ents.get(key)!r} ({arch})"); ok = False
+extra = sorted(set(ents) - set(allowed))
+for key in extra:
+    print(f"FAIL  entitlement not allowed: {key} = {ents[key]!r} ({arch})"); ok = False
+if not extra:
+    print(f"PASS  no other entitlements ({arch})")
+sys.exit(0 if ok else 1)
+PY
 
-[[ "$(value com.apple.security.app-sandbox)" == "true" ]] && pass "App Sandbox enabled" || fail "App Sandbox not enabled"
-[[ "$(value com.apple.security.device.audio-input)" == "true" ]] && pass "audio input entitlement present" || fail "audio input entitlement missing"
-for key in com.apple.security.network.client com.apple.security.network.server; do
-  [[ -z "$(value "$key")" ]] && pass "no $key" || fail "$key present"
+  # Hardened runtime: the CodeDirectory flags must include "runtime".
+  if ! codesign -dv --arch "$arch" "$APP" >"$WORK/cd.txt" 2>&1; then
+    cat "$WORK/cd.txt"; fail "cannot read code directory of $APP ($arch)"; continue
+  fi
+  FLAGS="$(sed -nE 's/^CodeDirectory .*flags=[^(]*\(([^)]*)\).*/\1/p' "$WORK/cd.txt")"
+  if [[ ",$FLAGS," == *",runtime,"* ]]; then pass "hardened runtime enabled ($arch)"
+  else fail "hardened runtime not enabled ($arch; flags: ${FLAGS:-none})"; fi
 done
-if grep -q "com.apple.security.temporary-exception" "$ENT"; then fail "temporary-exception entitlement present"; else pass "no temporary-exception entitlements"; fi
+
+# Nested code: the main executable must be the only Mach-O or executable file in the
+# bundle, and no Frameworks, PlugIns, XPCServices, Helpers or LoginItems may exist.
+python3 -I - "$APP" "$BIN" <<'PY' || FAIL=1
+import os, stat, sys
+app, main = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
+MAGICS = {bytes.fromhex(m) for m in
+          ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
+found = []
+for sub in ("Frameworks", "SharedFrameworks", "PlugIns", "XPCServices", "Helpers", "Extensions",
+            "Library/LoginItems", "Library/LaunchServices", "Library/SystemExtensions"):
+    if os.path.lexists(os.path.join(app, "Contents", sub)):
+        found.append(f"Contents/{sub} exists")
+for dirpath, dirnames, filenames in os.walk(app):
+    for name in filenames + [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]:
+        path = os.path.join(dirpath, name)
+        rel = os.path.relpath(path, app)
+        if os.path.islink(path):
+            found.append(f"symlink {rel} -> {os.readlink(path)}")
+            continue
+        if os.path.realpath(path) == main:
+            continue
+        with open(path, "rb") as f:
+            magic = f.read(4)
+        if magic in MAGICS:
+            found.append(f"Mach-O {rel}")
+        elif os.stat(path).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
+            found.append(f"executable file {rel}")
+for item in found:
+    print(f"FAIL  nested code: {item}")
+if not found:
+    print(f"PASS  no nested code (only {os.path.relpath(main, app)})")
+sys.exit(1 if found else 0)
+PY
 
 # Binary checks run on every architecture slice of the executable.
 for arch in $ARCHS; do
