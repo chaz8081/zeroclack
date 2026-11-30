@@ -4,7 +4,7 @@
 # The link-input checks read the generated Zclack.xcodeproj and the Release build in
 # build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
-# Zclack.LinkFileList).
+# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -177,7 +177,25 @@ for list in ${LINK_LISTS[@]+"${LINK_LISTS[@]}"}; do
   esac
 done
 
-grep -q "FluidOffline.enforce()" "$ROOT/App/Sources/AppBootstrap.swift" \
-  && pass "FluidAudio offline mode enforced at launch" || fail "AppBootstrap does not call FluidOffline.enforce()"
+# Offline mode at launch: ZclackApp.init calls AppBootstrap.run(), which calls
+# FluidOffline.enforce(). Each must be a real statement, not inside a comment. The app test
+# launchEnforcedFluidOffline checks the same thing at run time.
+APP_SOURCES="${ZCLACK_APP_SOURCES:-$ROOT/App/Sources}"
+has_call() {  # has_call <file> <call>: the call is a statement on a non-comment line
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys
+try:
+    text = open(sys.argv[1], encoding="utf-8").read()
+except OSError as e:
+    print(f"FAIL  cannot read {sys.argv[1]}: {e}"); sys.exit(2)
+text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)   # block comments
+text = re.sub(r"//[^\n]*", "", text)                 # line comments
+sys.exit(0 if re.search(r"^\s*" + re.escape(sys.argv[2]) + r"\s*;?\s*$", text, re.M) else 1)
+PY
+}
+if has_call "$APP_SOURCES/ZclackApp.swift" "AppBootstrap.run()"; then pass "ZclackApp calls AppBootstrap.run() at launch"
+else fail "App/Sources/ZclackApp.swift does not call AppBootstrap.run()"; fi
+if has_call "$APP_SOURCES/AppBootstrap.swift" "FluidOffline.enforce()"; then pass "AppBootstrap calls FluidOffline.enforce()"
+else fail "App/Sources/AppBootstrap.swift does not call FluidOffline.enforce()"; fi
 
 exit $FAIL
