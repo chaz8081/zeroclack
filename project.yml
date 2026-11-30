@@ -26,6 +26,10 @@ targets:
         buildPhase: resources
       - path: PRIVACY.md
         buildPhase: resources
+      - path: build/ModelsStaging/Models
+        type: folder
+        buildPhase: resources
+        optional: true
     info:
       path: App/Info.plist
       properties:
@@ -69,6 +73,8 @@ targets:
     platform: macOS
     sources:
       - path: App/Tests
+      - path: Tests/fixtures/smoke/fox.aiff
+        buildPhase: resources
     dependencies:
       - target: Zclack
     settings:

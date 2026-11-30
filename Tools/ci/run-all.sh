@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every test and check that does not need models or the network.
+# Runs every test and check. Needs the owner's local models (see Tools/models/stage-models.sh); never uses the network.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
