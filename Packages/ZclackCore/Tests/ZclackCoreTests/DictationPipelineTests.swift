@@ -1,0 +1,114 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import ZclackCore
+
+/// One final word per chunk, timed to the chunk.
+private struct ChunkWords: TimedStreamingRecognizer {
+    func prepare() async throws {}
+    func runTimed(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (Pass1Result) -> Void) async throws {
+        for await chunk in audio {
+            let span = TimeSpan(start: chunk.startTime, end: chunk.endTime)
+            let word = TimedWord(text: "w\(chunk.startSample / 1600)", span: span)
+            emit(Pass1Result(text: word.text, words: [word], span: span, isFinal: true))
+        }
+    }
+}
+
+private actor Script: UtteranceDetector {
+    let boundaries: [Int: [UtteranceBoundary]]
+    let failAt: Int?
+    init(_ boundaries: [Int: [UtteranceBoundary]], failAt: Int? = nil) {
+        self.boundaries = boundaries
+        self.failAt = failAt
+    }
+    func prepare() async throws {}
+    func process(_ chunk: AudioChunk) async throws -> [UtteranceBoundary] {
+        if chunk.startSample == failAt { throw ScriptedFailure() }
+        return boundaries[chunk.startSample] ?? []
+    }
+    func flush() async -> [UtteranceBoundary] { [] }
+}
+
+private struct ScriptedFailure: Error {}
+
+private actor Pass2: SegmentRecognizer {
+    var calls = 0
+    let failFirst: Bool
+    init(failFirst: Bool = false) { self.failFirst = failFirst }
+    func prepare() async throws {}
+    func transcribe(samples: [Float]) async throws -> String {
+        calls += 1
+        if failFirst, calls == 1 { throw ScriptedFailure() }
+        return "seg\(samples.count)"
+    }
+}
+
+private final class Collected: Sendable {
+    private let events = Mutex<[TranscriptEvent]>([])
+    func add(_ event: TranscriptEvent) { events.withLock { $0.append(event) } }
+    var all: [TranscriptEvent] { events.withLock { $0 } }
+    var pass1Count: Int { all.filter { if case .pass1 = $0 { true } else { false } }.count }
+    var segments: [ConfirmedSegment] {
+        all.compactMap { if case .pass2(let segment) = $0 { segment } else { nil } }
+    }
+}
+
+@Suite struct DictationPipelineTests {
+    private func run(_ pipeline: DictationPipeline, samples: [Float]) async throws -> Collected {
+        let collected = Collected()
+        try await pipeline.run(audio: .of(AudioChunk.split(samples))) { collected.add($0) }
+        return collected
+    }
+
+    @Test func withoutRefinementOnlyPass1Runs() async throws {
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: nil)
+        #expect(!pipeline.refines)
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.pass1Count == 10)
+        #expect(out.segments.isEmpty)
+    }
+
+    @Test func closedUtteranceIsConfirmedWithItsCoverage() async throws {
+        let detector = Script([0: [.speechStart(0)], 8_000: [.speechEnd(0.5)]])
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()))
+        #expect(pipeline.refines)
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.pass1Count == 10)
+        // Cut when chunk 5 arrives: 0.6 s buffered, so the 0.2 s end padding is clipped to 0.6 s.
+        #expect(out.segments == [ConfirmedSegment(index: 0, text: "seg9600", coverage: TimeSpan(start: 0, end: 0.6))])
+    }
+
+    @Test func failedSegmentIsSkippedAndLaterSegmentsStillConfirm() async throws {
+        let detector = Script([
+            0: [.speechStart(0)], 4_800: [.speechEnd(0.3)],
+            9_600: [.speechStart(0.6)], 12_800: [.speechEnd(0.8)],
+        ])
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2(failFirst: true)))
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.pass1Count == 10)
+        #expect(out.segments.map(\.index) == [1])
+        let coverage = try #require(out.segments.first?.coverage)
+        #expect(abs(coverage.start - 0.4) < 1e-9 && abs(coverage.end - 0.9) < 1e-9)
+    }
+
+    @Test func detectorFailureKeepsPass1Running() async throws {
+        let detector = Script([0: [.speechStart(0)]], failAt: 4_800)
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()))
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.pass1Count == 10)
+        #expect(out.segments.isEmpty)
+    }
+
+    @Test func longUtteranceIsForceCutIntoContiguousSegments() async throws {
+        // 3 s of tone with silence at 1.8–1.9 s; max segment 2 s searches 1.5–2.0 s.
+        let samples: [Float] = (0..<48_000).map { (28_800..<30_400).contains($0) ? 0 : 0.5 }
+        let detector = Script([0: [.speechStart(0)]])
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()), maxSegment: 2)
+        let out = try await run(pipeline, samples: samples)
+        #expect(out.segments.map(\.index) == [0, 1])
+        #expect(abs(out.segments[0].coverage.end - 1.81) < 0.000_1)
+        #expect(out.segments[1].coverage.start == out.segments[0].coverage.end)
+        #expect(out.segments[1].coverage.end == 3)
+    }
+}

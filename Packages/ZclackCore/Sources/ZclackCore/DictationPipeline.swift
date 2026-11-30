@@ -1,0 +1,111 @@
+import Foundation
+
+/// Pass 1 with word timings, for the app's transcript merge.
+public protocol TimedStreamingRecognizer: Sendable {
+    /// Loads models. Must not touch the network.
+    func prepare() async throws
+    func runTimed(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (Pass1Result) -> Void) async throws
+}
+
+/// What a dictation session runs: audio in, transcript events out.
+public protocol DictationRecognizer: Sendable {
+    /// True when pass 2 confirms the text; false when pass-1 final text is the final text.
+    var refines: Bool { get }
+    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws
+}
+
+/// The app's pipeline (ADR-008 pipeline B). Pass 1 streams timed words. With a refinement stage,
+/// the detector closes utterances and pass 2 re-transcribes each one; without it (pipeline A
+/// fallback), pass-1 final text is the final text. Spec §4.1: a failed pass-2 segment is skipped
+/// and keeps its pass-1 words; a failed detector stops refining. Pass 2 never blocks pass 1.
+public struct DictationPipeline: DictationRecognizer {
+    public struct Refinement: Sendable {
+        public let detector: any UtteranceDetector
+        public let pass2: any SegmentRecognizer
+
+        public init(detector: any UtteranceDetector, pass2: any SegmentRecognizer) {
+            self.detector = detector
+            self.pass2 = pass2
+        }
+    }
+
+    let pass1: any TimedStreamingRecognizer
+    let refinement: Refinement?
+    let padding: TimeInterval
+    let maxSegment: TimeInterval
+
+    public init(
+        pass1: any TimedStreamingRecognizer,
+        refinement: Refinement?,
+        padding: TimeInterval = 0.2,
+        maxSegment: TimeInterval = 20
+    ) {
+        self.pass1 = pass1
+        self.refinement = refinement
+        self.padding = padding
+        self.maxSegment = maxSegment
+    }
+
+    public var refines: Bool { refinement != nil }
+
+    public func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
+        let pass1 = self.pass1
+        guard let refinement else {
+            try await pass1.runTimed(audio: audio) { emit(.pass1($0)) }
+            return
+        }
+        let (pass1Audio, pass1Input) = AsyncStream<AudioChunk>.makeStream()
+        let (jobs, jobInput) = AsyncStream<SegmentJob>.makeStream()
+        let padding = self.padding
+        let maxSegment = self.maxSegment
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await pass1.runTimed(audio: pass1Audio) { emit(.pass1($0)) }
+            }
+            group.addTask {
+                for await job in jobs {
+                    guard !job.samples.isEmpty else { continue }
+                    let text: String
+                    do {
+                        text = try await refinement.pass2.transcribe(samples: job.samples)
+                    } catch let error where !(error is CancellationError) {
+                        continue // keep this segment's pass-1 words
+                    }
+                    emit(.pass2(ConfirmedSegment(index: job.index, text: text, coverage: job.coverage)))
+                }
+            }
+            group.addTask {
+                defer {
+                    pass1Input.finish()
+                    jobInput.finish()
+                }
+                var buffer = SampleBuffer()
+                var cutter = SegmentCutter(padding: padding, maxDuration: maxSegment)
+                var detecting = true
+                for await chunk in audio {
+                    pass1Input.yield(chunk)
+                    guard detecting else { continue }
+                    buffer.append(chunk)
+                    do {
+                        for boundary in try await refinement.detector.process(chunk) {
+                            if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
+                        }
+                    } catch let error where !(error is CancellationError) {
+                        detecting = false // pass 1 keeps going; the open utterance keeps pass-1 text
+                        continue
+                    }
+                    if let job = cutter.forceCutIfNeeded(buffer: buffer) { jobInput.yield(job) }
+                }
+                pass1Input.finish()
+                guard detecting else { return }
+                for boundary in await refinement.detector.flush() {
+                    if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
+                }
+                if let job = cutter.finish(buffer: buffer) { jobInput.yield(job) }
+            }
+            // First error exits the body, which cancels the sibling tasks.
+            for try await _ in group {}
+        }
+    }
+}
