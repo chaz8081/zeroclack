@@ -1,0 +1,100 @@
+import Foundation
+
+/// Builds what the panel shows and what gets inserted (spec §4.2). Pass-2 segments replace the
+/// pass-1 words whose midpoint falls inside the audio pass 2 heard; every other pass-1 word
+/// stays. Segments are ordered by time, so out-of-order pass-2 results land in place.
+public struct TranscriptMerger: Sendable {
+    /// True for the Apple-only fallback, where pass-1 final text is the final text.
+    public let pass1FinalIsConfirmed: Bool
+    private var finalWords: [TimedWord] = []
+    private var finalEnd: TimeInterval = 0
+    private var volatileWords: [TimedWord] = []
+    private var segments: [Int: ConfirmedSegment] = [:]
+
+    public init(pass1FinalIsConfirmed: Bool) {
+        self.pass1FinalIsConfirmed = pass1FinalIsConfirmed
+    }
+
+    public mutating func apply(_ event: TranscriptEvent) {
+        switch event {
+        case .pass1(let result) where result.isFinal:
+            finalWords.append(contentsOf: result.words)
+            finalEnd = max(finalEnd, result.span.end)
+            volatileWords.removeAll { $0.span.midpoint < finalEnd }
+        case .pass1(let result):
+            volatileWords = result.words.filter { $0.span.midpoint >= finalEnd }
+        case .pass2(let segment):
+            segments[segment.index] = segment
+        }
+    }
+
+    public var snapshot: TranscriptSnapshot {
+        let ordered = segments.values.sorted { ($0.coverage.start, $0.index) < ($1.coverage.start, $1.index) }
+        let finalStyle: TranscriptSnapshot.Style = pass1FinalIsConfirmed ? .confirmed : .tentative
+
+        var pieces = ordered.map {
+            Piece(start: $0.coverage.start, tokens: Self.tokens($0.text), style: .confirmed, isSegment: true)
+        }
+        for word in finalWords where !Self.isCovered(word, by: ordered) {
+            pieces.append(Piece(start: word.span.start, tokens: [word.text], style: finalStyle, isSegment: false))
+        }
+        for word in volatileWords where !Self.isCovered(word, by: ordered) {
+            pieces.append(Piece(start: word.span.start, tokens: [word.text], style: .tentative, isSegment: false))
+        }
+        // Stable sort: equal start times keep insertion order (segments, then finals, then volatile).
+        let sorted = pieces.enumerated()
+            .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+            .map(\.element)
+
+        var runs: [TranscriptSnapshot.Run] = []
+        var previousSegmentTokens: [String]?
+        for piece in sorted {
+            var tokens = piece.tokens
+            if piece.isSegment, let previous = previousSegmentTokens {
+                tokens.removeFirst(Self.seamOverlap(previous, tokens))
+            }
+            previousSegmentTokens = piece.isSegment ? piece.tokens : nil
+            guard !tokens.isEmpty else { continue }
+            let text = tokens.joined(separator: " ")
+            if let last = runs.last, last.style == piece.style {
+                runs[runs.count - 1].text += " " + text
+            } else {
+                runs.append(TranscriptSnapshot.Run(text: text, style: piece.style))
+            }
+        }
+        return TranscriptSnapshot(runs: runs)
+    }
+
+    /// How many tokens at the start of `right` repeat the end of `left` (at most `maxTokens`),
+    /// compared without case or punctuation. Punctuation-only tokens never match.
+    static func seamOverlap(_ left: [String], _ right: [String], maxTokens: Int = 3) -> Int {
+        let limit = min(maxTokens, left.count, right.count)
+        guard limit > 0 else { return 0 }
+        for count in stride(from: limit, through: 1, by: -1) {
+            let tail = left.suffix(count).map(comparable)
+            let head = right.prefix(count).map(comparable)
+            if tail == head, !tail.contains("") { return count }
+        }
+        return 0
+    }
+
+    private static func comparable(_ token: String) -> String {
+        String(token.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static func tokens(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    private static func isCovered(_ word: TimedWord, by segments: [ConfirmedSegment]) -> Bool {
+        let mid = word.span.midpoint
+        return segments.contains { $0.coverage.start <= mid && mid < $0.coverage.end }
+    }
+
+    private struct Piece {
+        var start: TimeInterval
+        var tokens: [String]
+        var style: TranscriptSnapshot.Style
+        var isSegment: Bool
+    }
+}
