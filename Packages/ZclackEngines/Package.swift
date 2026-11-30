@@ -12,6 +12,8 @@ let package = Package(
     products: [
         .library(name: "AppleSpeechEngine", targets: ["AppleSpeechEngine"]),
         .library(name: "FluidAudioEngine", targets: ["FluidAudioEngine"]),
+        // DEV ONLY: model downloader for developer tools. Never linked into the app.
+        .library(name: "FluidModelDownload", targets: ["FluidModelDownload"]),
         .library(name: "WhisperKitEngine", targets: ["WhisperKitEngine"]),
     ],
     dependencies: [
@@ -26,6 +28,10 @@ let package = Package(
         .target(
             name: "FluidAudioEngine",
             dependencies: core + [.product(name: "FluidAudio", package: "FluidAudio")]
+        ),
+        .target(
+            name: "FluidModelDownload",
+            dependencies: ["FluidAudioEngine", .product(name: "FluidAudio", package: "FluidAudio")]
         ),
         .target(
             name: "WhisperKitEngine",

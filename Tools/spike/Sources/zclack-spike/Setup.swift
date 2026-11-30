@@ -1,5 +1,6 @@
 import AppleSpeechEngine
 import FluidAudioEngine
+import FluidModelDownload
 import Foundation
 import WhisperKitEngine
 
@@ -13,8 +14,8 @@ func fetchModels() async throws {
     let turbo = try await WhisperModelFetcher.fetch(variant: "large-v3-v20240930_turbo", downloadBase: whisperBase, tokenizerFolder: tokenizers)
     let small = try await WhisperModelFetcher.fetch(variant: "small.en", downloadBase: whisperBase, tokenizerFolder: tokenizers)
     try ModelManifest(
-        parakeet: FluidModelFetcher.parakeetDirectory(Paths.modelsRoot).path,
-        vad: FluidModelFetcher.vadDirectory(Paths.modelsRoot).path,
+        parakeet: FluidModelPaths.parakeetDirectory(Paths.modelsRoot).path,
+        vad: FluidModelPaths.vadDirectory(Paths.modelsRoot).path,
         whisperTurbo: turbo.path,
         whisperSmall: small.path,
         whisperTokenizers: tokenizers.path
