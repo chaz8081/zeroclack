@@ -1,33 +1,225 @@
 #!/usr/bin/env bash
 # Shows each check fails on a deliberate violation, so a passing run means something.
+# Each violation must make the check exit non-zero AND print the expected FAIL line, so a
+# check failing for an unrelated reason does not count as catching the violation.
+# Usage: test-checks.sh [path/to/Zclack.app]   (builds Release if no path is given)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-APP="$("$ROOT/Tools/ci/build-app.sh")"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+if [[ $# -ge 1 ]]; then APP="$1"; else APP="$("$ROOT/Tools/ci/build-app.sh")"; fi
+PRIVACY="$ROOT/Tools/ci/check-privacy.sh"
+LICENSES="$ROOT/Tools/ci/check-licenses.sh"
 WORK="$(mktemp -d /tmp/zclack-checks.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 FAIL=0
-expect_fail() { if "${@:2}" >"$WORK/out" 2>&1; then echo "FAIL  check did not catch: $1"; cat "$WORK/out"; FAIL=1; else echo "PASS  caught: $1"; fi; }
 
-# Copies the app, applies a PlistBuddy edit to its entitlements, and re-signs the copy.
-resign_with() {  # resign_with <name> <PlistBuddy command>
-  cp -R "$APP" "$WORK/$1.app"
-  cp "$ROOT/App/Zclack.entitlements" "$WORK/$1.entitlements"
-  /usr/libexec/PlistBuddy -c "$2" "$WORK/$1.entitlements"
-  codesign --force --sign - --options runtime --entitlements "$WORK/$1.entitlements" "$WORK/$1.app" 2>/dev/null
+# expect_fail <description> <regex the FAIL line must match> <command...>
+expect_fail() {
+  local desc="$1" pattern="$2"; shift 2
+  if "$@" >"$WORK/out" 2>&1; then
+    echo "FAIL  check did not catch: $desc"; sed 's/^/      /' "$WORK/out"; FAIL=1
+  elif ! grep -Eq "^FAIL  .*($pattern)" "$WORK/out"; then
+    echo "FAIL  check failed, but not with the expected message for: $desc (wanted /$pattern/)"
+    sed 's/^/      /' "$WORK/out"; FAIL=1
+  else
+    echo "PASS  caught: $desc"
+  fi
 }
 
-# 1. Network entitlement added.
-resign_with Net "Add :com.apple.security.network.client bool true"
-expect_fail "network.client entitlement" "$ROOT/Tools/ci/check-privacy.sh" "$WORK/Net.app"
+# expect_pass <description> <regex a PASS line must match> <command...>
+expect_pass() {
+  local desc="$1" pattern="$2"; shift 2
+  if ! "$@" >"$WORK/out" 2>&1; then
+    echo "FAIL  should pass: $desc"; sed 's/^/      /' "$WORK/out"; FAIL=1
+  elif ! grep -Eq "^PASS  .*($pattern)" "$WORK/out"; then
+    echo "FAIL  passed without the expected PASS line for: $desc (wanted /$pattern/)"
+    sed 's/^/      /' "$WORK/out"; FAIL=1
+  else
+    echo "PASS  passes: $desc"
+  fi
+}
 
-# 2. Sandbox removed.
+sign() {  # sign <codesign args...>: fails the self-test loudly if signing fails
+  codesign --force --sign - "$@" 2>"$WORK/sign.err" || { cat "$WORK/sign.err"; echo "FAIL  codesign $*"; exit 1; }
+}
+
+codesign -d --entitlements - --xml "$APP" >"$WORK/base.entitlements" 2>"$WORK/sign.err" \
+  || { cat "$WORK/sign.err"; echo "FAIL  cannot read entitlements of $APP"; exit 1; }
+
+# copy_app <name>: a fresh copy of the clean app at $WORK/<name>.app
+copy_app() { rm -rf "$WORK/$1.app"; cp -R "$APP" "$WORK/$1.app"; }
+
+# resign_with <name> <PlistBuddy command>...: copy, edit the entitlements, re-sign with runtime.
+resign_with() {
+  local name="$1"; shift
+  copy_app "$name"
+  cp "$WORK/base.entitlements" "$WORK/$name.entitlements"
+  for cmd in "$@"; do /usr/libexec/PlistBuddy -c "$cmd" "$WORK/$name.entitlements" >/dev/null; done
+  sign --options runtime --entitlements "$WORK/$name.entitlements" "$WORK/$name.app"
+}
+
+echo "--- privacy: entitlements"
+resign_with NetClient "Add :com.apple.security.network.client bool true"
+expect_fail "network.client entitlement" "not allowed: com.apple.security.network.client" "$PRIVACY" "$WORK/NetClient.app"
+
+resign_with NetServer "Add :com.apple.security.network.server bool true"
+expect_fail "network.server entitlement" "not allowed: com.apple.security.network.server" "$PRIVACY" "$WORK/NetServer.app"
+
+resign_with TempException \
+  "Add :com.apple.security.temporary-exception.mach-lookup.global-name array" \
+  "Add :com.apple.security.temporary-exception.mach-lookup.global-name:0 string com.example.service"
+expect_fail "temporary-exception entitlement" "not allowed: com.apple.security.temporary-exception" "$PRIVACY" "$WORK/TempException.app"
+
+resign_with LibValidation "Add :com.apple.security.cs.disable-library-validation bool true"
+expect_fail "non-allowlisted key (disable-library-validation)" "not allowed: com.apple.security.cs.disable-library-validation" "$PRIVACY" "$WORK/LibValidation.app"
+
+resign_with GetTaskAllow "Add :com.apple.security.get-task-allow bool true"
+expect_fail "get-task-allow entitlement" "not allowed: com.apple.security.get-task-allow" "$PRIVACY" "$WORK/GetTaskAllow.app"
+
 resign_with NoSandbox "Delete :com.apple.security.app-sandbox"
-expect_fail "sandbox removed" "$ROOT/Tools/ci/check-privacy.sh" "$WORK/NoSandbox.app"
+expect_fail "sandbox removed" "com.apple.security.app-sandbox must be true" "$PRIVACY" "$WORK/NoSandbox.app"
 
-# 3. A resolved package missing from the license register.
-grep -vi "fluidinference/fluidaudio" "$ROOT/THIRD_PARTY_LICENSES.md" >"$WORK/licenses.md"
-expect_fail "unlisted package" "$ROOT/Tools/ci/check-licenses.sh" "$WORK/licenses.md"
+resign_with SandboxFalse "Set :com.apple.security.app-sandbox false"
+expect_fail "sandbox set to false" "com.apple.security.app-sandbox must be true" "$PRIVACY" "$WORK/SandboxFalse.app"
 
-# 4. The unmodified app passes.
-if "$ROOT/Tools/ci/check-privacy.sh" "$APP" >"$WORK/out" 2>&1; then echo "PASS  clean app passes"; else echo "FAIL  clean app failed"; cat "$WORK/out"; FAIL=1; fi
+echo "--- privacy: signature, executable and nested code"
+copy_app NoRuntime
+sign --entitlements "$WORK/base.entitlements" "$WORK/NoRuntime.app"
+expect_fail "hardened runtime off" "hardened runtime not enabled" "$PRIVACY" "$WORK/NoRuntime.app"
+
+# A small executable, built here, to plant inside app copies.
+printf 'int main(void){return 0;}\n' >"$WORK/tool.c"
+xcrun clang "$WORK/tool.c" -o "$WORK/tool"
+printf 'void WhisperKitPlanted(void){}\nint main(void){WhisperKitPlanted();return 0;}\n' >"$WORK/planted.c"
+xcrun clang "$WORK/planted.c" -o "$WORK/planted"
+
+copy_app Nested
+mkdir "$WORK/Nested.app/Contents/Helpers"
+cp "$WORK/tool" "$WORK/Nested.app/Contents/Helpers/tool"
+sign "$WORK/Nested.app/Contents/Helpers/tool"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/Nested.app"
+expect_fail "nested Mach-O in Contents/Helpers" "nested code: Mach-O Contents/Helpers/tool" "$PRIVACY" "$WORK/Nested.app"
+
+# Renamed executable: the check must follow CFBundleExecutable, not assume "Zclack".
+rename_exe() {  # rename_exe <name> <new executable file>
+  copy_app "$1"
+  rm "$WORK/$1.app/Contents/MacOS/Zclack"
+  cp "$2" "$WORK/$1.app/Contents/MacOS/Renamed"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Renamed" "$WORK/$1.app/Contents/Info.plist"
+  sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/$1.app"
+}
+rename_exe RenamedClean "$APP/Contents/MacOS/Zclack"
+expect_pass "renamed executable is found and checked" "no nested code \(only Contents/MacOS/Renamed\)" "$PRIVACY" "$WORK/RenamedClean.app"
+rename_exe RenamedPlanted "$WORK/planted"
+expect_fail "renamed executable containing WhisperKit code" "WhisperKit code linked" "$PRIVACY" "$WORK/RenamedPlanted.app"
+
+copy_app MissingExe
+rm "$WORK/MissingExe.app/Contents/MacOS/Zclack"
+expect_fail "missing executable" "executable missing" "$PRIVACY" "$WORK/MissingExe.app"
+
+echo "--- privacy: link inputs and launch-time offline mode"
+PBXPROJ="$ROOT/Zclack.xcodeproj/project.pbxproj"
+awk '/End XCSwiftPackageProductDependency section/ {
+       print "\t\tDEADBEEFDEADBEEFDEADBEEF /* FluidModelDownload */ = {"
+       print "\t\t\tisa = XCSwiftPackageProductDependency;"
+       print "\t\t\tproductName = FluidModelDownload;"
+       print "\t\t};"
+     } { print }' "$PBXPROJ" >"$WORK/extra.pbxproj"
+expect_fail "extra package product in the project" "not in the allowlist: FluidModelDownload" \
+  env ZCLACK_PBXPROJ="$WORK/extra.pbxproj" "$PRIVACY" "$APP"
+
+grep -v "productName = AppleSpeechEngine;" "$PBXPROJ" >"$WORK/missing.pbxproj"
+expect_fail "package product missing from the project" "package product dependency without productName|expected package product: AppleSpeechEngine" \
+  env ZCLACK_PBXPROJ="$WORK/missing.pbxproj" "$PRIVACY" "$APP"
+
+LINK_LIST="$(find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList | head -1)"
+[[ -n "$LINK_LIST" ]] || { echo "FAIL  no Release Zclack.LinkFileList to copy"; exit 1; }
+{ cat "$LINK_LIST"; echo "$ROOT/build/DerivedData/Build/Products/Release/WhisperKit.o"; } >"$WORK/whisper.LinkFileList"
+expect_fail "WhisperKit in the Release link inputs" "spike-only code in Release link inputs" \
+  env ZCLACK_LINKFILELIST="$WORK/whisper.LinkFileList" "$PRIVACY" "$APP"
+expect_fail "missing link file list" "link file list not found" \
+  env ZCLACK_LINKFILELIST="$WORK/does-not-exist.LinkFileList" "$PRIVACY" "$APP"
+
+mkdir "$WORK/no-run" "$WORK/no-enforce"
+cp "$ROOT"/App/Sources/*.swift "$WORK/no-run/"
+cp "$ROOT"/App/Sources/*.swift "$WORK/no-enforce/"
+sed -i '' 's|^\([[:space:]]*\)AppBootstrap\.run()|\1// AppBootstrap.run()|' "$WORK/no-run/ZclackApp.swift"
+sed -i '' 's|^\([[:space:]]*\)FluidOffline\.enforce()|\1/* FluidOffline.enforce() */|' "$WORK/no-enforce/AppBootstrap.swift"
+expect_fail "ZclackApp no longer calls AppBootstrap.run()" "does not call AppBootstrap.run" \
+  env ZCLACK_APP_SOURCES="$WORK/no-run" "$PRIVACY" "$APP"
+expect_fail "AppBootstrap no longer calls FluidOffline.enforce()" "does not call FluidOffline.enforce" \
+  env ZCLACK_APP_SOURCES="$WORK/no-enforce" "$PRIVACY" "$APP"
+
+echo "--- licenses"
+REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
+# A workspace state with only a local package, so each case below controls the remote set.
+cat >"$WORK/local-only.json" <<'JSON'
+{ "object": { "dependencies": [
+  { "packageRef": { "identity": "zclackcore", "kind": "fileSystem", "location": "/tmp/ZclackCore", "name": "ZclackCore" } }
+] }, "version": 7 }
+JSON
+resolved_v3() {  # resolved_v3 <file> <location>...
+  local out="$1"; shift
+  { echo '{ "pins" : ['
+    local sep=""
+    for loc in "$@"; do
+      printf '%s{ "identity" : "x", "kind" : "remoteSourceControl", "location" : "%s", "state" : { "revision" : "0" } }\n' "$sep" "$loc"
+      sep=","
+    done
+    echo '], "version" : 3 }'; } >"$out"
+}
+licenses_with() {  # licenses_with <resolved files (colon-separated)> <workspace state> <register>
+  ZCLACK_RESOLVED_FILES="$1" ZCLACK_WORKSPACE_STATE="$2" "$LICENSES" "$3"
+}
+
+grep -vi "fluidinference/fluidaudio" "$REGISTER" >"$WORK/no-fluid.md"
+expect_fail "unlisted package (real inputs)" "github.com/fluidinference/fluidaudio has no row" "$LICENSES" "$WORK/no-fluid.md"
+
+resolved_v3 "$WORK/git-slash.resolved" "https://github.com/FluidInference/FluidAudio.git/"
+expect_pass "URL ending in .git/ matches its register row" "github.com/fluidinference/fluidaudio" \
+  licenses_with "$WORK/git-slash.resolved" "$WORK/local-only.json" "$REGISTER"
+expect_fail "URL ending in .git/ with no register row" "github.com/fluidinference/fluidaudio has no row" \
+  licenses_with "$WORK/git-slash.resolved" "$WORK/local-only.json" "$WORK/no-fluid.md"
+
+resolved_v3 "$WORK/ssh.resolved" "git@github.com:apple/swift-argument-parser.git"
+expect_pass "SSH URL matches its register row" "github.com/apple/swift-argument-parser" \
+  licenses_with "$WORK/ssh.resolved" "$WORK/local-only.json" "$REGISTER"
+resolved_v3 "$WORK/ssh-unlisted.resolved" "git@github.com:example/unlisted.git"
+expect_fail "SSH URL with no register row" "github.com/example/unlisted has no row" \
+  licenses_with "$WORK/ssh-unlisted.resolved" "$WORK/local-only.json" "$REGISTER"
+
+resolved_v3 "$WORK/whisperkit.resolved" "https://github.com/argmaxinc/WhisperKit.git"
+expect_fail "argmaxinc/WhisperKit not matched by argmaxinc/whisperkit-coreml text" "github.com/argmaxinc/whisperkit has no row" \
+  licenses_with "$WORK/whisperkit.resolved" "$WORK/local-only.json" "$REGISTER"
+
+cat >"$WORK/v1.resolved" <<'JSON'
+{ "object": { "pins": [
+  { "package": "Unlisted", "repositoryURL": "https://github.com/example/unlisted-v1.git", "state": { "revision": "0" } },
+  { "package": "FluidAudio", "repositoryURL": "https://github.com/FluidInference/FluidAudio.git", "state": { "revision": "0" } }
+] }, "version": 1 }
+JSON
+expect_fail "v1 Package.resolved with an unlisted package" "github.com/example/unlisted-v1 has no row" \
+  licenses_with "$WORK/v1.resolved" "$WORK/local-only.json" "$REGISTER"
+
+echo '{ "pins": [], "version": 99 }' >"$WORK/v99.resolved"
+expect_fail "unknown Package.resolved format" "unknown Package.resolved format" \
+  licenses_with "$WORK/v99.resolved" "$WORK/local-only.json" "$REGISTER"
+
+expect_fail "no resolved inputs" "no remote packages found" \
+  licenses_with "" "$WORK/local-only.json" "$REGISTER"
+
+expect_fail "app workspace state missing" "workspace-state.json not found; run Tools/ci/build-app.sh" \
+  licenses_with "$WORK/git-slash.resolved" "$WORK/absent/workspace-state.json" "$REGISTER"
+
+cat >"$WORK/app-unlisted.json" <<'JSON'
+{ "object": { "dependencies": [
+  { "packageRef": { "identity": "unlisted", "kind": "remoteSourceControl", "location": "https://github.com/example/app-only.git", "name": "Unlisted" } }
+] }, "version": 7 }
+JSON
+expect_fail "unlisted package in the app's own resolution" "github.com/example/app-only has no row" \
+  licenses_with "" "$WORK/app-unlisted.json" "$REGISTER"
+
+echo "--- clean inputs"
+expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"
+expect_pass "real inputs pass the license check" "github.com/fluidinference/fluidaudio" "$LICENSES"
 
 exit $FAIL
