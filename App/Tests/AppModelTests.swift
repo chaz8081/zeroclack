@@ -1,28 +1,260 @@
 import Foundation
+import Synchronization
 import Testing
 import ZclackCore
 @testable import Zclack
 
+private struct EngineFailure: Error {}
+
+/// The microphone, scripted: `stop()` finishes the stream, like the real one.
+private final class FakeCapture: AudioCapture, Sendable {
+    private let continuation = Mutex<AsyncStream<AudioChunk>.Continuation?>(nil)
+
+    func start() throws -> AsyncStream<AudioChunk> {
+        let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
+        self.continuation.withLock { $0 = continuation }
+        return stream
+    }
+
+    func stop() {
+        continuation.withLock {
+            $0?.finish()
+            $0 = nil
+        }
+    }
+}
+
+/// Holds a run open until `open()`. Ignores cancellation, so the run outlives the stop deadline.
+private final class Gate: Sendable {
+    private let state = Mutex<(open: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+    func open() {
+        let waiters = state.withLock { state in
+            state.open = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { state in
+                if !state.open { state.waiters.append(continuation) }
+                return state.open
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+}
+
+/// Emits `events` at once, then either fails (an engine dying while listening) or waits for the
+/// audio to end and, with a gate, stays open until it is opened.
+private struct ScriptedRecognizer: DictationRecognizer {
+    let refines = false
+    var events: [TranscriptEvent] = [final("hello world")]
+    var failsAfterEvents = false
+    var gate: Gate?
+
+    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
+        events.forEach(emit)
+        if failsAfterEvents { throw EngineFailure() }
+        for await _ in audio {}
+        if let gate { await gate.wait() }
+    }
+}
+
 @MainActor
-@Suite struct AppModelTests {
-    private func defaults() -> UserDefaults {
-        UserDefaults(suiteName: "dev.zclack.tests.\(UUID().uuidString)")!
+private final class FakeInserter: TextInserter {
+    var outcome: InsertionOutcome
+    private(set) var texts: [String] = []
+
+    init(outcome: InsertionOutcome) {
+        self.outcome = outcome
+    }
+
+    func insert(_ text: String) async -> InsertionOutcome {
+        texts.append(text)
+        return outcome
+    }
+}
+
+@MainActor
+private final class FakePanel: DictationPanelPresenting {
+    private(set) var shows: [Bool] = []
+    private(set) var hides = 0
+    func show(interactive: Bool) { shows.append(interactive) }
+    func hide() { hides += 1 }
+}
+
+private func final(_ text: String) -> TranscriptEvent {
+    let span = TimeSpan(start: 0, end: 1)
+    let words = TimedTokenizer.words(from: [.init(text: text, span: span)], fallback: span)
+    return .pass1(Pass1Result(text: text, words: words, span: span, isFinal: true))
+}
+
+@MainActor
+private func eventually(_ condition: () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let end = clock.now + .seconds(3)
+    while clock.now < end {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
+}
+
+/// Covers the panel state machine with fakes: no microphone, paste, hotkey or panel window.
+@MainActor
+@Suite final class AppModelTests {
+    private let suiteName = "dev.zclack.tests.\(UUID().uuidString)"
+    private lazy var store = UserDefaults(suiteName: suiteName)!
+    private let panel = FakePanel()
+
+    deinit {
+        UserDefaults().removePersistentDomain(forName: suiteName)
+    }
+
+    private func makeModel(
+        recognizer: ScriptedRecognizer = ScriptedRecognizer(),
+        inserter: FakeInserter = FakeInserter(outcome: .pasted),
+        microphone: Permissions.Microphone = .granted,
+        accessibility: Bool = true,
+        stopDeadline: Duration = .milliseconds(1500)
+    ) -> AppModel {
+        let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
+        let panel = panel
+        return AppModel(
+            defaults: store,
+            permissions: Permissions(probe: { status }),
+            capture: FakeCapture(),
+            inserter: inserter,
+            stopDeadline: stopDeadline,
+            makeRecognizer: { _ in recognizer },
+            makePanel: { _ in panel }
+        )
+    }
+
+    /// Starts a dictation and waits until the recognizer's text arrived.
+    private func startAndHear(_ model: AppModel) async {
+        model.startDictation()
+        #expect(model.panelState == .listening)
+        #expect(await eventually { !model.session.snapshot.isEmpty })
     }
 
     @Test func hotkeyModeDefaultsToHoldToTalkAndPersists() {
-        let store = defaults()
-        let model = AppModel(defaults: store)
+        let model = makeModel()
         #expect(model.hotkeyMode == .holdToTalk)
         model.hotkeyMode = .toggle
-        #expect(AppModel(defaults: store).hotkeyMode == .toggle)
+        #expect(makeModel().hotkeyMode == .toggle)
     }
 
     @Test func launchWorkIsSkippedWhileHostingTests() {
+        // ZclackApp.init calls launch() (hotkey registration, setup window) only when this is false.
         #expect(AppModel.isHostingTests)
     }
 
     @Test func transcriptTextJoinsRunsInOrder() {
         let snapshot = TranscriptSnapshot(runs: [.init(text: "Hello world.", style: .confirmed), .init(text: "how", style: .tentative)])
         #expect(String(TranscriptView.attributed(snapshot).characters) == "Hello world. how")
+    }
+
+    @Test func needsSetupIgnoresAccessibility() {
+        func needsSetup(_ microphone: Permissions.Microphone, accessibility: Bool) -> Bool {
+            let model = makeModel(microphone: microphone, accessibility: accessibility)
+            model.permissions.refresh() // launch() does this in the app
+            return model.needsSetup
+        }
+        #expect(!needsSetup(.granted, accessibility: false))
+        #expect(needsSetup(.denied, accessibility: true))
+        #expect(needsSetup(.notDetermined, accessibility: true))
+    }
+
+    @Test func pastedTextHidesThePanel() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(inserter.texts == ["hello world"])
+        #expect(model.panelState == .hidden)
+        #expect(panel.hides == 1)
+    }
+
+    @Test func secureInputKeepsTheTextWithoutAutoHide() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
+        await startAndHear(model)
+        await model.stopDictation()
+        guard case .kept = model.panelState else {
+            Issue.record("expected .kept, got \(model.panelState)")
+            return
+        }
+        #expect(!model.hasPendingAutoHide)
+        #expect(panel.shows.last == true) // interactive: Copy and Dismiss
+        #expect(model.session.lastResult?.text == "hello world")
+    }
+
+    @Test func copiedOnlyHidesByItselfAndExplainsWhy() async {
+        let withoutAccessibility = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: false)
+        await startAndHear(withoutAccessibility)
+        await withoutAccessibility.stopDictation()
+        guard case .kept(let message) = withoutAccessibility.panelState else {
+            Issue.record("expected .kept, got \(withoutAccessibility.panelState)")
+            return
+        }
+        #expect(message.contains("Accessibility"))
+        #expect(withoutAccessibility.hasPendingAutoHide)
+
+        let keysHeld = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: true)
+        await startAndHear(keysHeld)
+        await keysHeld.stopDictation()
+        #expect(keysHeld.panelState == .kept("Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."))
+    }
+
+    @Test func pipelineFailureWithTextKeepsIt() async {
+        let model = makeModel(recognizer: ScriptedRecognizer(failsAfterEvents: true))
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        guard case .kept(let message) = model.panelState else {
+            Issue.record("expected .kept, got \(model.panelState)")
+            return
+        }
+        #expect(message.hasSuffix("The text was not inserted."))
+        #expect(!model.hasPendingAutoHide)
+        #expect(model.session.lastResult?.text == "hello world")
+    }
+
+    @Test func pipelineFailureWithoutTextShowsANotice() async {
+        let model = makeModel(recognizer: ScriptedRecognizer(events: [], failsAfterEvents: true))
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        guard case .notice = model.panelState else {
+            Issue.record("expected .notice, got \(model.panelState)")
+            return
+        }
+        #expect(model.hasPendingAutoHide)
+    }
+
+    @Test func pressWhileDrainingKeepsTheKeptText() async {
+        let gate = Gate()
+        let model = makeModel(
+            recognizer: ScriptedRecognizer(gate: gate),
+            inserter: FakeInserter(outcome: .blockedBySecureInput),
+            stopDeadline: .milliseconds(50))
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.session.phase == .draining)
+        let kept = model.panelState
+        guard case .kept = kept else {
+            Issue.record("expected .kept, got \(kept)")
+            gate.open()
+            return
+        }
+        model.hotkeyPressed()
+        model.hotkeyReleased()
+        #expect(model.panelState == kept)
+        #expect(!model.hasPendingAutoHide)
+        gate.open()
+        #expect(await eventually { model.session.phase == .idle })
+        #expect(model.panelState == kept)
     }
 }
