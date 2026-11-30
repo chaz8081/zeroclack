@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Verifies zclack's privacy guarantees on a built app (see PRIVACY.md, ADR-008).
 # Usage: check-privacy.sh [path/to/Zclack.app]   (builds Release if no path is given)
+# The link-input checks read the generated Zclack.xcodeproj and the Release build in
+# build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
+# is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
+# Zclack.LinkFileList).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -112,13 +116,65 @@ for arch in $ARCHS; do
     fail "otool failed on $BIN ($arch)"; continue
   fi
   # Header lines ("<path>:" or "<path> (architecture x):") end in ':'; dependency lines do not.
-  BAD_LIBS="$(grep -v ':$' "$WORK/otool.txt" | awk '{print $1}' | grep -vE '^(/System/Library/|/usr/lib/)' || true)"
+  BAD_LIBS="$(awk '!/:$/ && $1 !~ /^(\/System\/Library\/|\/usr\/lib\/)/ {print $1}' "$WORK/otool.txt")"
   [[ -z "$BAD_LIBS" ]] && pass "links only system libraries ($arch)" || fail "non-system libraries linked ($arch): $BAD_LIBS"
 
   if ! xcrun nm -arch "$arch" "$BIN" >"$WORK/nm.txt"; then
     fail "nm failed on $BIN ($arch)"; continue
   fi
   if grep -qi "whisperkit" "$WORK/nm.txt"; then fail "WhisperKit code linked into the app ($arch)"; else pass "no WhisperKit code linked ($arch)"; fi
+done
+
+# Link inputs. Spike-only code (WhisperKit, the dev model downloader) is kept out by what the
+# app links, not by symbol names: the generated project may depend on exactly these package
+# products, and the Release link must not read any spike-only object.
+PBXPROJ="${ZCLACK_PBXPROJ:-$ROOT/Zclack.xcodeproj/project.pbxproj}"
+ALLOWED_PRODUCTS="ZclackCore ZclackAudio AppleSpeechEngine FluidAudioEngine"
+if [[ ! -f "$PBXPROJ" ]]; then
+  fail "$PBXPROJ not found; run xcodegen generate (or Tools/ci/build-app.sh)"
+else
+  # shellcheck disable=SC2086  # word-split the allowlist into arguments
+  python3 -I - "$PBXPROJ" $ALLOWED_PRODUCTS <<'PY' || FAIL=1
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+allowed = set(sys.argv[2:])
+found = set()
+for body in re.findall(r"\{\s*isa = XCSwiftPackageProductDependency;([^}]*)\}", text):
+    m = re.search(r'productName = "?([^";]+)"?;', body)
+    if not m:
+        print("FAIL  package product dependency without productName"); sys.exit(1)
+    found.add(m.group(1).strip())
+extra, missing = sorted(found - allowed), sorted(allowed - found)
+for name in extra:
+    print(f"FAIL  app depends on package product not in the allowlist: {name}")
+for name in missing:
+    print(f"FAIL  app does not depend on expected package product: {name}")
+if not extra and not missing:
+    print("PASS  app package products are exactly: " + ", ".join(sorted(found)))
+sys.exit(1 if extra or missing else 0)
+PY
+fi
+
+SPIKE_ONLY='WhisperKit|ArgmaxCore|WhisperKitEngine|FluidModelDownload'
+LINK_LISTS=()
+if [[ -n "${ZCLACK_LINKFILELIST:-}" ]]; then
+  LINK_LISTS=("$ZCLACK_LINKFILELIST")
+elif [[ -d "$ROOT/build/DerivedData/Build/Intermediates.noindex" ]]; then
+  while IFS= read -r -d '' f; do LINK_LISTS+=("$f"); done < <(
+    find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList -print0)
+fi
+if [[ ${#LINK_LISTS[@]} -eq 0 ]]; then
+  fail "no Release Zclack.LinkFileList under build/DerivedData; run Tools/ci/build-app.sh"
+fi
+for list in ${LINK_LISTS[@]+"${LINK_LISTS[@]}"}; do
+  if [[ ! -f "$list" ]]; then fail "link file list not found: $list"; continue; fi
+  if [[ ! -s "$list" ]]; then fail "link file list is empty: $list"; continue; fi
+  rc=0; grep -Ei "$SPIKE_ONLY" "$list" >"$WORK/bad-inputs.txt" || rc=$?
+  case $rc in
+    0) fail "spike-only code in Release link inputs ($list): $(tr '\n' ' ' <"$WORK/bad-inputs.txt")" ;;
+    1) pass "Release link inputs contain no spike-only code ($(basename "$(dirname "$list")"))" ;;
+    *) fail "cannot read link file list: $list" ;;
+  esac
 done
 
 grep -q "FluidOffline.enforce()" "$ROOT/App/Sources/AppBootstrap.swift" \
