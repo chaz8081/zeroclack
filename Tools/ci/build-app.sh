@@ -4,8 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+LOG="$(mktemp /tmp/zclack-build.XXXXXX)"
 xcodegen generate --quiet
-xcodebuild -project Zclack.xcodeproj -scheme Zclack -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData build >/tmp/zclack-build.log 2>&1 \
-  || { tail -30 /tmp/zclack-build.log; exit 1; }
+if ! xcodebuild -project Zclack.xcodeproj -scheme Zclack -configuration Release \
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData build >"$LOG" 2>&1; then
+  tail -30 "$LOG" >&2
+  echo "build-app.sh: xcodebuild failed; full log: $LOG" >&2
+  exit 1
+fi
+rm -f "$LOG"
 echo "$ROOT/build/DerivedData/Build/Products/Release/Zclack.app"
