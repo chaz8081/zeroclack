@@ -1,0 +1,147 @@
+{
+  "audioSeconds" : 21.5020625,
+  "date" : "2026-11-30T02:10:57Z",
+  "externalLoadCPUSeconds" : 0.048639833333333334,
+  "externalPeakMB" : 14.703559875488281,
+  "externalProcesses" : [
+    "localspeechrecognition[91417] (new) run CPU 0.72s, peak 15 MB"
+  ],
+  "externalRunCPUSeconds" : 0.72300275,
+  "gitCommit" : "7321eb5",
+  "limit" : 3,
+  "loadCPUSeconds" : 0.005146999999999999,
+  "loadSeconds" : 0.089129792,
+  "modelSize" : {
+    "label" : "OS-managed"
+  },
+  "peakMemDeltaMB" : 2.343841552734375,
+  "pipeline" : "A",
+  "realtime" : true,
+  "releaseTail" : 0.3,
+  "rows" : [
+    {
+      "confirmLatencies" : [
+        0.8579438330000002,
+        0.09507466600000036
+      ],
+      "confirmWordLatencies" : [
+        3.430443833,
+        3.0629438330000003,
+        2.695443833,
+        2.327943833,
+        1.9604438330000002,
+        1.5929438330000005,
+        1.225443833,
+        0.8579438330000002,
+        3.203146781384616,
+        2.9505313967692306,
+        2.697916012153846,
+        2.4453006275384617,
+        2.192685242923077,
+        1.9400698583076927,
+        1.6874544736923074,
+        1.434839089076923,
+        1.1822237044615385,
+        0.929608319846154,
+        0.6769929352307695,
+        0.4243775506153842,
+        0.17176216599999972
+      ],
+      "duration" : 7.5006875,
+      "errors" : 0,
+      "firstPull" : 0.002654333,
+      "firstWord" : 0.730529333,
+      "hypothesis" : "Hi Sam, thanks for sending the draft over. I'll take a look this afternoon and get back to you by Friday.",
+      "id" : "d01",
+      "maxConsumerLag" : 0.004103791000000356,
+      "reference" : "Hi Sam, thanks for sending the draft over. I'll take a look this afternoon and get back to you by Friday.",
+      "referenceWords" : 21,
+      "speechEnd" : 7.424,
+      "speechEndToFinal" : 0.17868304099999932,
+      "speechStart" : 1.28,
+      "stopToFinal" : 0.10199554099999997
+    },
+    {
+      "confirmLatencies" : [
+        1.0423673339999997,
+        0.2900499999999999
+      ],
+      "confirmWordLatencies" : [
+        4.808521180153846,
+        4.494675026307692,
+        4.180828872461538,
+        3.8669827186153842,
+        3.5531365647692303,
+        3.2392904109230765,
+        2.9254442570769226,
+        2.611598103230769,
+        2.2977519493846152,
+        1.9839057955384614,
+        1.6700596416923075,
+        1.3562134878461531,
+        1.0423673339999997,
+        1.9316500000000003,
+        1.5332499999999998,
+        1.1348500000000001,
+        0.7364499999999996,
+        0.33804999999999996
+      ],
+      "duration" : 7.2006875,
+      "errors" : 1,
+      "firstPull" : 0.003573167,
+      "firstWord" : 1.2533490840000001,
+      "hypothesis" : "Can we move our one-on-one to Thursday at 330? Something came up on Wednesday.",
+      "id" : "d02",
+      "maxConsumerLag" : 0.004584459000000152,
+      "reference" : "Can we move our one on one to Thursday at 3:30? Something came up on Wednesday.",
+      "referenceWords" : 17,
+      "speechEnd" : 6.912,
+      "speechEndToFinal" : 0.34624979200000006,
+      "speechStart" : 0.768,
+      "stopToFinal" : 0.05756229200000007
+    },
+    {
+      "confirmLatencies" : [
+        0.10838612499999911
+      ],
+      "confirmWordLatencies" : [
+        6.122250095588235,
+        5.75542656617647,
+        5.388603036764706,
+        5.0217795073529405,
+        4.654955977941176,
+        4.288132448529412,
+        3.9213089191176467,
+        3.554485389705882,
+        3.1876618602941176,
+        2.820838330882353,
+        2.4540148014705876,
+        2.0871912720588233,
+        1.720367742647059,
+        1.3535442132352937,
+        0.9867206838235294,
+        0.6198971544117642,
+        0.25307362499999986
+      ],
+      "duration" : 6.8006875,
+      "errors" : 1,
+      "firstPull" : 0.00424375,
+      "firstWord" : 0.617251167,
+      "hypothesis" : "The quarterly numbers look good overall, but revenue in the northeast region dropped by about 12%.",
+      "id" : "d03",
+      "maxConsumerLag" : 0.004744999999999777,
+      "reference" : "The quarterly numbers look good overall, but revenue in the Northeast region dropped about 12 percent.",
+      "referenceWords" : 16,
+      "speechEnd" : 6.656,
+      "speechEndToFinal" : 0.2554885840000001,
+      "speechStart" : 0.512,
+      "stopToFinal" : 0.11080108399999933
+    }
+  ],
+  "runCPUSeconds" : 0.368611,
+  "set" : "dictation",
+  "setSize" : 25,
+  "watchedProcesses" : [
+    "localspeechrecognition"
+  ]
+}

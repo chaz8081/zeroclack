@@ -1,0 +1,4 @@
+id,skipped,error,duration_s,speech_start_s,speech_end_s,first_word_s,confirm_word_p50_s,stop_to_final_s,speech_end_to_final_s,first_pull_s,max_consumer_lag_s,ref_words,errors,wer,hypothesis
+d01,,"",7.501,1.280,7.424,0.893,1.542,0.356,0.432,0.000,0.001,21,0,0.000,"Hi Sam, thanks for sending the draft over. I'll take a look this afternoon and get back to you by Friday."
+d02,,"",7.201,0.768,6.912,1.405,1.643,0.399,0.687,0.000,0.003,17,0,0.000,"Can we move our one -on -one to Thursday at 3 30 Something came up on Wednesday."
+d03,,"",6.801,0.512,6.656,1.672,1.680,0.260,0.405,0.000,0.001,16,1,0.062,"The quarterly numbers look good overall, but revenue in the northeast region dropped by about 12%."
