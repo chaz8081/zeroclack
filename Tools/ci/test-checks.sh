@@ -228,12 +228,51 @@ copy_app ModelExtra
 echo extra >"$WORK/ModelExtra.app/Contents/Resources/Models/extra.bin"
 sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelExtra.app"
 expect_fail "extra file among bundled models" "bundled model files differ from the manifest" "$PRIVACY" "$WORK/ModelExtra.app"
+copy_app ModelSymlink
+ln -s "$(basename "$MODEL_FILE")" "$WORK/ModelSymlink.app/Contents/Resources/Models/planted-link"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelSymlink.app"
+expect_fail "symlink among bundled models" "nested code: symlink Contents/Resources/Models/planted-link" "$PRIVACY" "$WORK/ModelSymlink.app"
+copy_app ModelExec
+chmod +x "$WORK/ModelExec.app/Contents/Resources/$MODEL_FILE"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelExec.app"
+expect_fail "executable bit on a bundled model file" "nested code: executable file Contents/Resources/$MODEL_FILE" "$PRIVACY" "$WORK/ModelExec.app"
+copy_app ModelDSStore
+: >"$WORK/ModelDSStore.app/Contents/Resources/Models/.DS_Store"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelDSStore.app"
+expect_fail ".DS_Store among bundled models" "bundled model files differ from the manifest" "$PRIVACY" "$WORK/ModelDSStore.app"
 copy_app ModelMissing
 rm -rf "$WORK/ModelMissing.app/Contents/Resources/Models"
 sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelMissing.app"
 expect_fail "bundled models removed" "bundled models missing" "$PRIVACY" "$WORK/ModelMissing.app"
 printf '' >"$WORK/empty.sha256"
 expect_fail "empty model manifest" "model manifest missing or empty" env ZCLACK_MODELS_MANIFEST="$WORK/empty.sha256" "$PRIVACY" "$APP"
+
+echo "--- model staging"
+STAGE="$ROOT/Tools/models/stage-models.sh"
+MODEL_SRC="${ZCLACK_MODELS:-$HOME/Library/Application Support/zclack-spike}"
+if [[ ! -d "$MODEL_SRC/Models" ]]; then
+  echo "FAIL  model source not found for staging self-test: $MODEL_SRC"; FAIL=1
+else
+  cp -Rc "$MODEL_SRC" "$WORK/model-src"
+  printf 'x' >>"$WORK/model-src/$MODEL_FILE"
+  if ZCLACK_STAGING_DIR="$WORK/stage-bad" "$STAGE" "$WORK/model-src" >"$WORK/out" 2>&1; then
+    echo "FAIL  staging did not catch: altered source model"; sed 's/^/      /' "$WORK/out"; FAIL=1
+  elif ! grep -q "hash mismatch" "$WORK/out"; then
+    echo "FAIL  staging failed, but not with a hash mismatch for: altered source model"; sed 's/^/      /' "$WORK/out"; FAIL=1
+  else
+    echo "PASS  caught: staging rejects an altered source model"
+  fi
+  mkdir -p "$WORK/stage-stale/Models/old-model"
+  : >"$WORK/stage-stale/Models/old-model/x"
+  : >"$WORK/stage-stale/Models/.DS_Store"
+  if ! ZCLACK_STAGING_DIR="$WORK/stage-stale" "$STAGE" >"$WORK/out" 2>&1; then
+    echo "FAIL  staging should succeed over stale content"; sed 's/^/      /' "$WORK/out"; FAIL=1
+  elif [[ -e "$WORK/stage-stale/Models/old-model" || -e "$WORK/stage-stale/Models/.DS_Store" ]]; then
+    echo "FAIL  staging left stale content in the staging folder"; FAIL=1
+  else
+    echo "PASS  passes: staging removes stale models and stray files"
+  fi
+fi
 
 echo "--- clean inputs"
 expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"

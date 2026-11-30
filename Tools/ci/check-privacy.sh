@@ -181,18 +181,19 @@ done
 # (spec §3.6). Model files are data; the nested-code check above already rejects executables.
 MODELS_MANIFEST="${ZCLACK_MODELS_MANIFEST:-$ROOT/Tools/models/models.sha256}"
 RES="$APP/Contents/Resources"
+MANIFEST_SHOWN="${MODELS_MANIFEST#"$ROOT"/}"
 if [[ ! -s "$MODELS_MANIFEST" ]]; then
   fail "model manifest missing or empty: $MODELS_MANIFEST"
 elif [[ ! -d "$RES/Models" ]]; then
   fail "bundled models missing: Contents/Resources/Models"
 else
   expected="$(awk '{print $2}' "$MODELS_MANIFEST" | LC_ALL=C sort)"
-  actual="$(cd "$RES" && find Models -type f ! -name .DS_Store | LC_ALL=C sort)"
+  actual="$(cd "$RES" && find Models -type f | LC_ALL=C sort)"
   if [[ "$expected" != "$actual" ]]; then
     diff <(echo "$expected") <(echo "$actual") | sed 's/^/      /' || true
     fail "bundled model files differ from the manifest"
   elif (cd "$RES" && shasum -a 256 -c --quiet "$MODELS_MANIFEST") >"$WORK/models.err" 2>&1; then
-    pass "bundled models match Tools/models/models.sha256 ($(echo "$expected" | wc -l | tr -d ' ') files)"
+    pass "bundled models match ${MANIFEST_SHOWN} ($(echo "$expected" | wc -l | tr -d ' ') files)"
   else
     sed 's/^/      /' "$WORK/models.err"
     fail "bundled model hash mismatch"
