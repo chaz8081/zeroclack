@@ -20,7 +20,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-003: Distribute directly (Developer ID + notarization)
 - **Date:** 2026-11-29
-- **Status:** Accepted
+- **Status:** Accepted; sandbox question resolved by ADR-008 (keep sandbox, paste-only insertion)
 - **Context:** The Mac App Store requires App Sandbox, which may block Accessibility-based text insertion into other apps.
 - **Decision:** Target direct distribution. Keep App Sandbox on with no network entitlement if AX insertion works under it; otherwise ship non-sandboxed with Hardened Runtime and enforce "no networking" via CI binary checks. The spike decides which (follow-up ADR).
 - **Consequences:** No Mac App Store build for now.
@@ -49,7 +49,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-007: FluidAudio contains model-download networking code
 - **Date:** 2026-11-29
-- **Status:** Open (resolve before shipping)
+- **Status:** Resolved by ADR-008: option (a)
 - **Context:** FluidAudio includes a Hugging Face downloader built on `URLSession`. The spec's CI check requires the shipped binary to reference no `URLSession` symbols. FluidAudio offers `ModelHub.offlineMode = true`, which makes every download path throw.
 - **Context:** FluidAudio's `NemoTextProcessing` binary target is downloaded at package resolve time even with `traits: []`; verified not compiled or linked (verbose build log has zero references, test binary has no NemoTextProcessing symbols).
 - **Decision (spike):** Use FluidAudio 0.18.5 with `traits: []` (drops the prebuilt NemoTextProcessing binary, TTS and diarization) and `offlineMode = true` at load time. Downloads happen only in the dev-only `fetch-models` command.
@@ -58,7 +58,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-008: Speech stack chosen from spike
 - **Date:** 2026-11-29
-- **Status:** Proposed (owner to accept)
+- **Status:** Accepted (owner, 2026-11-29)
 - **Context:** Spike results in `docs/spike/report.md`: pipelines A (Apple-only), B (Apple pass 1 + Silero VAD + Parakeet pass 2), C/C-small (WhisperKit + LocalAgreement-2), replayed at real time on 25 owner dictation clips and 50 LibriSpeech clips, verified offline.
 - **Decision:** Pipeline B. Apple `SpeechAnalyzer` provides live hypothesis text; Silero VAD closes utterances; Parakeet TDT 0.6B v3 (FluidAudio) re-transcribes each utterance as confirmed text. Pipeline A is the automatic fallback when the Parakeet model is unavailable. VAD re-transcribe is chosen over LocalAgreement for pass 2.
 - **Evidence:** dictation WER B 1.33% vs C 1.77%, C-small 2.65%, A 3.98%; first word p50 0.61 s (B, A) vs 1.94 s (C); release → text p50/p90 0.08/0.10 s (B) vs 0.77/1.13 s (C); bundled model 470 MB (B) vs 1.6 GB (C).
