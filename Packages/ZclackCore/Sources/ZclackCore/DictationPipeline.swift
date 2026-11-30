@@ -17,7 +17,8 @@ public protocol DictationRecognizer: Sendable {
 /// The app's pipeline (ADR-008 pipeline B). Pass 1 streams timed words. With a refinement stage,
 /// the detector closes utterances and pass 2 re-transcribes each one; without it (pipeline A
 /// fallback), pass-1 final text is the final text. Spec §4.1: a failed pass-2 segment is skipped
-/// and keeps its pass-1 words; a failed detector stops refining. Pass 2 never blocks pass 1.
+/// and keeps its pass-1 words, and so is one where pass 2 heard no words; a failed detector stops
+/// refining. Pass 2 never blocks pass 1.
 public struct DictationPipeline: DictationRecognizer {
     public struct Refinement: Sendable {
         public let detector: any UtteranceDetector
@@ -72,6 +73,9 @@ public struct DictationPipeline: DictationRecognizer {
                     } catch let error where !(error is CancellationError) {
                         continue // keep this segment's pass-1 words
                     }
+                    // No words (Parakeet returns "" below its 0.3 s minimum): an empty segment
+                    // would delete the pass-1 words it covers, so keep them instead.
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                     emit(.pass2(ConfirmedSegment(index: job.index, text: text, coverage: job.coverage)))
                 }
             }
