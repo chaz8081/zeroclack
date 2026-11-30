@@ -1,0 +1,127 @@
+[
+  {
+    "audio" : "d01.wav",
+    "id" : "d01",
+    "reference" : "Hi Sam, thanks for sending the draft over. I'll take a look this afternoon and get back to you by Friday."
+  },
+  {
+    "audio" : "d02.wav",
+    "id" : "d02",
+    "reference" : "Can we move our one on one to Thursday at 3:30? Something came up on Wednesday."
+  },
+  {
+    "audio" : "d03.wav",
+    "id" : "d03",
+    "reference" : "The quarterly numbers look good overall, but revenue in the Northeast region dropped about 12 percent."
+  },
+  {
+    "audio" : "d04.wav",
+    "id" : "d04",
+    "reference" : "Please remember to bring your laptop charger, a notebook, and the signed consent form."
+  },
+  {
+    "audio" : "d05.wav",
+    "id" : "d05",
+    "reference" : "I think the bug is in the authentication middleware. The token expiry check compares the wrong timestamps."
+  },
+  {
+    "audio" : "d06.wav",
+    "id" : "d06",
+    "reference" : "Let's refactor the parser into smaller functions and add unit tests before we touch the merge logic."
+  },
+  {
+    "audio" : "d07.wav",
+    "id" : "d07",
+    "reference" : "Run git rebase on the main branch, then push with force with lease once the tests pass."
+  },
+  {
+    "audio" : "d08.wav",
+    "id" : "d08",
+    "reference" : "The API returns a 404 when the user ID is missing, but it should return a 400 with a clear error message."
+  },
+  {
+    "audio" : "d09.wav",
+    "id" : "d09",
+    "reference" : "My flight lands at 6:45 PM on December 18th, so I can meet you at the hotel around 8."
+  },
+  {
+    "audio" : "d10.wav",
+    "id" : "d10",
+    "reference" : "The total comes to 2,450 dollars, including tax and a 15 percent tip for the catering staff."
+  },
+  {
+    "audio" : "d11.wav",
+    "id" : "d11",
+    "reference" : "Call Dr. Patel's office at extension 4417 and ask whether the appointment can move to next Tuesday."
+  },
+  {
+    "audio" : "d12.wav",
+    "id" : "d12",
+    "reference" : "Order three boxes of printer paper, two packs of blue pens, and one large whiteboard eraser."
+  },
+  {
+    "audio" : "d13.wav",
+    "id" : "d13",
+    "reference" : "Maria and Kenji will lead the design review, and Oluwaseun will take notes for the team."
+  },
+  {
+    "audio" : "d14.wav",
+    "id" : "d14",
+    "reference" : "We visited Reykjavik, Copenhagen, and Tallinn last summer, and Tallinn was easily my favorite."
+  },
+  {
+    "audio" : "d15.wav",
+    "id" : "d15",
+    "reference" : "I don't think we should ship this release until the memory leak is fixed. It's not ready yet."
+  },
+  {
+    "audio" : "d16.wav",
+    "id" : "d16",
+    "reference" : "Never store passwords in plain text. Always hash them with a slow algorithm like bcrypt or Argon2."
+  },
+  {
+    "audio" : "d17.wav",
+    "id" : "d17",
+    "reference" : "Quick reminder that the office is closed on Monday, and the parking garage will reopen on Wednesday morning."
+  },
+  {
+    "audio" : "d18.wav",
+    "id" : "d18",
+    "reference" : "The new model runs entirely on device, uses the neural engine, and never sends audio to the cloud."
+  },
+  {
+    "audio" : "d19.wav",
+    "id" : "d19",
+    "reference" : "Honestly, I wasn't sure about the color at first, but now I really like how the living room turned out."
+  },
+  {
+    "audio" : "d20.wav",
+    "id" : "d20",
+    "reference" : "Add milk, eggs, spinach, two avocados, and a loaf of sourdough bread to the shopping list."
+  },
+  {
+    "audio" : "d21.wav",
+    "id" : "d21",
+    "reference" : "Hey, just checking in to see if you made it home okay. Text me when you get a chance."
+  },
+  {
+    "audio" : "d22.wav",
+    "id" : "d22",
+    "reference" : "The meeting notes are in the shared folder under Planning, then 2027, then Q1 roadmap."
+  },
+  {
+    "audio" : "d23.wav",
+    "id" : "d23",
+    "reference" : "Set the thermostat to 68 degrees at night and 72 degrees during the day while we're away."
+  },
+  {
+    "audio" : "d24.wav",
+    "id" : "d24",
+    "reference" : "I'm running about ten minutes late because of traffic on the bridge. Start without me."
+  },
+  {
+    "audio" : "d25.wav",
+    "id" : "d25",
+    "reference" : "Could you review my pull request when you get a moment? It's the one that adds offline model loading."
+  }
+]
