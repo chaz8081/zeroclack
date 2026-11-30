@@ -4,6 +4,7 @@ import ZclackCore
 /// Panel content: status line, live transcript (confirmed text in primary color, tentative text
 /// in gray), and Copy / Dismiss when text was not pasted.
 struct TranscriptView: View {
+    static let width: CGFloat = 560
     let model: AppModel
 
     var body: some View {
@@ -29,7 +30,7 @@ struct TranscriptView: View {
             }
         }
         .padding(16)
-        .frame(width: 560, alignment: .leading)
+        .frame(width: Self.width, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 

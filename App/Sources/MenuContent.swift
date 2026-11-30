@@ -7,16 +7,25 @@ struct MenuContent: View {
 
     var body: some View {
         Text(model.statusLine)
-        Button(model.isDictating ? "Stop Dictation" : "Start Dictation (\(model.shortcut.display))") {
-            model.toggleFromMenu()
+        switch model.session.phase {
+        case .listening:
+            Button("Stop Dictation") { model.toggleFromMenu() }
+        case .finishing, .draining:
+            Button("Finishing…") {}
+                .disabled(true)
+        case .idle:
+            Button("Start Dictation (\(model.shortcut.display))") { model.toggleFromMenu() }
+                .disabled(!model.engines.canDictate)
         }
-        .disabled(!model.isDictating && !model.engines.canDictate)
         Picker("Hotkey", selection: Bindable(model).hotkeyMode) {
             Text("Hold to Talk").tag(HotkeyMode.holdToTalk)
             Text("Press to Toggle").tag(HotkeyMode.toggle)
         }
         if let error = model.hotkeyError {
             Text(error)
+        }
+        if let warning = model.hotkeyWarning {
+            Text(warning)
         }
         Divider()
         Button("Setup…") { model.showSetup() }

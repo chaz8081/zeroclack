@@ -22,12 +22,14 @@ final class AppModel {
             || NSClassFromString("XCTestCase") != nil
     }
 
-    let engines = EngineHub()
-    let permissions = Permissions()
+    let engines: EngineHub
+    let permissions: Permissions
     let session: DictationSession
     let shortcut = HotkeyCenter.Shortcut.defaultDictation
     private(set) var panelState: PanelState = .hidden
     private(set) var hotkeyError: String?
+    /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
+    private(set) var hotkeyWarning: String?
     var hotkeyMode: HotkeyMode {
         didSet {
             gesture.mode = hotkeyMode
@@ -38,45 +40,83 @@ final class AppModel {
     private let defaults: UserDefaults
     @ObservationIgnored private var gesture: HotkeyGesture
     private let hotkeys = HotkeyCenter()
-    @ObservationIgnored private var panel: PanelController?
+    @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub) -> (any DictationRecognizer)?
+    @ObservationIgnored private let makePanel: @MainActor (AppModel) -> any DictationPanelPresenting
+    @ObservationIgnored private var panel: (any DictationPanelPresenting)?
     @ObservationIgnored private var setupWindow: SetupWindowController?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    @ObservationIgnored private var setupDeferred = false
+    @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     private static let modeKey = "hotkeyMode"
 
-    init(defaults: UserDefaults = .standard) {
+    /// The defaults are the app's production wiring; tests pass fakes.
+    init(
+        defaults: UserDefaults = .standard,
+        engines: EngineHub? = nil,
+        permissions: Permissions? = nil,
+        capture: (any AudioCapture)? = nil,
+        inserter: (any TextInserter)? = nil,
+        stopDeadline: Duration = .milliseconds(1500),
+        makeRecognizer: (@MainActor (EngineHub) -> (any DictationRecognizer)?)? = nil,
+        makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil
+    ) {
         self.defaults = defaults
+        self.engines = engines ?? EngineHub()
+        self.permissions = permissions ?? Permissions()
         let mode = HotkeyMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .holdToTalk
         hotkeyMode = mode
         gesture = HotkeyGesture(mode: mode)
-        session = DictationSession(capture: MicrophoneSource(), inserter: PasteInserter())
-        session.onUnexpectedEnd = { [weak self] result in
-            self?.present(.notice("Dictation stopped: \(result.failure ?? "unknown error")"), hideAfter: .seconds(5))
-        }
+        session = DictationSession(
+            capture: capture ?? MicrophoneSource(), inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
+        self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer() }
+        self.makePanel = makePanel ?? { PanelController(model: $0) }
+        session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
     }
 
-    /// Launch work: hotkey, permission check, engine warm-up, setup window if needed.
+    /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
+    /// while hosting tests.
     func launch() {
         hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkeys.onRelease = { [weak self] in self?.hotkeyReleased() }
         do {
             try hotkeys.register(shortcut)
+            if HotkeyCenter.systemShortcutConflict(for: shortcut) {
+                hotkeyWarning = "\(shortcut.display) is also macOS's \"Select next source in Input menu\" shortcut. "
+                    + "Turn that off in System Settings → Keyboard → Keyboard Shortcuts → Input Sources."
+            }
         } catch {
             hotkeyError = String(describing: error)
         }
-        permissions.refresh()
-        Task {
-            await engines.prepare()
-            if needsSetup { showSetup() }
+        // macOS sends no notification when Accessibility is granted; re-read it whenever the
+        // user comes back to zclack.
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.permissions.refresh() }
         }
+        permissions.refresh()
+        // A missing permission needs the user now; no need to wait for the engines.
+        if permissions.microphone != .granted { openSetupIfNeeded() }
+        Task {
+            await engines.prepareSpeechModel()
+            if speechModelNeedsSetup { openSetupIfNeeded() }
+        }
+        // Parakeet's first load takes up to 20 s; dictation works without it meanwhile.
+        Task { await engines.prepareRefinement() }
     }
 
     var isDictating: Bool { session.phase == .listening }
 
+    /// Something only the user can fix keeps zclack from dictating. Accessibility is not one of
+    /// them: without it zclack copies the text instead of pasting it.
     var needsSetup: Bool {
-        if permissions.microphone != .granted || !permissions.accessibility { return true }
+        permissions.microphone != .granted || speechModelNeedsSetup
+    }
+
+    private var speechModelNeedsSetup: Bool {
         switch engines.speechModel {
-        case .needsDownload, .unsupported, .failed: return true
-        default: return false
+        case .needsDownload, .unsupported, .failed: true
+        default: false
         }
     }
 
@@ -89,6 +129,8 @@ final class AppModel {
         case .ready: break
         }
         if permissions.microphone != .granted { return "Setup needed" }
+        if hotkeyWarning != nil { return "Hotkey also used by macOS input sources" }
+        if !permissions.accessibility { return "Ready, copy-only: allow Accessibility to paste automatically" }
         switch engines.refinement {
         case .notStarted, .preparing: return "Ready (Parakeet still loading)"
         case .unavailable: return "Ready, basic accuracy (Parakeet unavailable)"
@@ -98,6 +140,9 @@ final class AppModel {
                 : "Ready: press \(shortcut.display) to dictate"
         }
     }
+
+    /// True while a panel message is waiting to hide itself.
+    var hasPendingAutoHide: Bool { hideTask != nil }
 
     // MARK: Actions
 
@@ -141,13 +186,13 @@ final class AppModel {
         }
     }
 
-    private func startDictation() {
+    func startDictation() {
         permissions.refresh()
         guard permissions.microphone == .granted else {
             showSetup()
             return
         }
-        guard let recognizer = engines.makeRecognizer() else {
+        guard let recognizer = makeRecognizer(engines) else {
             switch engines.speechModel {
             case .unknown, .checking, .preparing:
                 present(.notice("zclack is still loading its speech model…"), hideAfter: .seconds(3))
@@ -158,28 +203,45 @@ final class AppModel {
             return
         }
         guard session.start(with: recognizer) else {
-            if session.phase == .draining {
+            switch session.phase {
+            case .finishing:
+                break // the stop under way updates the panel
+            case .draining:
+                // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
+                if case .kept = panelState { break }
                 present(.notice("Finishing the previous dictation…"), hideAfter: .seconds(2))
-            } else if let failure = session.lastResult?.failure {
-                present(.notice(failure), hideAfter: .seconds(4))
+            case .idle, .listening:
+                if let failure = session.lastResult?.failure {
+                    present(.notice(failure), hideAfter: .seconds(4))
+                }
             }
             return
         }
         present(.listening)
     }
 
-    private func stopDictation() async {
+    func stopDictation() async {
+        permissions.refresh()
         guard isDictating else { return }
-        panelState = .finishing
-        guard let result = await session.stop() else { return }
+        present(.finishing)
+        guard let result = await session.stop() else {
+            present(.hidden)
+            return
+        }
         switch result.outcome {
         case .pasted:
             present(.hidden)
         case .copiedOnly:
-            present(.kept("Copied. Press ⌘V to paste. To paste automatically, allow zclack in Accessibility settings."),
-                    hideAfter: .seconds(10))
+            // PasteInserter copies instead of pasting without Accessibility, or when the
+            // hotkey's modifiers were still held.
+            permissions.refresh()
+            let message = permissions.accessibility
+                ? "Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."
+                : "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Accessibility settings."
+            present(.kept(message), hideAfter: .seconds(10))
         case .blockedBySecureInput:
-            present(.kept("Not inserted: a password field is active."), hideAfter: .seconds(10))
+            // Not on the clipboard either: keep it until Copy, Dismiss or the next dictation.
+            present(.kept("Not inserted: a password field is active."))
         case nil:
             if let failure = result.failure {
                 present(.notice("Dictation stopped: \(failure)"), hideAfter: .seconds(4))
@@ -189,10 +251,43 @@ final class AppModel {
         }
     }
 
+    /// The pipeline stopped by itself while listening. Text heard so far was not inserted.
+    private func pipelineEnded(_ result: DictationResult) {
+        var failure = result.failure ?? "unknown error"
+        if failure.hasSuffix(".") { failure.removeLast() }
+        if result.text.isEmpty {
+            present(.notice("Dictation stopped: \(failure)"), hideAfter: .seconds(5))
+        } else {
+            present(.kept("Dictation stopped: \(failure). The text was not inserted."))
+        }
+    }
+
+    /// Opens setup unprompted if it is still needed, but never during a dictation: activating
+    /// zclack would take keyboard focus from the app being dictated into. Waits for the session
+    /// to go idle instead.
+    private func openSetupIfNeeded() {
+        guard needsSetup, setupWindow?.isVisible != true else { return }
+        guard session.phase == .idle else {
+            guard !setupDeferred else { return }
+            setupDeferred = true
+            withObservationTracking {
+                _ = session.phase
+            } onChange: { [weak self] in
+                Task { @MainActor in
+                    self?.setupDeferred = false
+                    self?.openSetupIfNeeded()
+                }
+            }
+            return
+        }
+        showSetup()
+    }
+
     private func present(_ state: PanelState, hideAfter delay: Duration? = nil) {
         hideTask?.cancel()
+        hideTask = nil
         panelState = state
-        if panel == nil { panel = PanelController(model: self) }
+        if panel == nil { panel = makePanel(self) }
         guard state != .hidden else {
             panel?.hide()
             return
