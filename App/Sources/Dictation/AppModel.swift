@@ -203,12 +203,10 @@ final class AppModel {
         }
         guard session.start(with: recognizer) else {
             switch session.phase {
-            case .finishing:
-                break // the stop under way updates the panel
-            case .draining:
+            case .finishing, .draining:
                 // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
                 if case .kept = panelState { break }
-                present(.notice("Finishing the previous dictation…"), hideAfter: .seconds(2))
+                present(.notice("Finishing the previous dictation…"), hideAfter: .milliseconds(1500))
             case .idle, .listening:
                 if let failure = session.lastResult?.failure {
                     present(.notice(failure), hideAfter: .seconds(4))

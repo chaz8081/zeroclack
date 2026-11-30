@@ -32,11 +32,18 @@ private final class FakeEnvironment: InsertionEnvironment {
     }
 
     private func putOldContents() {
-        pasteboard.clearContents()
         let item = NSPasteboardItem()
         item.setString("old", forType: .string)
         item.setData(Data([1, 2, 3]), forType: custom)
-        pasteboard.writeObjects([item])
+        pasteboard.writeLocal([item])
+    }
+
+    /// Inserts, then lets the pending restore run its full delay.
+    private func insertAndRestore(_ text: String, with inserter: PasteInserter? = nil) async -> InsertionOutcome {
+        let inserter = inserter ?? self.inserter()
+        let outcome = await inserter.insert(text)
+        await inserter.waitForPendingRestore()
+        return outcome
     }
 
     @Test func pastesThenRestoresEveryPreviousType() async {
@@ -46,7 +53,7 @@ private final class FakeEnvironment: InsertionEnvironment {
             let transient = self.pasteboard.pasteboardItems?.first?.types.contains(.init("org.nspasteboard.TransientType")) ?? false
             duringPaste = (self.pasteboard.string(forType: .string), transient)
         }
-        let outcome = await inserter().insert("new text")
+        let outcome = await insertAndRestore("new text")
         #expect(outcome == .pasted)
         #expect(environment.pastes == 1)
         #expect(duringPaste?.0 == "new text")
@@ -56,13 +63,70 @@ private final class FakeEnvironment: InsertionEnvironment {
         pasteboard.releaseGlobally()
     }
 
+    @Test func insertReturnsBeforeTheRestoreDelay() async {
+        putOldContents()
+        let delay = Duration.milliseconds(300)
+        let inserter = inserter(restoreDelay: delay)
+        let clock = ContinuousClock()
+        let start = clock.now
+        #expect(await inserter.insert("new text") == .pasted)
+        #expect(clock.now - start < delay)
+        #expect(inserter.hasPendingRestore)
+        #expect(pasteboard.string(forType: .string) == "new text") // the target app may still be reading it
+        await inserter.waitForPendingRestore()
+        #expect(clock.now - start >= delay)
+        #expect(!inserter.hasPendingRestore)
+        #expect(pasteboard.string(forType: .string) == "old")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func backToBackInsertsRestoreTheOriginalClipboard() async {
+        putOldContents()
+        let inserter = inserter(restoreDelay: .milliseconds(300))
+        var duringPaste: [String?] = []
+        environment.onPaste = { duringPaste.append(self.pasteboard.string(forType: .string)) }
+        #expect(await inserter.insert("first") == .pasted)
+        #expect(await inserter.insert("second") == .pasted)
+        #expect(duringPaste == ["first", "second"])
+        #expect(pasteboard.string(forType: .string) == "second")
+        await inserter.waitForPendingRestore()
+        #expect(pasteboard.string(forType: .string) == "old")
+        #expect(pasteboard.data(forType: custom) == Data([1, 2, 3]))
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func copyOnlyAfterAPendingPasteFinishesTheRestoreFirst() async {
+        putOldContents()
+        let inserter = inserter(restoreDelay: .milliseconds(200))
+        #expect(await inserter.insert("first") == .pasted)
+        environment.canPostEvents = false
+        #expect(await inserter.insert("second") == .copiedOnly)
+        #expect(!inserter.hasPendingRestore)
+        #expect(pasteboard.string(forType: .string) == "second")
+        try? await Task.sleep(for: .milliseconds(300)) // past the first paste's restore time
+        #expect(pasteboard.string(forType: .string) == "second")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func secureInputLeavesAPendingRestoreToItsTimer() async {
+        putOldContents()
+        let inserter = inserter(restoreDelay: .milliseconds(200))
+        #expect(await inserter.insert("first") == .pasted)
+        environment.isSecureInputActive = true
+        #expect(await inserter.insert("secret") == .blockedBySecureInput)
+        #expect(inserter.hasPendingRestore)
+        #expect(pasteboard.string(forType: .string) == "first")
+        await inserter.waitForPendingRestore()
+        #expect(pasteboard.string(forType: .string) == "old")
+        pasteboard.releaseGlobally()
+    }
+
     @Test func leavesClipboardAloneIfSomethingElseChangedIt() async {
         putOldContents()
         environment.onPaste = {
-            self.pasteboard.clearContents()
-            self.pasteboard.setString("other", forType: .string)
+            self.pasteboard.writeLocal(string: "other")
         }
-        _ = await inserter().insert("new text")
+        _ = await insertAndRestore("new text")
         #expect(pasteboard.string(forType: .string) == "other")
         pasteboard.releaseGlobally()
     }
@@ -70,7 +134,7 @@ private final class FakeEnvironment: InsertionEnvironment {
     @Test func secureInputBlocksInsertionAndLeavesClipboardUntouched() async {
         putOldContents()
         environment.isSecureInputActive = true
-        #expect(await inserter().insert("secret") == .blockedBySecureInput)
+        #expect(await insertAndRestore("secret") == .blockedBySecureInput)
         #expect(environment.pastes == 0)
         #expect(pasteboard.string(forType: .string) == "old")
         pasteboard.releaseGlobally()
@@ -79,15 +143,16 @@ private final class FakeEnvironment: InsertionEnvironment {
     @Test func withoutAccessibilityTheTextIsLeftOnTheClipboard() async {
         putOldContents()
         environment.canPostEvents = false
-        #expect(await inserter().insert("new text") == .copiedOnly)
+        #expect(await insertAndRestore("new text") == .copiedOnly)
         #expect(environment.pastes == 0)
         #expect(pasteboard.string(forType: .string) == "new text")
+        #expect(!(pasteboard.pasteboardItems?.first?.types.contains(Self.transient) ?? true)) // so it can be pasted
         pasteboard.releaseGlobally()
     }
 
     @Test func emptyClipboardIsRestoredAsEmpty() async {
-        pasteboard.clearContents()
-        _ = await inserter().insert("new text")
+        pasteboard.writeLocal([])
+        _ = await insertAndRestore("new text")
         #expect(pasteboard.string(forType: .string) == nil)
         pasteboard.releaseGlobally()
     }
@@ -96,18 +161,18 @@ private final class FakeEnvironment: InsertionEnvironment {
         #expect(PasteInserter.defaultRestoreDelay == .seconds(1))
     }
 
-    @Test func cancellingTheInsertDoesNotRestoreEarly() async {
+    @Test func cancellingTheCallerDoesNotRestoreEarly() async {
         putOldContents()
         let delay = Duration.milliseconds(300)
         let inserter = inserter(restoreDelay: delay)
         let clock = ContinuousClock()
         let start = clock.now
         let task = Task { await inserter.insert("new text") }
-        while environment.pastes == 0 { await Task.yield() }
         task.cancel()
-        try? await Task.sleep(for: .milliseconds(50)) // returns at once if this task were cancelled; it is not
-        #expect(pasteboard.string(forType: .string) == "new text") // the target app may still be reading it
         #expect(await task.value == .pasted)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(pasteboard.string(forType: .string) == "new text") // the target app may still be reading it
+        await inserter.waitForPendingRestore()
         #expect(clock.now - start >= delay)
         #expect(pasteboard.string(forType: .string) == "old")
         pasteboard.releaseGlobally()
@@ -115,36 +180,33 @@ private final class FakeEnvironment: InsertionEnvironment {
 
     @Test(arguments: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
     func concealedOrTransientContentsAreNotRestored(marker: String) async {
-        pasteboard.clearContents()
         let item = NSPasteboardItem()
         item.setString("hunter2", forType: .string)
         item.setData(Data(), forType: .init(marker))
-        pasteboard.writeObjects([item])
+        pasteboard.writeLocal([item])
 
-        #expect(await inserter().insert("new text") == .pasted)
+        #expect(await insertAndRestore("new text") == .pasted)
         #expect(pasteboard.string(forType: .string) == nil) // our text is cleared, the secret is not brought back
         #expect((pasteboard.pasteboardItems ?? []).isEmpty)
         pasteboard.releaseGlobally()
     }
 
     @Test func concealedContentsAreLeftAloneIfSomethingElseChangedTheClipboard() async {
-        pasteboard.clearContents()
         let item = NSPasteboardItem()
         item.setString("hunter2", forType: .string)
         item.setData(Data(), forType: Self.concealed)
-        pasteboard.writeObjects([item])
+        pasteboard.writeLocal([item])
         environment.onPaste = {
-            self.pasteboard.clearContents()
-            self.pasteboard.setString("other", forType: .string)
+            self.pasteboard.writeLocal(string: "other")
         }
-        _ = await inserter().insert("new text")
+        _ = await insertAndRestore("new text")
         #expect(pasteboard.string(forType: .string) == "other")
         pasteboard.releaseGlobally()
     }
 
     @Test func restoredItemsAreMarkedAutoGenerated() async {
         putOldContents()
-        _ = await inserter().insert("new text")
+        _ = await insertAndRestore("new text")
         let types = pasteboard.pasteboardItems?.first?.types ?? []
         #expect(types.contains(Self.autoGenerated))
         #expect(!types.contains(Self.transient))
@@ -153,12 +215,10 @@ private final class FakeEnvironment: InsertionEnvironment {
     }
 
     @Test func emptyItemsAreNotRestored() async {
-        pasteboard.clearContents()
-        pasteboard.writeObjects([NSPasteboardItem()])
         let item = NSPasteboardItem()
         item.setString("old", forType: .string)
-        pasteboard.writeObjects([item])
-        _ = await inserter().insert("new text")
+        pasteboard.writeLocal([NSPasteboardItem(), item])
+        _ = await insertAndRestore("new text")
         #expect(pasteboard.pasteboardItems?.count == 1)
         #expect(pasteboard.string(forType: .string) == "old")
         pasteboard.releaseGlobally()
@@ -167,7 +227,7 @@ private final class FakeEnvironment: InsertionEnvironment {
     @Test func heldModifiersLeaveTheTextOnTheClipboardWithoutPasting() async {
         putOldContents()
         environment.modifiersReleased = false
-        #expect(await inserter().insert("new text") == .copiedOnly)
+        #expect(await insertAndRestore("new text") == .copiedOnly)
         #expect(environment.pastes == 0)
         #expect(pasteboard.string(forType: .string) == "new text")
         pasteboard.releaseGlobally()

@@ -21,6 +21,9 @@ protocol InsertionEnvironment {
 /// shared through Universal Clipboard). Never inserts while secure input is active.
 /// Without the Accessibility permission, or while a modifier is still held, leaves the text on
 /// the clipboard instead (spec §5.2).
+///
+/// `insert` returns as soon as ⌘V is sent, so the session is free for the next dictation; the
+/// clipboard is put back by a pending restore that runs after `restoreDelay`.
 @MainActor
 final class PasteInserter: TextInserter {
     /// nspasteboard.org markers (https://nspasteboard.org).
@@ -33,9 +36,20 @@ final class PasteInserter: TextInserter {
     /// Slow apps (Electron, remote sessions) can read the clipboard well after ⌘V arrives.
     static let defaultRestoreDelay: Duration = .seconds(1)
 
+    /// The clipboard to put back once the target app has read our text.
+    private struct PendingRestore {
+        let id: Int
+        let saved: PasteboardSnapshot
+        /// The change count of our write: anything else changing the clipboard cancels the restore.
+        let ours: Int
+        let timer: Task<Void, Never>
+    }
+
     private let pasteboard: NSPasteboard
     private let environment: any InsertionEnvironment
     private let restoreDelay: Duration
+    private var pending: PendingRestore?
+    private var nextRestoreID = 0
 
     init(
         pasteboard: NSPasteboard = .general,
@@ -47,6 +61,14 @@ final class PasteInserter: TextInserter {
         self.restoreDelay = restoreDelay
     }
 
+    /// A restore is waiting for its delay.
+    var hasPendingRestore: Bool { pending != nil }
+
+    /// Waits until the pending restore, if any, has run (for tests).
+    func waitForPendingRestore() async {
+        await pending?.timer.value
+    }
+
     func insert(_ text: String) async -> InsertionOutcome {
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
         guard environment.canPostEvents else { return copyOnly(text) }
@@ -55,6 +77,9 @@ final class PasteInserter: TextInserter {
         // A password field may have taken focus while we waited.
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
 
+        // The clipboard may still hold the previous dictation: put the user's back first, so the
+        // snapshot never captures our own text.
+        finishPendingRestore()
         let saved = PasteboardSnapshot(pasteboard)
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
@@ -62,30 +87,50 @@ final class PasteInserter: TextInserter {
         let ours = pasteboard.writeLocal([item])
 
         environment.postCommandV()
-        // The target app reads the clipboard when it handles ⌘V; restoring at once could race it.
-        // Wait the full delay even if this task is cancelled: restoring early could paste the
-        // old contents instead.
-        await Self.sleepIgnoringCancellation(for: restoreDelay)
-        guard pasteboard.changeCount == ours else { return .pasted }
-        if saved.isSensitive {
-            // A password manager marked it to clear itself: bringing it back would defeat that.
-            pasteboard.writeLocal([])
-        } else {
-            saved.restore(to: pasteboard)
-        }
+        scheduleRestore(saved, ours: ours)
         return .pasted
     }
 
     private func copyOnly(_ text: String) -> InsertionOutcome {
+        finishPendingRestore()
         pasteboard.writeLocal(string: text)
         return .copiedOnly
     }
 
-    /// An unstructured task does not inherit cancellation, and awaiting its value is not
-    /// interrupted by cancelling the caller.
-    private static func sleepIgnoringCancellation(for delay: Duration) async {
-        guard delay > .zero else { return }
-        await Task.detached { try? await Task.sleep(for: delay) }.value
+    /// The target app reads the clipboard when it handles ⌘V; restoring at once could race it.
+    /// The timer belongs to this inserter, so cancelling the caller (the session's stop) cannot
+    /// cut it short: restoring early could paste the old contents instead. Only a new insert
+    /// ends it early, after restoring.
+    private func scheduleRestore(_ saved: PasteboardSnapshot, ours: Int) {
+        nextRestoreID += 1
+        let id = nextRestoreID
+        let delay = restoreDelay
+        let timer = Task { [self] in
+            try? await Task.sleep(for: delay)
+            guard let pending, pending.id == id else { return } // already finished by a new insert
+            self.pending = nil
+            restore(pending)
+        }
+        pending = PendingRestore(id: id, saved: saved, ours: ours, timer: timer)
+    }
+
+    /// Runs the pending restore now and stops its timer.
+    private func finishPendingRestore() {
+        guard let pending else { return }
+        self.pending = nil
+        pending.timer.cancel()
+        restore(pending)
+    }
+
+    private func restore(_ pending: PendingRestore) {
+        // Something else changed the clipboard since our write: leave it alone.
+        guard pasteboard.changeCount == pending.ours else { return }
+        if pending.saved.isSensitive {
+            // A password manager marked it to clear itself: bringing it back would defeat that.
+            pasteboard.writeLocal([])
+        } else {
+            pending.saved.restore(to: pasteboard)
+        }
     }
 }
 
