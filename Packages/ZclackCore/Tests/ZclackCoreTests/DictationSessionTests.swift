@@ -201,6 +201,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func deadlineFallsBackToPass1TextAndBlocksRestartUntilTheRunEnds() async throws {
         let gate = Gate()
+        defer { gate.open() } // a failed #require must not leave the scripted run waiting forever
         let session = session(deadline: .milliseconds(100))
         session.start(with: Scripted(
             refines: true,

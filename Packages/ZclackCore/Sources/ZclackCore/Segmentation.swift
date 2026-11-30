@@ -87,7 +87,6 @@ public struct SegmentCutter: Sendable {
         let from = max(start - padding, lastCutEnd)
         // Never inverted, so lastCutEnd never moves back and coverages never overlap.
         let to = max(min(padEnd ? end + padding : end, buffer.duration), from)
-        assert(to >= lastCutEnd)
         lastCutEnd = to
         let job = SegmentJob(
             index: nextIndex,

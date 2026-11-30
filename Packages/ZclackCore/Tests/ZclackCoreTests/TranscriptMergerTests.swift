@@ -88,7 +88,8 @@ import Testing
     }
 
     @Test func repeatsAcrossAGapBetweenSegmentsAreKept() {
-        // A gap means the detector closed the utterance: no word can be in both segments.
+        // Coverages touch only at a forced cut or when detector boundaries are closer than
+        // 2 × padding. A gap means neither happened: no word can be in both segments.
         let snapshot = merged([seg(0, "we went to the", 0, 1), seg(1, "the the store", 1.2, 2)])
         #expect(snapshot.text == "we went to the the the store")
     }
