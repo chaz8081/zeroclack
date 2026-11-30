@@ -52,7 +52,7 @@ zeroclack/
   Packages/
     ZclackCore/        UI-independent pipeline logic; zero third-party dependencies
     ZclackEngines/     engine adapters, one SwiftPM target per engine:
-                         AppleSpeechEngine, FluidAudioEngine, WhisperKitEngine
+                         AppleSpeechEngine, FluidAudioEngine, FluidModelDownload (dev only), WhisperKitEngine (spike only)
   Tools/spike/         evaluation CLI (SwiftPM executable)
   Tools/ci/            privacy and license verification scripts
   Tests/fixtures/      audio + reference transcripts
@@ -85,8 +85,10 @@ budget per segment; on timeout the uncleaned text is used.
 
 ### 3.4 Insertion
 
-Once, on stop. Primary path: `AXUIElement` set selected text on the focused element. Fallback:
-save clipboard, write text, synthesize ⌘V, restore clipboard. If secure event input is active
+Once, on stop, by paste only (ADR-008): save the clipboard, write the text, synthesize ⌘V with
+`CGEvent` (requires the Accessibility permission), then restore the clipboard. The spike's AX
+probe showed App Sandbox blocks reading other apps' focused elements (`-25204`), so the
+`AXUIElement` path is unavailable while the app stays sandboxed. If secure event input is active
 (`IsSecureEventInputEnabled`), never insert; keep text in the panel with a Copy button.
 
 ### 3.5 Entitlements and sandbox
