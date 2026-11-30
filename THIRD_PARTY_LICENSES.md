@@ -5,16 +5,16 @@ its source. Rendered in the app's Acknowledgements view.
 
 | Component | Version | Source | License | Ships in app? | Verified |
 |---|---|---|---|---|---|
-| FluidAudio | 0.18.5 (rev 84f3724) | https://github.com/FluidInference/FluidAudio | Apache-2.0 | Spike only (candidate) | 2026-11-29 |
-| fastcluster (via FluidAudio FastClusterWrapper) | bundled in FluidAudio 0.18.5 | https://github.com/fastcluster/fastcluster | BSD-2-Clause | Spike only (candidate) | 2026-11-29 |
-| MachTaskSelfWrapper (FluidAudio target) | bundled in FluidAudio 0.18.5 | https://github.com/FluidInference/FluidAudio | Apache-2.0 (FluidAudio's own code, no separate license) | Spike only (candidate) | 2026-11-29 |
+| FluidAudio | 0.18.5 (rev 84f3724) | https://github.com/FluidInference/FluidAudio | Apache-2.0 | Yes (ADR-008) | 2026-11-29 |
+| fastcluster (via FluidAudio FastClusterWrapper) | bundled in FluidAudio 0.18.5 | https://github.com/fastcluster/fastcluster | BSD-2-Clause | Yes (ADR-008) | 2026-11-29 |
+| MachTaskSelfWrapper (FluidAudio target) | bundled in FluidAudio 0.18.5 | https://github.com/FluidInference/FluidAudio | Apache-2.0 (FluidAudio's own code, no separate license) | Yes (ADR-008) | 2026-11-29 |
 | NemoTextProcessing xcframework (text-processing-rs), plus its statically linked NVIDIA NeMo Text Processing grammars (Apache-2.0) and rustfst (MIT OR Apache-2.0) | v0.3.4 (FluidAudio's ThirdPartyLicenses file says v0.3.0) | https://github.com/FluidInference/text-processing-rs | Apache-2.0 | No. Downloaded at build time, not linked (`traits: []`) | 2026-11-29 |
-| WhisperKit (argmax-oss-swift) | 1.1.1 (rev 1bbc57c) | https://github.com/argmaxinc/argmax-oss-swift | MIT | Spike only (candidate) | 2026-11-29 |
-| swift-transformers-derived sources (Hub, Tokenizers in argmax-oss-swift `ArgmaxCore`, linked via WhisperKit) | as vendored in argmax-oss-swift 1.1.1 | https://github.com/huggingface/swift-transformers | Apache-2.0 (per argmax-oss-swift NOTICES) | Spike only (candidate) | 2026-11-29 |
+| WhisperKit (argmax-oss-swift) | 1.1.1 (rev 1bbc57c) | https://github.com/argmaxinc/argmax-oss-swift | MIT | No (spike only; not linked into the app) | 2026-11-29 |
+| swift-transformers-derived sources (Hub, Tokenizers in argmax-oss-swift `ArgmaxCore`, linked via WhisperKit) | as vendored in argmax-oss-swift 1.1.1 | https://github.com/huggingface/swift-transformers | Apache-2.0 (per argmax-oss-swift NOTICES) | No (spike only; not linked into the app) | 2026-11-29 |
 | swift-argument-parser | 1.8.2 (rev 6a52f32) | https://github.com/apple/swift-argument-parser | Apache-2.0 | No (used only by argmax-oss-swift `ArgmaxCLI` target; not a dependency of the `WhisperKit` target we link) | 2026-11-29 |
-| Parakeet TDT 0.6B v3 weights (CoreML conversion by FluidInference) | HF main @ 7dd20fe6b1797d35f5e3307e8b1732d9a178edfe (`FluidInference/parakeet-tdt-0.6b-v3-coreml`); upstream `nvidia/parakeet-tdt-0.6b-v3` @ 541d1f99c6b0c3cd0b11a95167540bb8edefd82b | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 | CC-BY-4.0 (ADR-005) | Spike only (candidate) | 2026-11-29 |
-| Silero VAD weights (CoreML conversion by FluidInference) | HF main @ b419383c55c110e2c9271fa6ee0ea83d03c70d96 (`FluidInference/silero-vad-coreml`) | https://github.com/snakers4/silero-vad | MIT | Spike only (candidate) | 2026-11-29 |
-| Whisper weights (CoreML conversion by Argmax) | HF main @ 0f63a7800b00dd0226abd051b906c246e1907482 (`argmaxinc/whisperkit-coreml`) | https://github.com/openai/whisper | MIT | Spike only (candidate) | 2026-11-29 |
+| Parakeet TDT 0.6B v3 weights (CoreML conversion by FluidInference) | HF main @ 7dd20fe6b1797d35f5e3307e8b1732d9a178edfe (`FluidInference/parakeet-tdt-0.6b-v3-coreml`); upstream `nvidia/parakeet-tdt-0.6b-v3` @ 541d1f99c6b0c3cd0b11a95167540bb8edefd82b | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 | CC-BY-4.0 (ADR-005) | Planned: bundled model (ADR-004, ADR-008) | 2026-11-29 |
+| Silero VAD weights (CoreML conversion by FluidInference) | HF main @ b419383c55c110e2c9271fa6ee0ea83d03c70d96 (`FluidInference/silero-vad-coreml`) | https://github.com/snakers4/silero-vad | MIT | Planned: bundled model (ADR-004, ADR-008) | 2026-11-29 |
+| Whisper weights (CoreML conversion by Argmax) | HF main @ 0f63a7800b00dd0226abd051b906c246e1907482 (`argmaxinc/whisperkit-coreml`) | https://github.com/openai/whisper | MIT | No (spike only; not linked into the app) | 2026-11-29 |
 | LibriSpeech test-clean (50 utterances) | openslr 12 | https://www.openslr.org/12 | CC-BY-4.0 | No (dev test data, not committed) | 2026-11-29 |
 
 ### Verification notes
