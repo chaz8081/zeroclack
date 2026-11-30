@@ -17,20 +17,22 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 
 1. Audio from your microphone is held in memory only while you are dictating. macOS shows its microphone indicator during that time.
 2. Apple's on-device recognizer shows live text in a small panel. The Parakeet model then refines each sentence.
-3. When you finish, the final text is placed on the clipboard, marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back. If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
+3. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
 4. If a password field is active (macOS secure input), zclack never pastes. The text stays in the panel for you to copy or dismiss.
 5. The audio is discarded. Your audio and text are never written to disk.
 
 ## Permissions
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.
-- **Accessibility:** to paste the text into the app you are using (zclack sends ⌘V). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode).
+- **Accessibility:** to paste the text into the app you are using (zclack sends ⌘V). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
+
+In copy-only mode, and when you press Copy in the panel, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
 
 ## Check it yourself
 
 - See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`.
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, and confirming that every clipboard write in the source is kept to this Mac.
 - Watch network activity with any network monitor. zclack opens no connections.
 
 Third-party code and models used by zclack, and their licenses, are listed in the app under **Acknowledgements** and in `THIRD_PARTY_LICENSES.md`.
