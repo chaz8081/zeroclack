@@ -69,9 +69,11 @@ public struct TranscriptMerger: Sendable {
         return TranscriptSnapshot(runs: runs)
     }
 
-    /// Coverages never overlap, so a word can only appear in two adjacent segments when a forced
-    /// cut split it: their coverages touch and the left one does not end a sentence. Anywhere
-    /// else a repeat is real speech ("Should we go? No." / "No, we should stay.") and is kept.
+    /// Coverages never overlap. They touch at a forced cut, or when two detector boundaries are
+    /// closer than 2 × padding (the right segment's leading padding stops where the left one's
+    /// trailing padding ended). Only there can a word appear in both segments, and only if the
+    /// left one does not end a sentence. Anywhere else a repeat is real speech ("Should we go?
+    /// No." / "No, we should stay.") and is kept.
     private static func mayShareSeamWord(_ left: Piece, _ right: Piece) -> Bool {
         guard right.start - left.end < 0.001, let last = left.tokens.last?.last else { return false }
         return !".?!".contains(last)
