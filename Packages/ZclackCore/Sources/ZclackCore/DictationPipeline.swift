@@ -98,7 +98,8 @@ public struct DictationPipeline: DictationRecognizer {
                     if let job = cutter.forceCutIfNeeded(buffer: buffer) { jobInput.yield(job) }
                 }
                 pass1Input.finish()
-                guard detecting else { return }
+                // Cancelled (the session gave up on this run): don't close and refine the rest.
+                guard detecting, !Task.isCancelled else { return }
                 for boundary in await refinement.detector.flush() {
                     if let job = cutter.handle(boundary, buffer: buffer) { jobInput.yield(job) }
                 }
