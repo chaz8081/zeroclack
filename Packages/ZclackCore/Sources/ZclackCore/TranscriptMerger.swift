@@ -33,13 +33,17 @@ public struct TranscriptMerger: Sendable {
         let finalStyle: TranscriptSnapshot.Style = pass1FinalIsConfirmed ? .confirmed : .tentative
 
         var pieces = ordered.map {
-            Piece(start: $0.coverage.start, tokens: Self.tokens($0.text), style: .confirmed, isSegment: true)
+            Piece(
+                start: $0.coverage.start, end: $0.coverage.end, tokens: Self.tokens($0.text),
+                style: .confirmed, isSegment: true)
         }
         for word in finalWords where !Self.isCovered(word, by: ordered) {
-            pieces.append(Piece(start: word.span.start, tokens: [word.text], style: finalStyle, isSegment: false))
+            pieces.append(Piece(
+                start: word.span.start, end: word.span.end, tokens: [word.text], style: finalStyle, isSegment: false))
         }
         for word in volatileWords where !Self.isCovered(word, by: ordered) {
-            pieces.append(Piece(start: word.span.start, tokens: [word.text], style: .tentative, isSegment: false))
+            pieces.append(Piece(
+                start: word.span.start, end: word.span.end, tokens: [word.text], style: .tentative, isSegment: false))
         }
         // Stable sort: equal start times keep insertion order (segments, then finals, then volatile).
         let sorted = pieces.enumerated()
@@ -47,13 +51,13 @@ public struct TranscriptMerger: Sendable {
             .map(\.element)
 
         var runs: [TranscriptSnapshot.Run] = []
-        var previousSegmentTokens: [String]?
+        var previousSegment: Piece?
         for piece in sorted {
             var tokens = piece.tokens
-            if piece.isSegment, let previous = previousSegmentTokens {
-                tokens.removeFirst(Self.seamOverlap(previous, tokens))
+            if piece.isSegment, let previous = previousSegment, Self.mayShareSeamWord(previous, piece) {
+                tokens.removeFirst(Self.seamOverlap(previous.tokens, tokens))
             }
-            previousSegmentTokens = piece.isSegment ? piece.tokens : nil
+            previousSegment = piece.isSegment ? piece : nil
             guard !tokens.isEmpty else { continue }
             let text = tokens.joined(separator: " ")
             if let last = runs.last, last.style == piece.style {
@@ -63,6 +67,14 @@ public struct TranscriptMerger: Sendable {
             }
         }
         return TranscriptSnapshot(runs: runs)
+    }
+
+    /// Coverages never overlap, so a word can only appear in two adjacent segments when a forced
+    /// cut split it: their coverages touch and the left one does not end a sentence. Anywhere
+    /// else a repeat is real speech ("Should we go? No." / "No, we should stay.") and is kept.
+    private static func mayShareSeamWord(_ left: Piece, _ right: Piece) -> Bool {
+        guard right.start - left.end < 0.001, let last = left.tokens.last?.last else { return false }
+        return !".?!".contains(last)
     }
 
     /// How many tokens at the start of `right` repeat the end of `left` (at most `maxTokens`),
@@ -93,6 +105,7 @@ public struct TranscriptMerger: Sendable {
 
     private struct Piece {
         var start: TimeInterval
+        var end: TimeInterval
         var tokens: [String]
         var style: TranscriptSnapshot.Style
         var isSegment: Bool

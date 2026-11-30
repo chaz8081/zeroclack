@@ -25,13 +25,46 @@ import Testing
     }
 
     @Test func quietestTimeFindsTheSilentFrame() {
+        // Frames align to 1.5 s, so 1.80, 1.82, 1.84, 1.86 and 1.88 are all digital silence
+        // (the frame at 1.90 holds one zero sample, then tone). The middle one is 1.84–1.86.
         let buffer = tone(seconds: 3, quiet: 1.80...1.90)
         let time = buffer.quietestTime(from: 1.5, to: 2.0)
-        #expect(abs(time - 1.81) < 0.000_1)
+        #expect(abs(time - 1.85) < 0.000_1)
+    }
+
+    @Test func quietestTimeOnASingleQuietestFramePicksItsCenter() {
+        // 20 ms of silence aligned to the frames: exactly one frame (1.80–1.82) is silent.
+        let rate = Double(AudioChunk.sampleRate)
+        let samples: [Float] = (0..<48_000).map { (28_800..<29_120).contains($0) ? 0 : 0.5 }
+        var buffer = SampleBuffer()
+        for chunk in AudioChunk.split(samples) { buffer.append(chunk) }
+        #expect(abs(buffer.quietestTime(from: 1.5, to: 2.0) - 28_960 / rate) < 0.000_1)
+    }
+
+    @Test func quietestTimeTieBreaksToTheMiddleOfTheFirstSilentRun() {
+        // Two silent runs: 1.60–1.66 (3 frames) and 1.80–1.90 (5 frames). The first run wins
+        // even though the second is longer; its middle frame is 1.62–1.64.
+        let samples: [Float] = (0..<48_000).map {
+            (25_600..<26_560).contains($0) || (28_800..<30_400).contains($0) ? 0 : 0.5
+        }
+        var buffer = SampleBuffer()
+        for chunk in AudioChunk.split(samples) { buffer.append(chunk) }
+        #expect(abs(buffer.quietestTime(from: 1.5, to: 2.0) - 1.63) < 0.000_1)
+        // An even run (1.60–1.64, 2 frames) picks the earlier of its two middle frames.
+        let even: [Float] = (0..<48_000).map { (25_600..<26_240).contains($0) ? 0 : 0.5 }
+        var evenBuffer = SampleBuffer()
+        for chunk in AudioChunk.split(even) { evenBuffer.append(chunk) }
+        #expect(abs(evenBuffer.quietestTime(from: 1.5, to: 2.0) - 1.61) < 0.000_1)
     }
 
     @Test func quietestTimeOnTooShortRangeReturnsEnd() {
         #expect(tone(seconds: 1).quietestTime(from: 0.5, to: 0.51) == 0.51)
+    }
+
+    @Test func nonPositiveMaxDurationIsRejected() async {
+        await #expect(processExitsWith: .failure) {
+            _ = SegmentCutter(padding: 0.2, maxDuration: 0)
+        }
     }
 
     @Test func noForceCutBeforeMaxDuration() {
@@ -48,7 +81,8 @@ import Testing
         _ = cutter.handle(.speechStart(0), buffer: buffer)
         let firstCut = cutter.forceCutIfNeeded(buffer: buffer)
         let first = try #require(firstCut)
-        #expect(abs(first.span.end - 17.01) < 0.000_1)
+        // Silent frames 17.00–17.10 (aligned to the 15 s window start); the middle is 17.04–17.06.
+        #expect(abs(first.span.end - 17.05) < 0.000_1)
         #expect(first.coverage.start == 0)
         #expect(first.coverage.end == first.span.end) // no padding at a forced cut
         #expect(cutter.isOpen)
@@ -57,5 +91,93 @@ import Testing
         #expect(rest.index == 1)
         #expect(rest.coverage.start == first.coverage.end)
         #expect(rest.coverage.end == 21)
+    }
+
+    @Test func lateSpeechEndBeforeAForcedCutDropsTheSilentTail() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        let buffer = tone(seconds: 21, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        let firstJob = cutter.forceCutIfNeeded(buffer: buffer)
+        let first = try #require(firstJob)
+        let cut = first.coverage.end
+        // Silero timed the end of speech back into the pause the cut landed in.
+        #expect(cutter.handle(.speechEnd(cut - 0.55), buffer: buffer) == nil)
+        #expect(!cutter.isOpen)
+        // The next utterance is never allowed to reach back before the cut.
+        _ = cutter.handle(.speechStart(cut - 0.15), buffer: buffer)
+        let nextJob = cutter.handle(.speechEnd(18.0), buffer: buffer)
+        let next = try #require(nextJob)
+        #expect(next.index == 1)
+        #expect(next.coverage.start == cut)
+        #expect(abs(next.coverage.end - 18.2) < 1e-9)
+    }
+
+    @Test func speechEndAtTheForcedCutIsDropped() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        let buffer = tone(seconds: 21, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        let cutJob = cutter.forceCutIfNeeded(buffer: buffer)
+        let cut = try #require(cutJob).coverage.end
+        #expect(cutter.handle(.speechEnd(cut), buffer: buffer) == nil)
+        #expect(!cutter.isOpen)
+        #expect(cutter.finish(buffer: buffer) == nil)
+    }
+
+    @Test func speechEndJustAfterAForcedCutStillClosesTheTail() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        let buffer = tone(seconds: 21, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        let cutJob = cutter.forceCutIfNeeded(buffer: buffer)
+        let cut = try #require(cutJob).coverage.end
+        let tailJob = cutter.handle(.speechEnd(cut + 0.05), buffer: buffer)
+        let tail = try #require(tailJob)
+        #expect(tail.index == 1)
+        #expect(tail.span == TimeSpan(start: cut, end: cut + 0.05))
+        #expect(tail.coverage.start == cut)
+        #expect(abs(tail.coverage.end - (cut + 0.25)) < 1e-9)
+        #expect(!cutter.isOpen)
+    }
+
+    @Test func coverageNeverRunsBackwards() throws {
+        // A speechStart/speechEnd pair reported entirely inside audio already cut must not
+        // produce an inverted coverage or move later coverage back.
+        var cutter = SegmentCutter(padding: 0.2)
+        let buffer = tone(seconds: 5)
+        _ = cutter.handle(.speechStart(1.0), buffer: buffer)
+        let firstJob = cutter.handle(.speechEnd(2.0), buffer: buffer)
+        let first = try #require(firstJob)
+        _ = cutter.handle(.speechStart(1.5), buffer: buffer)
+        let staleJob = cutter.handle(.speechEnd(1.9), buffer: buffer)
+        let stale = try #require(staleJob)
+        #expect(stale.coverage.start == first.coverage.end)
+        #expect(stale.coverage.end >= stale.coverage.start)
+        #expect(stale.samples.isEmpty)
+        _ = cutter.handle(.speechStart(2.2), buffer: buffer)
+        let laterJob = cutter.handle(.speechEnd(3.0), buffer: buffer)
+        let later = try #require(laterJob)
+        #expect(later.coverage.start == first.coverage.end)
+    }
+
+    @Test func twoForcedCutsSplitAFortySecondUtteranceContiguously() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        var jobs: [SegmentJob] = []
+        let buffer = tone(seconds: 45, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        while let job = cutter.forceCutIfNeeded(buffer: buffer) { jobs.append(job) }
+        #expect(jobs.count == 2)
+        let last = cutter.finish(buffer: buffer)
+        jobs.append(try #require(last))
+        #expect(jobs.map(\.index) == [0, 1, 2])
+        #expect(jobs[0].coverage.start == 0)
+        #expect(abs(jobs[0].coverage.end - 17.05) < 0.000_1)
+        // The second cut searches 32.05–37.05 of constant tone: every frame ties, so it cuts at
+        // the middle frame of the window, well past the first cut.
+        #expect(jobs[1].coverage.end > jobs[0].coverage.end + 15)
+        #expect(jobs[1].coverage.end <= jobs[0].coverage.end + 20)
+        for (left, right) in zip(jobs, jobs.dropFirst()) {
+            #expect(right.coverage.start == left.coverage.end)
+            #expect(right.span.start == left.span.end)
+        }
+        #expect(jobs[2].coverage.end == 45)
     }
 }

@@ -42,6 +42,7 @@ public struct SegmentCutter: Sendable {
     private var nextIndex = 0
 
     public init(padding: TimeInterval = 0.2, maxDuration: TimeInterval = 20) {
+        precondition(maxDuration > 0, "maxDuration must be positive")
         self.padding = padding
         self.maxDuration = maxDuration
     }
@@ -74,11 +75,19 @@ public struct SegmentCutter: Sendable {
         return job
     }
 
+    /// Shorter utterances are dropped. A forced cut can land inside the pause Silero only
+    /// reports later, timed back near its start, so the speechEnd that follows can fall at or
+    /// before the cut: that "utterance" is silence pass 1 already covered.
+    private static let minimumSpan: TimeInterval = 0.01
+
     private mutating func close(at end: TimeInterval, buffer: SampleBuffer, padEnd: Bool) -> SegmentJob? {
         guard let start = openStart else { return nil }
         openStart = nil
+        guard end - start >= Self.minimumSpan else { return nil }
         let from = max(start - padding, lastCutEnd)
-        let to = min(padEnd ? end + padding : end, buffer.duration)
+        // Never inverted, so lastCutEnd never moves back and coverages never overlap.
+        let to = max(min(padEnd ? end + padding : end, buffer.duration), from)
+        assert(to >= lastCutEnd)
         lastCutEnd = to
         let job = SegmentJob(
             index: nextIndex,
@@ -93,14 +102,19 @@ public struct SegmentCutter: Sendable {
 
 extension SampleBuffer {
     /// Center of the quietest `frame`-long window (lowest energy) in [start, end), with frames
-    /// aligned to `start`. Returns `end` when the range holds less than one frame.
+    /// aligned to `start`. When consecutive frames tie for the lowest energy (digital silence),
+    /// returns the center of the middle frame of the first such run (the earlier of the two
+    /// middle frames for an even run), so the cut sits inside the pause rather than at its edge.
+    /// Returns `end` when the range holds less than one frame.
     public func quietestTime(from start: TimeInterval, to end: TimeInterval, frame: TimeInterval = 0.02) -> TimeInterval {
         let rate = Double(AudioChunk.sampleRate)
         let frameSamples = max(1, Int((frame * rate).rounded()))
         let lo = max(0, Int((start * rate).rounded()))
         let hi = min(samples.count, Int((end * rate).rounded()))
         guard hi - lo >= frameSamples else { return end }
-        var best = lo
+        var runStart = lo
+        var runLength = 0
+        var extendingRun = false
         var bestEnergy = Float.infinity
         var index = lo
         while index + frameSamples <= hi {
@@ -108,10 +122,17 @@ extension SampleBuffer {
             for sample in samples[index..<(index + frameSamples)] { energy += sample * sample }
             if energy < bestEnergy {
                 bestEnergy = energy
-                best = index
+                runStart = index
+                runLength = 1
+                extendingRun = true
+            } else if energy == bestEnergy, extendingRun {
+                runLength += 1
+            } else {
+                extendingRun = false
             }
             index += frameSamples
         }
-        return Double(best + frameSamples / 2) / rate
+        let middle = runStart + (runLength - 1) / 2 * frameSamples
+        return Double(middle + frameSamples / 2) / rate
     }
 }
