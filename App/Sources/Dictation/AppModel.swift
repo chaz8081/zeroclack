@@ -170,8 +170,7 @@ final class AppModel {
 
     func copyLastText() {
         let text = session.lastResult?.text ?? session.snapshot.text
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.general.writeLocal(string: text) // this Mac only, like every zclack write
         present(.hidden)
     }
 

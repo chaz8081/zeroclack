@@ -17,7 +17,8 @@ protocol InsertionEnvironment {
 }
 
 /// Inserts text by paste (spec §3.4, ADR-008): snapshot the clipboard, write the text marked
-/// transient, send ⌘V, then put the clipboard back. Never inserts while secure input is active.
+/// transient, send ⌘V, then put the clipboard back. Every write is kept to this Mac (never
+/// shared through Universal Clipboard). Never inserts while secure input is active.
 /// Without the Accessibility permission, or while a modifier is still held, leaves the text on
 /// the clipboard instead (spec §5.2).
 @MainActor
@@ -55,12 +56,10 @@ final class PasteInserter: TextInserter {
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
 
         let saved = PasteboardSnapshot(pasteboard)
-        pasteboard.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         for type in Self.transientTypes { item.setData(Data(), forType: type) }
-        pasteboard.writeObjects([item])
-        let ours = pasteboard.changeCount
+        let ours = pasteboard.writeLocal([item])
 
         environment.postCommandV()
         // The target app reads the clipboard when it handles ⌘V; restoring at once could race it.
@@ -70,7 +69,7 @@ final class PasteInserter: TextInserter {
         guard pasteboard.changeCount == ours else { return .pasted }
         if saved.isSensitive {
             // A password manager marked it to clear itself: bringing it back would defeat that.
-            pasteboard.clearContents()
+            pasteboard.writeLocal([])
         } else {
             saved.restore(to: pasteboard)
         }
@@ -78,8 +77,7 @@ final class PasteInserter: TextInserter {
     }
 
     private func copyOnly(_ text: String) -> InsertionOutcome {
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        pasteboard.writeLocal(string: text)
         return .copiedOnly
     }
 
@@ -110,7 +108,6 @@ struct PasteboardSnapshot {
 
     /// Puts the items back, marked auto-generated so clipboard managers do not log them again.
     func restore(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
         let restored = items.map { pairs in
             let item = NSPasteboardItem()
             for (type, data) in pairs { item.setData(data, forType: type) }
@@ -119,7 +116,7 @@ struct PasteboardSnapshot {
             }
             return item
         }
-        if !restored.isEmpty { pasteboard.writeObjects(restored) }
+        pasteboard.writeLocal(restored)
     }
 }
 

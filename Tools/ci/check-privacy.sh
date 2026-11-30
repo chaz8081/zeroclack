@@ -221,4 +221,37 @@ else fail "App/Sources/ZclackApp.swift does not call AppBootstrap.run()"; fi
 if has_call "$APP_SOURCES/AppBootstrap.swift" "FluidOffline.enforce()"; then pass "AppBootstrap calls FluidOffline.enforce()"
 else fail "App/Sources/AppBootstrap.swift does not call FluidOffline.enforce()"; fi
 
+# Clipboard stays on this Mac (PRIVACY.md): every pasteboard write goes through
+# NSPasteboard.writeLocal (App/Sources/Dictation/LocalPasteboard.swift), which marks the
+# contents current-host-only so Universal Clipboard never shares them.
+python3 -I - "$APP_SOURCES" <<'PY' || FAIL=1
+import os, re, sys
+root = sys.argv[1]
+helper = os.path.join(root, "Dictation", "LocalPasteboard.swift")
+write = re.compile(r"\b(clearContents|declareTypes|addTypes|writeObjects|prepareForNewContents)\s*\(|"
+                   r"(pasteboard|Pasteboard|\.general)\s*\.\s*set(String|Data|PropertyList)\s*\(")
+def code(path):
+    text = open(path, encoding="utf-8").read()
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+ok = True
+try:
+    if not re.search(r"prepareForNewContents\s*\(\s*with:\s*\.currentHostOnly\s*\)", code(helper)):
+        print("FAIL  LocalPasteboard.swift: writeLocal no longer prepares current-host-only contents"); ok = False
+except OSError as e:
+    print(f"FAIL  pasteboard helper missing: {e}"); ok = False
+for dirpath, _, files in os.walk(root):
+    for name in sorted(files):
+        path = os.path.join(dirpath, name)
+        if not name.endswith(".swift") or os.path.abspath(path) == os.path.abspath(helper):
+            continue
+        for number, line in enumerate(code(path).splitlines(), 1):
+            if write.search(line):
+                print(f"FAIL  pasteboard write outside writeLocal: {os.path.relpath(path, root)}:{number}: {line.strip()}")
+                ok = False
+if ok:
+    print("PASS  pasteboard writes stay on this Mac (only through writeLocal)")
+sys.exit(0 if ok else 1)
+PY
+
 exit $FAIL
