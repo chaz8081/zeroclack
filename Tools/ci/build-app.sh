@@ -5,10 +5,13 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 LOG="$(mktemp /tmp/zclack-build.XXXXXX)"
+# Optional stable identity (README "Stable local signing"); default is ad-hoc ("-").
+SIGN_ARGS=()
+if [[ -n "${ZCLACK_SIGN_IDENTITY:-}" ]]; then SIGN_ARGS=(CODE_SIGN_IDENTITY="$ZCLACK_SIGN_IDENTITY"); fi
 "$ROOT/Tools/models/stage-models.sh" >&2
 xcodegen generate --quiet
 if ! xcodebuild -project Zclack.xcodeproj -scheme Zclack -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData build >"$LOG" 2>&1; then
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData build ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} >"$LOG" 2>&1; then
   tail -30 "$LOG" >&2
   echo "build-app.sh: xcodebuild failed; full log: $LOG" >&2
   exit 1

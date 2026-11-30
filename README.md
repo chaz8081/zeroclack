@@ -42,6 +42,21 @@ open Zclack.xcodeproj
 
 Or from the command line: `Tools/ci/build-app.sh`, then `open build/DerivedData/Build/Products/Release/Zclack.app`.
 
+## Stable local signing
+
+macOS remembers the microphone and Accessibility permissions per code signature. The default ad-hoc signature changes on every build, so macOS asks again after each rebuild. To keep the permissions, sign with a self-signed certificate:
+
+1. Open Keychain Access and choose **Keychain Access → Certificate Assistant → Create a Certificate…**.
+2. Name it `zclack Local Signing`, set Identity Type to **Self Signed Root** and Certificate Type to **Code Signing**, then click Create.
+3. Build with it:
+
+```bash
+export ZCLACK_SIGN_IDENTITY="zclack Local Signing"
+Tools/ci/build-app.sh
+```
+
+The certificate stays in your keychain and is never uploaded anywhere. The privacy checks pass with either signature.
+
 ## Test and verify
 
 ```bash
