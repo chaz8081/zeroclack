@@ -59,6 +59,13 @@ private actor Pass2: SegmentRecognizer {
     }
 }
 
+/// Hears no words (Parakeet below its 0.3 s minimum, or audio it judges non-speech).
+private struct Silent: SegmentRecognizer {
+    let text: String
+    func prepare() async throws {}
+    func transcribe(samples: [Float]) async throws -> String { text }
+}
+
 private final class Collected: Sendable {
     private let events = Mutex<[TranscriptEvent]>([])
     func add(_ event: TranscriptEvent) { events.withLock { $0.append(event) } }
@@ -105,6 +112,15 @@ private final class Collected: Sendable {
         #expect(out.segments.map(\.index) == [1])
         let coverage = try #require(out.segments.first?.coverage)
         #expect(abs(coverage.start - 0.4) < 1e-9 && abs(coverage.end - 0.9) < 1e-9)
+    }
+
+    @Test(arguments: ["", " \n "])
+    func emptyPass2TextKeepsThePass1Words(text: String) async throws {
+        let detector = Script([0: [.speechStart(0)], 8_000: [.speechEnd(0.5)]])
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Silent(text: text)))
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.pass1Count == 10)
+        #expect(out.segments.isEmpty) // an empty segment would delete the pass-1 words it covers
     }
 
     @Test func detectorFailureKeepsPass1Running() async throws {
