@@ -18,7 +18,7 @@ The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/
 |---|---|
 | `App/` | macOS menu-bar app (SwiftUI), generated into an Xcode project by XcodeGen |
 | `Packages/ZclackCore` | UI-independent pipeline logic and audio I/O |
-| `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), WhisperKit (spike only) |
+| `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
 | `Tools/spike` | Evaluation harness used to choose the speech stack |
 | `Tools/axprobe` | Text-insertion probe (sandboxed vs not) |
 | `Tools/ci` | Privacy and license checks |
@@ -48,7 +48,12 @@ Or from the command line: `Tools/ci/build-app.sh`, then `open build/DerivedData/
 Tools/ci/run-all.sh
 ```
 
-This runs the package tests, the app tests, the privacy checks (sandbox on, no network entitlement, only system libraries linked, FluidAudio forced offline, spike-only code not shipped) and the license check (every resolved package listed in `THIRD_PARTY_LICENSES.md`).
+This builds the Release app once, then runs:
+
+- **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
+- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox and audio input, both on (any other key, including any network entitlement, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends only on the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and its Release link inputs contain no WhisperKit or dev-downloader code; and the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`.
+- **License check** (`Tools/ci/check-licenses.sh`): every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
+- **Check self-test** (`Tools/ci/test-checks.sh`): plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 
 ## Licensing
 

@@ -7,7 +7,7 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 ## What zclack promises
 
 - **Your audio and text never leave your Mac.** Speech recognition runs entirely on this computer.
-- **zclack cannot connect to the internet.** It runs in Apple's App Sandbox without the network permission, so macOS blocks every connection it might try. zclack's own code never downloads, uploads, or checks for updates. One library zclack uses (FluidAudio) contains a model downloader. zclack switches it off at launch, and the sandbox would block it anyway.
+- **zclack cannot connect to the internet.** It runs in Apple's App Sandbox without the network permission, so macOS blocks every network connection zclack itself makes. zclack's own code never downloads, uploads, or checks for updates: the model downloader zclack's developers use lives only in the developer tools, and the app you run contains no download routine of zclack's own. One library zclack uses (FluidAudio) contains its own model downloader. zclack switches it off at launch, and the sandbox would block it anyway.
 - **No tracking.** No analytics, telemetry, crash-reporting services, or advertising identifiers.
 - **Models stay local.** zclack never fetches models itself. *(planned)* The Parakeet speech model will ship inside the app. Models you import will be copied into the app's own folder and checked against known fingerprints.
 - **Apple's speech model is downloaded by macOS, and only if you agree.** *(planned)* zclack will use Apple's on-device speech recognizer. If macOS doesn't have the English model yet, zclack will ask first. macOS (not zclack) then downloads it from Apple once and keeps it for zclack's use. After that, everything works offline.
@@ -29,7 +29,7 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 
 - See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from the source code: `Tools/ci/check-privacy.sh`
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`).
 - Watch network activity with any network monitor. zclack opens no connections.
 
 Third-party code and models used by zclack, and their licenses, are listed in the app under **Acknowledgements** and in `THIRD_PARTY_LICENSES.md`.

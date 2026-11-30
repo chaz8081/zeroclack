@@ -32,8 +32,12 @@ inside the target app, Mac App Store build.
   weights). No GPL/LGPL/AGPL/SSPL/source-available code; no copying from GPL projects. Every
   dependency and model is recorded in `THIRD_PARTY_LICENSES.md` with version, source URL,
   license, and verification date.
-- **Privacy:** no network entitlement, no networking code paths, no telemetry, no crash SDKs,
-  no update checks. History is off by default, local only, deletable, excluded from backup and
+- **Privacy:** App Sandbox on with no network entitlement, so macOS blocks every network
+  connection the app makes. zclack's own shipped code has no networking or download code
+  paths (the dev-only model downloader lives in `FluidModelDownload`, which the app does not
+  link). FluidAudio's library downloader is linked but unreachable: `ModelHub.offlineMode =
+  true` is set at launch and the sandbox blocks it anyway (ADR-007, ADR-008). No telemetry,
+  no crash SDKs, no update checks. History is off by default, local only, deletable, excluded from backup and
   sync. Guarantees are documented in `PRIVACY.md` and enforced by CI checks.
 - **Platform:** Swift 6 / SwiftUI, Apple Silicon, macOS 26+. Build with Xcode 27.2
   (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
@@ -87,11 +91,14 @@ save clipboard, write text, synthesize ⌘V, restore clipboard. If secure event 
 
 ### 3.5 Entitlements and sandbox
 
-Target: App Sandbox enabled, `com.apple.security.device.audio-input`, no
-`com.apple.security.network.client`. Open risk: AX insertion into other apps may not work from
-a sandboxed app. The spike tests this. If sandboxing blocks insertion, the fallback (recorded
-in `DECISIONS.md`) is to ship non-sandboxed with Hardened Runtime and enforce "no networking"
-through the CI binary checks in §6.3.
+Decided in ADR-008: App Sandbox enabled with Hardened Runtime. The entitlements are exactly
+`com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`; there is no
+`network.client` or `network.server` entitlement, so the sandbox blocks all network access.
+FluidAudio's library downloader is linked but unreachable: `FluidOffline.enforce()` sets
+`ModelHub.offlineMode = true` at launch, before any engine is created (ADR-007 option a).
+The AX probe showed the sandbox blocks AX element access (-25204), so insertion is paste-only:
+pasteboard + synthesized ⌘V, which worked in TextEdit, Safari, Notes, Slack and VS Code. The
+CI checks in §6.3 enforce this configuration on every build.
 
 ### 3.6 Model management
 
@@ -210,10 +217,12 @@ in `DECISIONS.md`.
 
 ### 6.3 Privacy and license CI checks (`Tools/ci`)
 
-- `codesign -d --entitlements` on the built app shows App Sandbox on, audio input on, and no `network.client`/`network.server` or temporary-exception entitlements (ADR-008).
-- Every library the app binary links (`otool -L`) is under `/System/Library/` or `/usr/lib/`.
-- The app calls `FluidOffline.enforce()` at launch (ADR-007, option a), and no WhisperKit code is linked into the app.
-- Every package in each `Package.resolved` appears in `THIRD_PARTY_LICENSES.md`.
+- The built app's signature is valid, its entitlements are exactly App Sandbox and audio input (an allowlist; any other key fails), hardened runtime is on, and the bundle holds no code besides the main executable (ADR-008).
+- Every library the app executable links (`otool -L`, every architecture) is under `/System/Library/` or `/usr/lib/`.
+- The app links only the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and no WhisperKit or `FluidModelDownload` object is in its Release link inputs.
+- The app calls `FluidOffline.enforce()` at launch (ADR-007, option a); an app-hosted test confirms offline mode is on after launch.
+- Every remote package in each committed `Package.resolved` and in the app's own package resolution has a `THIRD_PARTY_LICENSES.md` row with the same source URL.
+- A self-test plants a violation for each check and confirms it fails.
 
 ## 7. Candidate license status (preliminary, 2026-11-29)
 
