@@ -31,6 +31,12 @@ its source. Rendered in the app's Acknowledgements view.
   - `argmaxinc/whisperkit-coreml`: front matter `license: mit`; no additional terms in the card. Upstream openai/whisper `LICENSE`: "MIT License, Copyright (c) 2022 OpenAI".
   - LibriSpeech (https://www.openslr.org/12): "License: CC BY 4.0". Used as dev test data only, not committed or shipped.
 
+### Developer tools (not shipped)
+
+| Tool | Version | Source | License | Verified |
+|---|---|---|---|---|
+| XcodeGen | 2.49.0 | https://github.com/yonaskolb/XcodeGen | MIT | 2026-11-29 |
+
 ### Attribution
 
 Parakeet TDT 0.6B v3 by NVIDIA, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
