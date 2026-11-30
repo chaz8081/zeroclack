@@ -24,7 +24,7 @@ final class ResolvedLocaleBox: @unchecked Sendable {
 
 /// macOS SpeechAnalyzer + SpeechTranscriber. Volatile results become hypotheses,
 /// finalized results become confirmed text.
-public struct AppleStreamingRecognizer: StreamingRecognizer {
+public struct AppleStreamingRecognizer: StreamingRecognizer, TimedStreamingRecognizer {
     public let locale: Locale
 
     /// Keep the model resident so per-utterance latency excludes model load.
@@ -84,6 +84,44 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
     }
 
     public func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (RecognitionEvent) -> Void) async throws {
+        try await analyze(audio: audio) { text, range, isFinal in
+            let plain = String(text.characters)
+            if isFinal {
+                emit(.confirmed(text: plain, span: TimeSpan(range)))
+            } else {
+                emit(.hypothesis(text: plain, audioEnd: range.end.seconds))
+            }
+        }
+    }
+
+    public func runTimed(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (Pass1Result) -> Void) async throws {
+        try await analyze(audio: audio) { text, range, isFinal in
+            emit(Self.pass1Result(text: text, range: range, isFinal: isFinal))
+        }
+    }
+
+    /// Splits a result into words timed by its `audioTimeRange` runs.
+    static func pass1Result(text: AttributedString, range: CMTimeRange, isFinal: Bool) -> Pass1Result {
+        let span = TimeSpan(range)
+        let pieces = text.runs.map { run in
+            TimedTokenizer.Piece(
+                text: String(text[run.range].characters),
+                span: run.audioTimeRange.flatMap(TimeSpan.init(validating:))
+            )
+        }
+        return Pass1Result(
+            text: String(text.characters),
+            words: TimedTokenizer.words(from: pieces, fallback: span),
+            span: span,
+            isFinal: isFinal
+        )
+    }
+
+    /// Feeds `audio` to a fresh analyzer and reports each result's text, range and finality.
+    private func analyze(
+        audio: AsyncStream<AudioChunk>,
+        onResult: @escaping @Sendable (AttributedString, CMTimeRange, Bool) -> Void
+    ) async throws {
         let transcriber = makeTranscriber()
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw AppleSpeechError.noCompatibleAudioFormat
@@ -96,12 +134,7 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
             for try await result in transcriber.results {
                 let range = result.range
                 guard range.isValid, !range.start.seconds.isNaN, !range.end.seconds.isNaN else { continue }
-                let text = String(result.text.characters)
-                if result.isFinal {
-                    emit(.confirmed(text: text, span: TimeSpan(result.range)))
-                } else {
-                    emit(.hypothesis(text: text, audioEnd: result.range.end.seconds))
-                }
+                onResult(result.text, range, result.isFinal)
             }
         }
 
@@ -153,5 +186,11 @@ public struct AppleStreamingRecognizer: StreamingRecognizer {
 extension TimeSpan {
     init(_ range: CMTimeRange) {
         self.init(start: range.start.seconds, end: range.end.seconds)
+    }
+
+    /// nil for invalid or NaN ranges (Apple uses them for untimed text).
+    init?(validating range: CMTimeRange) {
+        guard range.isValid, !range.start.seconds.isNaN, !range.end.seconds.isNaN else { return nil }
+        self.init(range)
     }
 }
