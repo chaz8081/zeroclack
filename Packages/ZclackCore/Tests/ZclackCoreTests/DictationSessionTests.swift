@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ZclackCore
 
@@ -44,13 +45,51 @@ private final class FakeCapture: AudioCapture, @unchecked Sendable {
     }
 }
 
-/// Holds a run open until `open()`.
+/// Holds a run open until `open()`. Ignores cancellation, like an engine call that cannot be
+/// interrupted, so the run outlives the stop deadline even after the session cancels it.
 private final class Gate: Sendable {
-    private let stream: AsyncStream<Void>
-    private let continuation: AsyncStream<Void>.Continuation
-    init() { (stream, continuation) = AsyncStream<Void>.makeStream() }
-    func open() { continuation.finish() }
-    func wait() async { for await _ in stream {} }
+    private let state = Mutex<(open: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+    func open() {
+        let waiters = state.withLock { state in
+            state.open = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { state in
+                if !state.open { state.waiters.append(continuation) }
+                return state.open
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+}
+
+/// Counts finished steps of a slow tail.
+private final class Steps: Sendable {
+    private let count = Mutex(0)
+    func step() { count.withLock { $0 += 1 } }
+    var value: Int { count.withLock { $0 } }
+}
+
+/// After the audio ends, works through `steps` cancellable sleeps (like pass 2 refining a
+/// backlog of segments one at a time).
+private struct SlowTail: DictationRecognizer {
+    let refines = true
+    let done: Steps
+    var steps = 10
+    var step: Duration = .milliseconds(300)
+
+    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
+        for await _ in audio { emit(final("rough", 0, 1)) }
+        for _ in 0..<steps {
+            try await Task.sleep(for: step)
+            done.step()
+        }
+    }
 }
 
 private struct Scripted: DictationRecognizer {
@@ -165,10 +204,12 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let session = session(deadline: .milliseconds(100))
         session.start(with: Scripted(
             refines: true,
-            atEnd: [final("rough text", 0, 1)],
+            perChunk: [final("rough text", 0, 1)],
             gate: gate,
             afterGate: [.pass2(ConfirmedSegment(index: 0, text: "late", coverage: TimeSpan(start: 0, end: 5)))]
         ))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "rough text" })
         let result = try #require(await session.stop())
         #expect(result.text == "rough text")
         #expect(result.hitDeadline)
@@ -181,6 +222,25 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(session.lastResult?.text == "rough text")
         #expect(session.start(with: Scripted()))
         await session.stop()
+    }
+
+    @Test func runIsCancelledWhenTheDeadlinePasses() async throws {
+        let done = Steps()
+        let session = session(deadline: .milliseconds(100))
+        session.start(with: SlowTail(done: done))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "rough" })
+        let result = try #require(await session.stop())
+        #expect(result.hitDeadline)
+        #expect(result.text == "rough")
+        let stopped = ContinuousClock.now
+        #expect(await eventually { session.phase == .idle })
+        #expect(ContinuousClock.now - stopped < .seconds(1))
+        let stepsAtIdle = done.value
+        #expect(stepsAtIdle <= 1)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(done.value == stepsAtIdle) // the tail stopped instead of running on unseen
+        #expect(session.lastResult == result) // the cancelled run does not report a failure
     }
 
     @Test func pipelineFailureWhileListeningStopsTheMicAndInsertsNothing() async {

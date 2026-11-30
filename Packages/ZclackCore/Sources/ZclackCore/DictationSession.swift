@@ -5,6 +5,8 @@ import Synchronization
 /// Live audio for one session (the microphone, or a fake in tests).
 public protocol AudioCapture: Sendable {
     func start() throws -> AsyncStream<AudioChunk>
+    /// Stops capturing. Must finish the stream returned by `start()`: the session relies on
+    /// that to end the pipeline's audio, which lets the run drain and finish.
     func stop()
 }
 
@@ -99,7 +101,7 @@ public final class DictationSession {
         phase = .listening
 
         let (events, sink) = AsyncStream<TranscriptEvent>.makeStream()
-        runTask = Task.detached {
+        runTask = Task.detached(priority: .userInitiated) {
             do {
                 try await recognizer.run(audio: audio) { sink.yield($0) }
             } catch {
@@ -128,6 +130,9 @@ public final class DictationSession {
         let finished = await Self.waitForCompletion(of: runTask, deadline: stopDeadline)
         if finished { await consumeTask.value } // apply every event the run produced
         acceptingEvents = false
+        // Nobody will see the rest of this run: stop its work. The session stays `.draining`
+        // (refusing restarts) until the run actually ends.
+        if !finished { runTask.cancel() }
         let text = merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let outcome: InsertionOutcome? = text.isEmpty ? nil : await inserter.insert(text)
         let result = DictationResult(

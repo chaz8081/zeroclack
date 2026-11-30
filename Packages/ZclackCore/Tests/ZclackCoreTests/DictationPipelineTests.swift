@@ -32,6 +32,21 @@ private actor Script: UtteranceDetector {
 
 private struct ScriptedFailure: Error {}
 
+/// Counts chunks and flushes; every chunk opens (or keeps open) an utterance.
+private actor CountingDetector: UtteranceDetector {
+    private(set) var processed = 0
+    private(set) var flushes = 0
+    func prepare() async throws {}
+    func process(_ chunk: AudioChunk) async throws -> [UtteranceBoundary] {
+        processed += 1
+        return chunk.startSample == 0 ? [.speechStart(0)] : []
+    }
+    func flush() async -> [UtteranceBoundary] {
+        flushes += 1
+        return []
+    }
+}
+
 private actor Pass2: SegmentRecognizer {
     var calls = 0
     let failFirst: Bool
@@ -111,5 +126,32 @@ private final class Collected: Sendable {
         #expect(abs(out.segments[0].coverage.end - 1.85) < 0.000_1)
         #expect(out.segments[1].coverage.start == out.segments[0].coverage.end)
         #expect(out.segments[1].coverage.end == 3)
+    }
+
+    @Test func finishedAudioFlushesTheDetector() async throws {
+        let detector = CountingDetector()
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()))
+        let out = try await run(pipeline, samples: Array(repeating: 0.5, count: 16_000))
+        #expect(await detector.flushes == 1)
+        #expect(out.segments.map(\.index) == [0]) // the open utterance closed at the end
+    }
+
+    @Test func cancelledRunDoesNotFlushTheDetector() async throws {
+        let detector = CountingDetector()
+        let pass2 = Pass2()
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: pass2))
+        let (audio, input) = AsyncStream<AudioChunk>.makeStream()
+        for chunk in AudioChunk.split(Array(repeating: 0.5, count: 4_800)) { input.yield(chunk) }
+        let collected = Collected()
+        let run = Task { try await pipeline.run(audio: audio) { collected.add($0) } }
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(2)
+        while await detector.processed < 3, clock.now < end { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await detector.processed == 3)
+        run.cancel() // the audio stream is still open
+        _ = try? await run.value
+        #expect(await detector.flushes == 0)
+        #expect(await pass2.calls == 0) // the open utterance was not closed and refined
+        input.finish()
     }
 }
