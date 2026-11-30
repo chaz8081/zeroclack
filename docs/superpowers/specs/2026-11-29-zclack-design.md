@@ -210,10 +210,10 @@ in `DECISIONS.md`.
 
 ### 6.3 Privacy and license CI checks (`Tools/ci`)
 
-- `codesign -d --entitlements` on the built app must not contain `network.client`.
-- `nm` on the app binary must not reference `URLSession`, `Network.framework`, or `CFSocket`
-  symbols.
-- Every package in `Package.resolved` must appear in `THIRD_PARTY_LICENSES.md`.
+- `codesign -d --entitlements` on the built app shows App Sandbox on, audio input on, and no `network.client`/`network.server` or temporary-exception entitlements (ADR-008).
+- Every library the app binary links (`otool -L`) is under `/System/Library/` or `/usr/lib/`.
+- The app calls `FluidOffline.enforce()` at launch (ADR-007, option a), and no WhisperKit code is linked into the app.
+- Every package in each `Package.resolved` appears in `THIRD_PARTY_LICENSES.md`.
 
 ## 7. Candidate license status (preliminary, 2026-11-29)
 
