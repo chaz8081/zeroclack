@@ -4,7 +4,7 @@
 # The link-input checks read the generated Zclack.xcodeproj and the Release build in
 # build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
-# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files).
+# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -176,6 +176,28 @@ for list in ${LINK_LISTS[@]+"${LINK_LISTS[@]}"}; do
     *) fail "cannot read link file list: $list" ;;
   esac
 done
+
+# Bundled models: exactly the files in Tools/models/models.sha256, each with its recorded hash
+# (spec §3.6). Model files are data; the nested-code check above already rejects executables.
+MODELS_MANIFEST="${ZCLACK_MODELS_MANIFEST:-$ROOT/Tools/models/models.sha256}"
+RES="$APP/Contents/Resources"
+if [[ ! -s "$MODELS_MANIFEST" ]]; then
+  fail "model manifest missing or empty: $MODELS_MANIFEST"
+elif [[ ! -d "$RES/Models" ]]; then
+  fail "bundled models missing: Contents/Resources/Models"
+else
+  expected="$(awk '{print $2}' "$MODELS_MANIFEST" | LC_ALL=C sort)"
+  actual="$(cd "$RES" && find Models -type f ! -name .DS_Store | LC_ALL=C sort)"
+  if [[ "$expected" != "$actual" ]]; then
+    diff <(echo "$expected") <(echo "$actual") | sed 's/^/      /' || true
+    fail "bundled model files differ from the manifest"
+  elif (cd "$RES" && shasum -a 256 -c --quiet "$MODELS_MANIFEST") >"$WORK/models.err" 2>&1; then
+    pass "bundled models match Tools/models/models.sha256 ($(echo "$expected" | wc -l | tr -d ' ') files)"
+  else
+    sed 's/^/      /' "$WORK/models.err"
+    fail "bundled model hash mismatch"
+  fi
+fi
 
 # Offline mode at launch: ZclackApp.init calls AppBootstrap.run(), which calls
 # FluidOffline.enforce(). Each must be a real statement, not inside a comment. The app test

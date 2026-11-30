@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds Zclack.app (Release, ad-hoc signed) into build/DerivedData. Prints the .app path.
+# Stages the verified models, then builds Zclack.app (Release) into build/DerivedData. Prints the .app path.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 LOG="$(mktemp /tmp/zclack-build.XXXXXX)"
+"$ROOT/Tools/models/stage-models.sh" >&2
 xcodegen generate --quiet
 if ! xcodebuild -project Zclack.xcodeproj -scheme Zclack -configuration Release \
   -destination 'platform=macOS' -derivedDataPath build/DerivedData build >"$LOG" 2>&1; then

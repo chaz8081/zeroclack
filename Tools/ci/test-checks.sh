@@ -46,7 +46,7 @@ codesign -d --entitlements - --xml "$APP" >"$WORK/base.entitlements" 2>"$WORK/si
   || { cat "$WORK/sign.err"; echo "FAIL  cannot read entitlements of $APP"; exit 1; }
 
 # copy_app <name>: a fresh copy of the clean app at $WORK/<name>.app
-copy_app() { rm -rf "$WORK/$1.app"; cp -R "$APP" "$WORK/$1.app"; }
+copy_app() { rm -rf "$WORK/$1.app"; cp -Rc "$APP" "$WORK/$1.app"; }
 
 # resign_with <name> <PlistBuddy command>...: copy, edit the entitlements, re-sign with runtime.
 resign_with() {
@@ -218,8 +218,26 @@ JSON
 expect_fail "unlisted package in the app's own resolution" "github.com/example/app-only has no row" \
   licenses_with "" "$WORK/app-unlisted.json" "$REGISTER"
 
+echo "--- privacy: bundled models"
+MODEL_FILE="$(awk 'NR==1{print $2}' "$ROOT/Tools/models/models.sha256")"
+copy_app ModelTampered
+printf 'x' >>"$WORK/ModelTampered.app/Contents/Resources/$MODEL_FILE"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelTampered.app"
+expect_fail "bundled model file altered" "bundled model hash mismatch" "$PRIVACY" "$WORK/ModelTampered.app"
+copy_app ModelExtra
+echo extra >"$WORK/ModelExtra.app/Contents/Resources/Models/extra.bin"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelExtra.app"
+expect_fail "extra file among bundled models" "bundled model files differ from the manifest" "$PRIVACY" "$WORK/ModelExtra.app"
+copy_app ModelMissing
+rm -rf "$WORK/ModelMissing.app/Contents/Resources/Models"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ModelMissing.app"
+expect_fail "bundled models removed" "bundled models missing" "$PRIVACY" "$WORK/ModelMissing.app"
+printf '' >"$WORK/empty.sha256"
+expect_fail "empty model manifest" "model manifest missing or empty" env ZCLACK_MODELS_MANIFEST="$WORK/empty.sha256" "$PRIVACY" "$APP"
+
 echo "--- clean inputs"
 expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"
+expect_pass "clean app's bundled models match the manifest" "bundled models match" "$PRIVACY" "$APP"
 expect_pass "real inputs pass the license check" "github.com/fluidinference/fluidaudio" "$LICENSES"
 
 exit $FAIL
