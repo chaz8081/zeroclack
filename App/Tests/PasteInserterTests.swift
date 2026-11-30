@@ -273,7 +273,6 @@ private final class FakeEnvironment: InsertionEnvironment {
             ?? PasteKey.translate(keyCode: key, modifiers: 0, layoutData: layout)
         #expect(typed == "v")
         #expect(PasteKey.current() == key)
-        print("PasteKey: current layout maps \"v\" to virtual key \(key)")
     }
 
     @Test func pasteKeyIsNilForACharacterNoKeyTypes() throws {
