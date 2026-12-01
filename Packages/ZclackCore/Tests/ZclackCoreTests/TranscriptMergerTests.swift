@@ -171,4 +171,35 @@ import Testing
         ], fallback: true)
         #expect(snapshot.runs == [.init(text: "Done.", style: .confirmed), .init(text: "and", style: .tentative)])
     }
+
+    @Test func cleanedTextReplacesTheSegmentText() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.apply(seg(0, "Um, so we go.", 0, 1))
+        merger.applyCleaned(index: 0, text: "So we go.")
+        #expect(merger.snapshot.text == "So we go.")
+    }
+
+    @Test func cleanedLineBreaksSurvive() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.apply(seg(0, "Thanks. New paragraph. Best, Sam", 0, 1))
+        merger.applyCleaned(index: 0, text: "Thanks.\n\nBest, Sam")
+        #expect(merger.snapshot.text == "Thanks.\n\nBest, Sam")
+    }
+
+    @Test func cleanedTextForAnUnknownSegmentIsIgnored() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.applyCleaned(index: 3, text: "Nothing")
+        #expect(merger.snapshot.isEmpty)
+    }
+
+    @Test func contextIsTheEarlierSegmentsCleanedText() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.apply(seg(0, "Um, first.", 0, 1))
+        merger.apply(seg(1, "second", 1.5, 2))
+        merger.apply(seg(2, "third", 2.5, 3))
+        merger.applyCleaned(index: 0, text: "First.")
+        #expect(merger.contextBefore(segmentIndex: 2) == "First. second")
+        #expect(merger.contextBefore(segmentIndex: 0) == "")
+        #expect(merger.contextBefore(segmentIndex: 2, maxCharacters: 6) == "second")
+    }
 }

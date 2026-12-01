@@ -142,6 +142,35 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     return condition()
 }
 
+private struct SlowCleaner: TextCleaner {
+    let delay: Duration
+    func clean(_ text: String, context: CleanupContext) async throws -> String {
+        try await Task.sleep(for: delay)
+        return text
+    }
+}
+
+private actor CleanOrder {
+    var inputs: [String] = []
+    var contexts: [String] = []
+    func record(_ text: String, _ context: CleanupContext) {
+        inputs.append(text)
+        contexts.append(context.previousText)
+    }
+}
+
+private struct RecordingCleaner: TextCleaner {
+    let order: CleanOrder
+    func clean(_ text: String, context: CleanupContext) async throws -> String {
+        await order.record(text, context)
+        return text
+    }
+}
+
+private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
+    .pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: end)))
+}
+
 @MainActor
 @Suite struct DictationSessionTests {
     private let capture = FakeCapture()
@@ -290,5 +319,52 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(!session.start(with: Scripted()))
         #expect(session.phase == .idle)
         #expect(session.lastResult?.failure?.contains("Microphone") == true)
+    }
+
+    @Test func segmentsAreRuleCleanedWhileListeningAndInserted() async throws {
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we should go.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "So we should go." })
+        let result = try #require(await session.stop())
+        #expect(result.text == "So we should go.")
+        #expect(inserter.texts == ["So we should go."])
+    }
+
+    @Test func pass1OnlyTextGetsTheFinalRulesPass() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]), cleanup: CleanupPipeline(rules: true, model: nil))
+        let result = try #require(await session.stop())
+        #expect(result.text == "Hello there")
+    }
+
+    @Test func withoutCleanupTheTextIsUnchanged() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]))
+        let result = try #require(await session.stop())
+        #expect(result.text == "um hello there")
+    }
+
+    @Test func stopWaitsAtMostTheCleanupDeadline() async throws {
+        let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(100))
+        let pipeline = CleanupPipeline(rules: true, model: SlowCleaner(delay: .seconds(5)), budget: .seconds(10))
+        session.start(with: Scripted(refines: true, atEnd: [segment(0, "um, hello", 0, 1)]), cleanup: pipeline)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result = try #require(await session.stop())
+        #expect(clock.now - start < .seconds(1))
+        #expect(result.text == "Hello") // the final rules pass still ran
+    }
+
+    @Test func segmentsAreCleanedInOrderWithEarlierCleanedTextAsContext() async throws {
+        let order = CleanOrder()
+        let session = session()
+        session.start(
+            with: Scripted(refines: true, atEnd: [segment(0, "Um, first.", 0, 1), segment(1, "second.", 1.5, 2)]),
+            cleanup: CleanupPipeline(rules: true, model: RecordingCleaner(order: order)))
+        _ = try #require(await session.stop())
+        #expect(await order.inputs == ["First.", "Second."])
+        #expect(await order.contexts == ["", "First."])
     }
 }

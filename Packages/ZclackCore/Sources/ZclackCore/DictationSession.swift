@@ -2,6 +2,11 @@ import Foundation
 import Observation
 import Synchronization
 
+private struct CleanupJob: Sendable {
+    let index: Int
+    let text: String
+}
+
 /// Live audio for one session (the microphone, or a fake in tests).
 public protocol AudioCapture: Sendable {
     func start() throws -> AsyncStream<AudioChunk>
@@ -66,6 +71,7 @@ public final class DictationSession {
     private let capture: any AudioCapture
     private let inserter: any TextInserter
     private let stopDeadline: Duration
+    private let cleanupDeadline: Duration
     @ObservationIgnored private var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var consumeTask: Task<Void, Never>?
@@ -73,17 +79,24 @@ public final class DictationSession {
     @ObservationIgnored private var acceptingEvents = false
     @ObservationIgnored private var runFinished = true
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var cleanup: CleanupPipeline?
+    @ObservationIgnored private var cleanupInput: AsyncStream<CleanupJob>.Continuation?
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
 
-    public init(capture: any AudioCapture, inserter: any TextInserter, stopDeadline: Duration = .milliseconds(1500)) {
+    public init(
+        capture: any AudioCapture, inserter: any TextInserter, stopDeadline: Duration = .milliseconds(1500),
+        cleanupDeadline: Duration = .milliseconds(800)
+    ) {
         self.capture = capture
         self.inserter = inserter
         self.stopDeadline = stopDeadline
+        self.cleanupDeadline = cleanupDeadline
     }
 
     /// Starts listening. Returns false while a session is active or still draining, or if the
     /// microphone fails to start.
     @discardableResult
-    public func start(with recognizer: any DictationRecognizer) -> Bool {
+    public func start(with recognizer: any DictationRecognizer, cleanup: CleanupPipeline? = nil) -> Bool {
         guard phase == .idle, runFinished else { return false }
         let audio: AsyncStream<AudioChunk>
         do {
@@ -104,6 +117,24 @@ public final class DictationSession {
         runFinished = false
         phase = .listening
 
+        self.cleanup = (cleanup?.isActive ?? false) ? cleanup : nil
+        cleanupInput = nil
+        cleanupTask = nil
+        if let pipeline = self.cleanup {
+            let (jobs, input) = AsyncStream<CleanupJob>.makeStream()
+            cleanupInput = input
+            // One segment at a time, in order, so each sees the earlier segments' cleaned text.
+            cleanupTask = Task { [weak self] in
+                for await job in jobs {
+                    guard let context = self?.cleanupContext(before: job.index, generation: current) else { return }
+                    let outcome = await pipeline.clean(job.text, context: context)
+                    guard let self, self.generation == current, self.acceptingEvents else { continue }
+                    self.merger.applyCleaned(index: job.index, text: outcome.text)
+                    self.snapshot = self.merger.snapshot
+                }
+            }
+        }
+
         let (events, sink) = AsyncStream<TranscriptEvent>.makeStream()
         runTask = Task.detached(priority: .userInitiated) {
             do {
@@ -119,6 +150,10 @@ public final class DictationSession {
                 guard self.generation == current, self.acceptingEvents else { continue }
                 self.merger.apply(event)
                 self.snapshot = self.merger.snapshot
+                if case .pass2(let segment) = event,
+                   !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.cleanupInput?.yield(CleanupJob(index: segment.index, text: segment.text))
+                }
             }
             self?.runEnded(generation: current)
         }
@@ -139,17 +174,33 @@ public final class DictationSession {
             merger.finalize()
             snapshot = merger.snapshot
         }
+        cleanupInput?.finish()
+        if finished, let cleanupTask {
+            // Spec §3.3: cleanup gets at most `cleanupDeadline` after the pipeline is done.
+            if !(await Self.waitForCompletion(of: cleanupTask, deadline: cleanupDeadline)) { cleanupTask.cancel() }
+        } else {
+            cleanupTask?.cancel()
+        }
         acceptingEvents = false
         // Nobody will see the rest of this run: stop its work. The session stays `.draining`
         // (refusing restarts) until the run actually ends.
         if !finished { runTask.cancel() }
-        let text = merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = merger.snapshot.text
+        // One rules pass over everything: pass-1-only words and seams between segments. Idempotent
+        // on text already cleaned.
+        if cleanup?.rules == true { text = RuleCleaner.clean(text) }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let outcome: InsertionOutcome? = text.isEmpty ? nil : await inserter.insert(text)
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil)
         lastResult = result
         phase = runFinished ? .idle : .draining
         return result
+    }
+
+    private func cleanupContext(before index: Int, generation current: Int) -> CleanupContext? {
+        guard generation == current else { return nil }
+        return CleanupContext(previousText: merger.contextBefore(segmentIndex: index))
     }
 
     private func runEnded(generation ended: Int) {
@@ -161,6 +212,8 @@ public final class DictationSession {
         case .listening:
             capture.stop()
             acceptingEvents = false
+            cleanupInput?.finish()
+            cleanupTask?.cancel()
             let result = DictationResult(
                 text: merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines),
                 outcome: nil,
