@@ -416,6 +416,37 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.text == "So we should go now.")
     }
 
+    private static let longSegment =
+        "We tested the the build. " + (0..<95).map { "word\($0)" }.joined(separator: " ") + "."
+
+    @Test func aLongSegmentGetsTheLongerModelBudgetWhileListening() async throws {
+        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "the the", with: "the") }
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
+                      cleanup: CleanupPipeline(rules: true, model: model))
+        capture.send()
+        #expect(await eventually { session.snapshot.text.hasPrefix("We tested the build. ") })
+        let result = try #require(await session.stop())
+        #expect(result.text.hasPrefix("We tested the build. "))
+    }
+
+    @Test func stopWaitsAtMostTheCleanupDeadlineForALongSegment() async throws {
+        // Within the long segment's 1.4 s budget the model would be used; stop does not wait for it.
+        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "the the", with: "the") }
+        let session = session() // default cleanupDeadline: 0.8 s
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
+                      cleanup: CleanupPipeline(rules: true, model: model))
+        capture.send()
+        #expect(await eventually { model.count == 1 })
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result = try #require(await session.stop())
+        let elapsed = clock.now - start
+        #expect(elapsed < .milliseconds(1000), "took \(elapsed)")
+        #expect(result.text == RuleCleaner.clean(Self.longSegment)) // the rules text
+        #expect(result.text.hasPrefix("We tested the the build. Word0 "))
+    }
+
     @Test func noModelWorkStartsAfterStop() async throws {
         let model = ScriptedCleaner(delay: .milliseconds(300))
         let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(100))
