@@ -99,6 +99,8 @@ final class AppModel {
         permissions.refresh()
         // A missing permission needs the user now; no need to wait for the engines.
         if permissions.microphone != .granted { openSetupIfNeeded() }
+        // Relaunched from the setup window's Restart button: show the result.
+        if CommandLine.arguments.contains(Self.showSetupArgument) { showSetup() }
         Task {
             await engines.prepareSpeechModel()
             if speechModelNeedsSetup { openSetupIfNeeded() }
@@ -193,6 +195,22 @@ final class AppModel {
     func recheck() {
         permissions.refresh()
         Task { await engines.prepare() }
+    }
+
+    /// Launch argument that makes the new instance reopen the setup window.
+    static let showSetupArgument = "--show-setup"
+
+    /// Starts a fresh zclack and quits this one. macOS gives a running app its Accessibility
+    /// (post-event) status once, so a change in System Settings applies only after a restart.
+    /// The new instance reopens the setup window so the user sees the result.
+    func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = [Self.showSetupArgument]
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            guard error == nil else { return }
+            Task { @MainActor in NSApplication.shared.terminate(nil) }
+        }
     }
 
     func copyLastText() {

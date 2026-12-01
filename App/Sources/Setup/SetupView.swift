@@ -106,11 +106,11 @@ struct SetupView: View {
                  detail: "Lets zclack paste the text into the app you are using. Without it, zclack copies the text and you press ⌘V. "
                      + "Allow… opens System Settings → Privacy & Security → Device Control and Data Access "
                      + "(Accessibility on older macOS) and shows Zclack in Finder: if zclack isn't listed, drag it in or click +. "
-                     + "After you remove zclack there, macOS may keep allowing it until zclack restarts.",
+                     + "macOS applies a change here only after zclack restarts: turn zclack on, then click Restart zclack.",
                  done: model.permissions.accessibility) {
-            HStack {
+            VStack(alignment: .trailing) {
                 Button("Allow…") { model.permissions.requestAccessibility() }
-                Button("Open System Settings") { model.permissions.openSettings(Permissions.accessibilityPane) }
+                Button("Restart zclack") { model.relaunch() }
             }
         }
     }
