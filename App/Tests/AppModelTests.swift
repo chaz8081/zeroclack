@@ -263,6 +263,15 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(inserter.texts == ["hello world"])
     }
 
+    @Test func panelFadesOnlyForConfirmedText() {
+        let live = TranscriptSnapshot(runs: [.init(text: "Hello world.", style: .confirmed), .init(text: "how", style: .tentative)])
+        let moreLive = TranscriptSnapshot(runs: [.init(text: "Hello world.", style: .confirmed), .init(text: "how are", style: .tentative)])
+        let cleaned = TranscriptSnapshot(runs: [.init(text: "Hello world.", style: .confirmed), .init(text: "How are you?", style: .confirmed)])
+        #expect(TranscriptView.confirmedText(live) == "Hello world.")
+        #expect(TranscriptView.confirmedText(live) == TranscriptView.confirmedText(moreLive))
+        #expect(TranscriptView.confirmedText(cleaned) == "Hello world. How are you?")
+    }
+
     @Test func launchWorkIsSkippedWhileHostingTests() {
         // AppDelegate calls launch() (hotkey registration, setup window) only when this is false.
         #expect(AppModel.isHostingTests)

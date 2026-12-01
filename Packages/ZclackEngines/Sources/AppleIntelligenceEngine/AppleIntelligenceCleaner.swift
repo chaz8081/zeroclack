@@ -14,8 +14,12 @@ public struct AppleIntelligenceCleaner: TextCleaner {
 
     public init() {}
 
+    /// The on-device model, with guardrails for transforming the user's own text: dictation may
+    /// quote anything, and cleanup only rewrites what the user said.
+    static let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+
     public static var availability: Availability {
-        let model = SystemLanguageModel.default
+        let model = Self.model
         guard model.supportsLocale(Locale(identifier: "en-US")) else {
             return .unavailable("Apple Intelligence doesn't support English (US) on this Mac.")
         }
@@ -39,11 +43,11 @@ public struct AppleIntelligenceCleaner: TextCleaner {
 
     /// Loads the model ahead of the first dictation.
     public static func prewarm() {
-        LanguageModelSession(model: .default, instructions: instructions).prewarm()
+        LanguageModelSession(model: model, instructions: instructions).prewarm()
     }
 
     public func clean(_ text: String, context: CleanupContext) async throws -> String {
-        let session = LanguageModelSession(model: .default, instructions: Self.instructions)
+        let session = LanguageModelSession(model: Self.model, instructions: Self.instructions)
         let response = try await session.respond(
             to: Self.prompt(for: text, context: context),
             options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: Self.tokenLimit(for: text)))

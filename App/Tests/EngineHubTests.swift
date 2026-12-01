@@ -239,4 +239,22 @@ private actor FakeSpeechEngine: SpeechModelEngine {
         off.checkAICleanup(prewarm: true)
         #expect(prewarms == 1)
     }
+
+    @Test func aiCleanupSetupRowFollowsTheSettings() {
+        let available = EngineHub.AICleanup.available
+        #expect(available.setupDone(enabled: true))
+        #expect(available.setupDetail(enabled: true, cleanupRules: true)
+            == "Apple Intelligence tidies false starts and restarts, on this Mac.")
+        #expect(!available.setupDone(enabled: false))
+        #expect(available.setupDetail(enabled: false, cleanupRules: true)
+            == "Available. Turn on AI Cleanup in the menu to use it.")
+
+        let off = EngineHub.AICleanup.unavailable("Apple Intelligence is turned off in System Settings.")
+        #expect(!off.setupDone(enabled: true))
+        #expect(off.setupDetail(enabled: true, cleanupRules: true)
+            == "Apple Intelligence is turned off in System Settings. Dictation still works; zclack uses its cleanup rules.")
+        #expect(off.setupDetail(enabled: true, cleanupRules: false)
+            == "Apple Intelligence is turned off in System Settings. Dictation still works.")
+        #expect(EngineHub.AICleanup.unknown.setupDetail(enabled: true, cleanupRules: true) == "Checking…")
+    }
 }

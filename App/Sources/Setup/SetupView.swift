@@ -61,14 +61,6 @@ struct SetupView: View {
     let model: AppModel
     @State private var confirmingDownload = false
 
-    private var aiCleanupDetail: String {
-        switch model.engines.aiCleanup {
-        case .available: "Apple Intelligence tidies false starts and restarts, on this Mac."
-        case .unavailable(let reason): "\(reason) Dictation still works; zclack uses its cleanup rules."
-        case .unknown: "Checking…"
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Set up zclack").font(.title2.bold())
@@ -80,8 +72,9 @@ struct SetupView: View {
             speechModelRow
             SetupRow(title: "Parakeet model (included)", detail: model.engines.refinement.setupDetail,
                      done: model.engines.refinement == .ready) { EmptyView() }
-            SetupRow(title: "AI cleanup (optional)", detail: aiCleanupDetail,
-                     done: model.engines.aiCleanup.isAvailable) { EmptyView() }
+            SetupRow(title: "AI cleanup (optional)",
+                     detail: model.engines.aiCleanup.setupDetail(enabled: model.aiCleanup, cleanupRules: model.cleanupRules),
+                     done: model.engines.aiCleanup.setupDone(enabled: model.aiCleanup)) { EmptyView() }
             HStack {
                 Spacer()
                 Button("Check Again") { model.recheck() }
