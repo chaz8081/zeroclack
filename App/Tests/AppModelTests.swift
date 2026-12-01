@@ -190,27 +190,27 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .available })
         hub.checkAICleanup(prewarm: false)
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup()?.rules == true)
-        #expect(model.makeCleanup()?.model != nil)
+        #expect(model.makeCleanup(refines: true)?.rules == true)
+        #expect(model.makeCleanup(refines: true)?.model != nil)
         model.aiCleanup = false
-        #expect(model.makeCleanup()?.model == nil)
+        #expect(model.makeCleanup(refines: true)?.model == nil)
         model.cleanupRules = false
-        #expect(model.makeCleanup() == nil)
+        #expect(model.makeCleanup(refines: true) == nil)
     }
 
     @Test func unavailableAppleIntelligenceMeansRulesOnly() {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .unavailable("off") })
         hub.checkAICleanup(prewarm: false)
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup()?.model == nil)
-        #expect(model.makeCleanup()?.rules == true)
+        #expect(model.makeCleanup(refines: true)?.model == nil)
+        #expect(model.makeCleanup(refines: true)?.rules == true)
     }
 
     @Test func appleIntelligenceLoadsOnlyWhenAICleanupIsOn() async {
         var prewarms = 0
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
                             aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
-        let model = makeModel(engines: hub)
+        let model = makeModel(engines: hub, recognizer: ScriptedRecognizer(refines: true))
         model.aiCleanup = false
         model.checkAICleanup() // launch and Check Again
         #expect(hub.aiCleanup == .available)
@@ -230,6 +230,34 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
     }
 
+    @Test func appleOnlyDictationNeitherBuildsNorLoadsTheModel() async {
+        // Without pass 2 there are no segments for the model to clean (ADR-010).
+        var prewarms = 0
+        var cleanersMade = 0
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
+        hub.checkAICleanup(prewarm: false)
+        let model = AppModel(
+            defaults: store,
+            engines: hub,
+            permissions: Permissions(probe: { Permissions.Status(microphone: .granted, accessibility: true) }),
+            capture: FakeCapture(),
+            inserter: FakeInserter(outcome: .pasted),
+            stopDeadline: .milliseconds(1500),
+            makeRecognizer: { _ in ScriptedRecognizer(refines: false) },
+            makePanel: { [panel] _ in panel },
+            makeAICleaner: { cleanersMade += 1; return EchoCleaner() }
+        )
+        #expect(model.aiCleanup)
+        #expect(model.makeCleanup(refines: false)?.model == nil)
+        #expect(model.makeCleanup(refines: false)?.rules == true)
+        #expect(cleanersMade == 0)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(prewarms == 0)
+        #expect(cleanersMade == 0)
+    }
+
     @Test func aiCleanupToggleDoesNotLoadAnUnavailableModel() {
         var prewarms = 0
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
@@ -247,9 +275,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
                             aiAvailability: { availability.read() }, prewarmAI: {})
         hub.checkAICleanup(prewarm: false) // at launch
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup()?.model == nil)
+        #expect(model.makeCleanup(refines: true)?.model == nil)
         availability.isAvailable = true
-        #expect(model.makeCleanup()?.model != nil)
+        #expect(model.makeCleanup(refines: true)?.model != nil)
         #expect(hub.aiCleanup == .available)
     }
 

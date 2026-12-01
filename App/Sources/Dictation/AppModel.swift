@@ -260,10 +260,13 @@ final class AppModel {
     }
 
     /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010). Re-reads
-    /// Apple Intelligence's availability first: it may have become ready since launch.
-    func makeCleanup() -> CleanupPipeline? {
+    /// Apple Intelligence's availability first: it may have become ready since launch. The model
+    /// only cleans pass-2 segments, so a recognizer that doesn't `refine` (Apple only) gets the
+    /// rules alone, and the model is neither built nor loaded.
+    func makeCleanup(refines: Bool) -> CleanupPipeline? {
         engines.checkAICleanup(prewarm: false)
-        let model: (any TextCleaner)? = aiCleanup && engines.aiCleanup.isAvailable ? makeAICleaner() : nil
+        let useModel = refines && aiCleanup && engines.aiCleanup.isAvailable
+        let model: (any TextCleaner)? = useModel ? makeAICleaner() : nil
         guard cleanupRules || model != nil else { return nil }
         return CleanupPipeline(rules: cleanupRules, model: model)
     }
@@ -284,7 +287,7 @@ final class AppModel {
             }
             return
         }
-        let cleanup = makeCleanup()
+        let cleanup = makeCleanup(refines: recognizer.refines)
         guard session.start(with: recognizer, cleanup: cleanup) else {
             switch session.phase {
             case .finishing, .draining:
