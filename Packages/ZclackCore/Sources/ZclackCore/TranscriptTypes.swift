@@ -67,5 +67,15 @@ public struct TranscriptSnapshot: Sendable, Equatable {
 
     public var isEmpty: Bool { runs.isEmpty }
     /// The text that would be inserted now.
-    public var text: String { runs.map(\.text).joined(separator: " ") }
+    public var text: String { Self.join(runs.map(\.text)) }
+
+    /// Joins pieces of text with a space, except next to a line break.
+    static func join(_ pieces: [String]) -> String {
+        var result = ""
+        for piece in pieces where !piece.isEmpty {
+            if !result.isEmpty, result.last?.isNewline == false, piece.first?.isNewline == false { result += " " }
+            result += piece
+        }
+        return result
+    }
 }

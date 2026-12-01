@@ -2,9 +2,10 @@ import Foundation
 import Observation
 import Synchronization
 
+/// A segment's rules-cleaned text, for the model to refine.
 private struct CleanupJob: Sendable {
     let index: Int
-    let text: String
+    let base: String
 }
 
 /// Live audio for one session (the microphone, or a fake in tests).
@@ -120,15 +121,22 @@ public final class DictationSession {
         self.cleanup = (cleanup?.isActive ?? false) ? cleanup : nil
         cleanupInput = nil
         cleanupTask = nil
-        if let pipeline = self.cleanup {
+        // Rules apply to each segment as it arrives (see the event loop); only the model, which
+        // is slow, runs here. A model result replaces the rules text only if the model's output
+        // was used, so a slow, failed or cancelled model leaves the rules text in place.
+        if let pipeline = self.cleanup, pipeline.model != nil {
             let (jobs, input) = AsyncStream<CleanupJob>.makeStream()
             cleanupInput = input
             // One segment at a time, in order, so each sees the earlier segments' cleaned text.
             cleanupTask = Task { [weak self] in
                 for await job in jobs {
-                    guard let context = self?.cleanupContext(before: job.index, generation: current) else { return }
-                    let outcome = await pipeline.clean(job.text, context: context)
-                    guard let self, self.generation == current, self.acceptingEvents else { continue }
+                    // Stopped (or a newer session): start no more model work.
+                    guard !Task.isCancelled, self?.acceptingEvents == true,
+                          let context = self?.cleanupContext(before: job.index, generation: current)
+                    else { return }
+                    let outcome = await pipeline.refine(job.base, context: context)
+                    guard !Task.isCancelled, let self, self.generation == current, self.acceptingEvents else { return }
+                    guard outcome.source == .model else { continue }
                     self.merger.applyCleaned(index: job.index, text: outcome.text)
                     self.snapshot = self.merger.snapshot
                 }
@@ -149,11 +157,9 @@ public final class DictationSession {
                 guard let self else { return }
                 guard self.generation == current, self.acceptingEvents else { continue }
                 self.merger.apply(event)
+                let base = self.cleanRules(event)
                 self.snapshot = self.merger.snapshot
-                if case .pass2(let segment) = event,
-                   !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.cleanupInput?.yield(CleanupJob(index: segment.index, text: segment.text))
-                }
+                if let base { self.cleanupInput?.yield(base) }
             }
             self?.runEnded(generation: current)
         }
@@ -185,17 +191,38 @@ public final class DictationSession {
         // Nobody will see the rest of this run: stop its work. The session stays `.draining`
         // (refusing restarts) until the run actually ends.
         if !finished { runTask.cancel() }
-        var text = merger.snapshot.text
-        // One rules pass over everything: pass-1-only words and seams between segments. Idempotent
-        // on text already cleaned.
-        if cleanup?.rules == true { text = RuleCleaner.clean(text) }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = finalText()
         let outcome: InsertionOutcome? = text.isEmpty ? nil : await inserter.insert(text)
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil)
         lastResult = result
         phase = runFinished ? .idle : .draining
         return result
+    }
+
+    /// For a non-empty pass-2 segment with cleanup on: applies the rules to it at once, and
+    /// returns the model job to queue (nil when there is no model, so `cleanupInput` is nil).
+    private func cleanRules(_ event: TranscriptEvent) -> CleanupJob? {
+        guard case .pass2(let segment) = event, let pipeline = cleanup,
+              !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let context = CleanupContext(previousText: merger.contextBefore(segmentIndex: segment.index))
+        let base = pipeline.rulesOnly(segment.text, context: context).text
+        if pipeline.rules { merger.applyCleaned(index: segment.index, text: base) }
+        return CleanupJob(index: segment.index, base: base)
+    }
+
+    /// The text to insert: one rules pass over everything (pass-1-only words, seams between
+    /// segments; idempotent on text already cleaned), trimmed. The snapshot is set to match, so
+    /// a kept panel shows exactly the text that was inserted or copied.
+    private func finalText() -> String {
+        var text = merger.snapshot.text
+        if cleanup?.rules == true { text = RuleCleaner.clean(text) }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text != snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            snapshot = text.isEmpty ? .empty : TranscriptSnapshot(runs: [.init(text: text, style: .confirmed)])
+        }
+        return text
     }
 
     private func cleanupContext(before index: Int, generation current: Int) -> CleanupContext? {
@@ -215,7 +242,7 @@ public final class DictationSession {
             cleanupInput?.finish()
             cleanupTask?.cancel()
             let result = DictationResult(
-                text: merger.snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                text: finalText(),
                 outcome: nil,
                 hitDeadline: false,
                 failure: failure.value ?? "Speech recognition stopped unexpectedly."

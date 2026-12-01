@@ -316,7 +316,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         }
         #expect(message.hasSuffix("The text was not inserted."))
         #expect(!model.hasPendingAutoHide)
-        #expect(model.session.lastResult?.text == "hello world")
+        #expect(model.session.lastResult?.text == "Hello world") // the final rules pass runs on an unexpected end too
     }
 
     @Test func pipelineFailureWithoutTextShowsANotice() async {
