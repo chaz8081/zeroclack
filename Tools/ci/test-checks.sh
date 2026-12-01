@@ -91,8 +91,25 @@ printf 'int main(void){return 0;}\n' >"$WORK/tool.c"
 xcrun clang "$WORK/tool.c" -o "$WORK/tool"
 printf 'void WhisperKitPlanted(void){}\nint main(void){WhisperKitPlanted();return 0;}\n' >"$WORK/planted.c"
 xcrun clang "$WORK/planted.c" -o "$WORK/planted"
-printf 'void PrivateCloudComputeStub(void);\nint main(void){PrivateCloudComputeStub();return 0;}\n' >"$WORK/cloud.c"
+# A stub as large as the real app: its `nm -u` output exceeds a pipe buffer (64 KB), so a check
+# that pipes nm into `grep -q` under pipefail would see nm die of SIGPIPE and pass it. nm sorts by
+# name, so _PrivateCloudComputeStub comes before the 8000 _pad_N symbols.
+PADS=8000
+{ i=0; while [[ $i -lt $PADS ]]; do echo "extern void pad_$i(void);"; i=$((i + 1)); done
+  echo "void PrivateCloudComputeStub(void);"
+  echo "int main(void){"
+  i=0; while [[ $i -lt $PADS ]]; do echo "pad_$i();"; i=$((i + 1)); done
+  echo "PrivateCloudComputeStub();return 0;}"; } >"$WORK/cloud.c"
 xcrun clang -arch arm64 -Wl,-undefined,dynamic_lookup "$WORK/cloud.c" -o "$WORK/cloud"
+xcrun nm -u "$WORK/cloud" >"$WORK/cloud-nm.txt" || { echo "FAIL  nm failed on the Private Cloud Compute stub"; exit 1; }
+CLOUD_NM_BYTES="$(wc -c <"$WORK/cloud-nm.txt" | tr -d ' ')"
+if [[ "$CLOUD_NM_BYTES" -le 65536 ]] || ! grep -q "_PrivateCloudComputeStub" "$WORK/cloud-nm.txt"; then
+  echo "FAIL  Private Cloud Compute stub too small to reproduce the real app ($CLOUD_NM_BYTES bytes of nm -u)"; exit 1
+fi
+echo "PASS  Private Cloud Compute stub has $CLOUD_NM_BYTES bytes of nm -u output, like the real app"
+# A string reference only: no PrivateCloudCompute symbol for nm to list.
+printf '#include <stdio.h>\nint main(void){puts("PrivateCloudComputeLanguageModel");return 0;}\n' >"$WORK/cloud-string.c"
+xcrun clang -arch arm64 "$WORK/cloud-string.c" -o "$WORK/cloud-string"
 
 copy_app Nested
 mkdir "$WORK/Nested.app/Contents/Helpers"
@@ -115,7 +132,9 @@ rename_exe RenamedPlanted "$WORK/planted"
 expect_fail "renamed executable containing WhisperKit code" "WhisperKit code linked" "$PRIVACY" "$WORK/RenamedPlanted.app"
 
 rename_exe RenamedCloud "$WORK/cloud"
-expect_fail "renamed executable referencing Private Cloud Compute" "executable references Private Cloud Compute" "$PRIVACY" "$WORK/RenamedCloud.app"
+expect_fail "executable referencing Private Cloud Compute, with 64 KB+ of nm -u output" "executable references Private Cloud Compute \(arm64\)" "$PRIVACY" "$WORK/RenamedCloud.app"
+rename_exe CloudString "$WORK/cloud-string"
+expect_fail "executable naming Private Cloud Compute in a string only" "executable contains the string PrivateCloudCompute" "$PRIVACY" "$WORK/CloudString.app"
 
 copy_app MissingExe
 rm "$WORK/MissingExe.app/Contents/MacOS/Zclack"
@@ -132,11 +151,15 @@ awk '/End XCSwiftPackageProductDependency section/ {
 expect_fail "extra package product in the project" "not in the allowlist: FluidModelDownload" \
   env ZCLACK_PBXPROJ="$WORK/extra.pbxproj" "$PRIVACY" "$APP"
 
-grep -v "productName = AppleSpeechEngine;" "$PBXPROJ" >"$WORK/missing.pbxproj"
-expect_fail "package product missing from the project" "package product dependency without productName|expected package product: AppleSpeechEngine" \
+# The dependency stays, pointing at another allowed product, so only the missing one can fail.
+sed 's/productName = AppleSpeechEngine;/productName = ZclackCore;/' "$PBXPROJ" >"$WORK/missing.pbxproj"
+expect_fail "package product missing from the project" "expected package product: AppleSpeechEngine" \
   env ZCLACK_PBXPROJ="$WORK/missing.pbxproj" "$PRIVACY" "$APP"
 
-LINK_LIST="$(find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList | head -1)"
+# To a file, not `find | head`: under pipefail, head exiting early can kill find with SIGPIPE.
+find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList >"$WORK/link-lists.txt" \
+  || { echo "FAIL  cannot search build/DerivedData for Zclack.LinkFileList"; exit 1; }
+LINK_LIST="$(head -1 "$WORK/link-lists.txt")"
 [[ -n "$LINK_LIST" ]] || { echo "FAIL  no Release Zclack.LinkFileList to copy"; exit 1; }
 { cat "$LINK_LIST"; echo "$ROOT/build/DerivedData/Build/Products/Release/WhisperKit.o"; } >"$WORK/whisper.LinkFileList"
 expect_fail "WhisperKit in the Release link inputs" "spike-only code in Release link inputs" \
@@ -161,8 +184,8 @@ expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard writ
 expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
   env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
 
-grep -v "productName = AppleIntelligenceEngine;" "$PBXPROJ" >"$WORK/missing-ai.pbxproj"
-expect_fail "Apple Intelligence product missing from the project" "package product dependency without productName|expected package product: AppleIntelligenceEngine" \
+sed 's/productName = AppleIntelligenceEngine;/productName = ZclackCore;/' "$PBXPROJ" >"$WORK/missing-ai.pbxproj"
+expect_fail "Apple Intelligence product missing from the project" "expected package product: AppleIntelligenceEngine" \
   env ZCLACK_PBXPROJ="$WORK/missing-ai.pbxproj" "$PRIVACY" "$APP"
 
 echo "--- privacy: on-device AI"
@@ -170,6 +193,14 @@ cp -R "$ROOT/App/Sources" "$WORK/cloud-src"
 printf 'let model = PrivateCloudComputeLanguageModel()\n' >"$WORK/cloud-src/PlantedCloud.swift"
 expect_fail "source names Private Cloud Compute" "Private Cloud Compute referenced in sources" \
   env ZCLACK_CLOUD_SCAN_ROOTS="$WORK/cloud-src" "$PRIVACY" "$APP"
+expect_fail "missing source scan root" "cannot scan sources for Private Cloud Compute" \
+  env ZCLACK_CLOUD_SCAN_ROOTS="$ROOT/App/Sources $WORK/no-such-sources" "$PRIVACY" "$APP"
+mkdir "$WORK/unreadable-src"
+printf 'let model = PrivateCloudComputeLanguageModel()\n' >"$WORK/unreadable-src/Hidden.swift"
+chmod 000 "$WORK/unreadable-src"
+expect_fail "unreadable source scan root" "cannot scan sources for Private Cloud Compute" \
+  env ZCLACK_CLOUD_SCAN_ROOTS="$ROOT/App/Sources $WORK/unreadable-src" "$PRIVACY" "$APP"
+chmod 755 "$WORK/unreadable-src"
 
 echo "--- licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"

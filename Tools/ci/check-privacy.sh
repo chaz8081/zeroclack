@@ -5,7 +5,8 @@
 # build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
 # Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256),
-# ZCLACK_CLOUD_SCAN_ROOTS (space-separated source directories scanned for Private Cloud Compute).
+# ZCLACK_CLOUD_SCAN_ROOTS (space-separated source directories scanned for Private Cloud Compute;
+# each must exist and be readable).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -123,7 +124,12 @@ for arch in $ARCHS; do
   if ! xcrun nm -arch "$arch" "$BIN" >"$WORK/nm.txt"; then
     fail "nm failed on $BIN ($arch)"; continue
   fi
-  if grep -qi "whisperkit" "$WORK/nm.txt"; then fail "WhisperKit code linked into the app ($arch)"; else pass "no WhisperKit code linked ($arch)"; fi
+  rc=0; grep -qi "whisperkit" "$WORK/nm.txt" || rc=$?
+  case $rc in
+    0) fail "WhisperKit code linked into the app ($arch)" ;;
+    1) pass "no WhisperKit code linked ($arch)" ;;
+    *) fail "cannot read nm output for $BIN ($arch)" ;;
+  esac
 done
 
 # Link inputs. Spike-only code (WhisperKit, the dev model downloader) is kept out by what the
@@ -180,20 +186,39 @@ done
 
 # Apple Intelligence runs on this Mac only (ADR-010). Private Cloud Compute would send prompts
 # off the Mac, so no source may name it and the executable must not reference it.
-CLOUD_SCAN_ROOTS="${ZCLACK_CLOUD_SCAN_ROOTS:-$ROOT/App/Sources $ROOT/Packages/ZclackCore/Sources $ROOT/Packages/ZclackEngines/Sources}"
+# The spike's evaluation code must use the on-device model only too.
+CLOUD_SCAN_ROOTS="${ZCLACK_CLOUD_SCAN_ROOTS:-$ROOT/App/Sources $ROOT/Packages/ZclackCore/Sources $ROOT/Packages/ZclackEngines/Sources $ROOT/Tools/spike/Sources}"
+# grep exits 0 on a match, 1 on none, and >1 when a root is missing or unreadable: only 1 passes.
+rc=0
 # shellcheck disable=SC2086  # word-split the roots into arguments
-if hits="$(grep -rIl "PrivateCloudCompute" $CLOUD_SCAN_ROOTS 2>/dev/null)" && [[ -n "$hits" ]]; then
-  echo "$hits" | sed 's/^/      /'
-  fail "Private Cloud Compute referenced in sources"
-else
-  pass "no source references Private Cloud Compute"
-fi
+grep -rIl "PrivateCloudCompute" $CLOUD_SCAN_ROOTS >"$WORK/cloud-src.txt" 2>"$WORK/cloud-src.err" || rc=$?
+sed 's/^/      /' "$WORK/cloud-src.txt" "$WORK/cloud-src.err"
+case $rc in
+  0) fail "Private Cloud Compute referenced in sources" ;;
+  1) pass "no source references Private Cloud Compute" ;;
+  *) fail "cannot scan sources for Private Cloud Compute (grep exit $rc; roots: $CLOUD_SCAN_ROOTS)" ;;
+esac
+# nm's output goes to a file, never into `grep -q` through a pipe: under pipefail, grep -q exits
+# at the first match, nm dies of SIGPIPE writing the rest, and the pipeline reads as "no match".
 CLOUD_FAIL=0
 for arch in $ARCHS; do
-  if xcrun nm -arch "$arch" -u "$BIN" 2>/dev/null | grep -q "PrivateCloudCompute"; then
-    fail "executable references Private Cloud Compute ($arch)"; CLOUD_FAIL=1
+  if ! xcrun nm -arch "$arch" -u "$BIN" >"$WORK/nm-undefined-$arch.txt"; then
+    fail "nm -u failed on $BIN ($arch)"; CLOUD_FAIL=1; continue
   fi
+  rc=0; grep -q "PrivateCloudCompute" "$WORK/nm-undefined-$arch.txt" || rc=$?
+  case $rc in
+    0) fail "executable references Private Cloud Compute ($arch)"; CLOUD_FAIL=1 ;;
+    1) ;;
+    *) fail "cannot read nm -u output for $BIN ($arch)"; CLOUD_FAIL=1 ;;
+  esac
 done
+# String references too (type names, selectors, dlsym names), in every slice.
+rc=0; grep -aq "PrivateCloudCompute" "$BIN" || rc=$?
+case $rc in
+  0) fail "executable contains the string PrivateCloudCompute"; CLOUD_FAIL=1 ;;
+  1) ;;
+  *) fail "cannot read $BIN to scan for Private Cloud Compute"; CLOUD_FAIL=1 ;;
+esac
 [[ $CLOUD_FAIL == 0 ]] && pass "executable does not reference Private Cloud Compute"
 
 # Bundled models: exactly the files in Tools/models/models.sha256, each with its recorded hash
