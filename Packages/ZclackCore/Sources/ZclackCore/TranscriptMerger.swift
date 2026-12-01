@@ -17,6 +17,7 @@ public struct TranscriptMerger: Sendable {
     private var finalEnd: TimeInterval = 0
     private var volatileWords: [TimedWord] = []
     private var segments: [Int: ConfirmedSegment] = [:]
+    private var cleaned: [Int: String] = [:]
 
     public init(pass1FinalIsConfirmed: Bool) {
         self.pass1FinalIsConfirmed = pass1FinalIsConfirmed
@@ -35,6 +36,23 @@ public struct TranscriptMerger: Sendable {
         }
     }
 
+    /// Pass-3 text for a segment; shown and inserted in place of its pass-2 text.
+    public mutating func applyCleaned(index: Int, text: String) {
+        guard segments[index] != nil else { return }
+        cleaned[index] = text
+    }
+
+    /// The (cleaned, where available) text of the segments before `segmentIndex`, at most the last
+    /// `maxCharacters` characters: context for cleaning that segment.
+    public func contextBefore(segmentIndex index: Int, maxCharacters: Int = 300) -> String {
+        let text = segments.values
+            .filter { $0.index < index }
+            .sorted { $0.index < $1.index }
+            .map { cleaned[$0.index] ?? $0.text }
+            .joined(separator: " ")
+        return String(text.suffix(maxCharacters))
+    }
+
     /// The run finished before the stop deadline: nothing will refine the remaining words, so
     /// all of them render as confirmed. The text does not change.
     public mutating func finalize() {
@@ -51,7 +69,7 @@ public struct TranscriptMerger: Sendable {
 
         var pieces = ordered.map {
             Piece(
-                start: $0.coverage.start, end: $0.coverage.end, tokens: Self.tokens($0.text),
+                start: $0.coverage.start, end: $0.coverage.end, tokens: Self.tokens(cleaned[$0.index] ?? $0.text),
                 style: .confirmed, isSegment: true)
         }
         for word in finalWords where !Self.isCovered(word, by: ordered) {
@@ -116,7 +134,7 @@ public struct TranscriptMerger: Sendable {
     }
 
     private static func tokens(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(String.init)
+        text.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
     }
 
     private static func isCovered(_ word: TimedWord, by segments: [ConfirmedSegment]) -> Bool {
