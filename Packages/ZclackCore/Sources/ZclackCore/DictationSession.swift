@@ -199,14 +199,3 @@ private final class RunFailure: Sendable {
     func record(_ error: any Error) { message.withLock { $0 = String(describing: error) } }
     var value: String? { message.withLock { $0 } }
 }
-
-private final class Once: Sendable {
-    private let claimed = Mutex(false)
-    /// True the first time only.
-    func claim() -> Bool {
-        claimed.withLock { flag in
-            defer { flag = true }
-            return !flag
-        }
-    }
-}
