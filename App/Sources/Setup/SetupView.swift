@@ -22,6 +22,9 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
             window.title = "Set Up zclack"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.hidesOnDeactivate = false
+            // Follow the user to the active Space (System Settings may open on another one).
+            window.collectionBehavior = [.moveToActiveSpace]
             window.delegate = self
             window.center() // once: later shows keep wherever the user moved it
             self.window = window
@@ -40,7 +43,13 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                self?.model.permissions.refresh()
+                guard let self else { return }
+                let before = (self.model.permissions.microphone, self.model.permissions.accessibility)
+                self.model.permissions.refresh()
+                let after = (self.model.permissions.microphone, self.model.permissions.accessibility)
+                // A permission changed in System Settings: bring the checklist back into view
+                // (without activating zclack) so the user sees the result after closing Settings.
+                if before != after { self.window?.orderFrontRegardless() }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
