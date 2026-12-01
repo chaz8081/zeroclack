@@ -25,17 +25,20 @@ struct SplitMix64: RandomNumberGenerator {
     static let commands = ["new line", "New line", "new paragraph", "New paragraph"]
     static let punctuation = [",", ".", "?", "!", ":", ";", "...", "\n"]
     static let others = ["i", "i'm", "3", "5", "3.5", "$5", "Sam", "Priya", "June", "Dr.", "(i)"]
+    static let openers = ["so yeah", "So yeah", "so basically", "So basically", "okay so", "Okay so", "ok so",
+                          "so um", "So uh", "yeah so", "Alright so", "basically,", "Basically,", "so like,"]
 
     static func randomText(_ rng: inout SplitMix64) -> String {
         let count = Int.random(in: 1...14, using: &rng)
         var text = ""
         for _ in 0..<count {
             let token: String
-            switch Int.random(in: 0..<10, using: &rng) {
+            switch Int.random(in: 0..<11, using: &rng) {
             case 0...2: token = words.randomElement(using: &rng)!
             case 3...4: token = fillers.randomElement(using: &rng)!
             case 5: token = commands.randomElement(using: &rng)!
             case 6...7: token = punctuation.randomElement(using: &rng)!
+            case 8: token = openers.randomElement(using: &rng)!
             default: token = others.randomElement(using: &rng)!
             }
             // Punctuation is usually attached, sometimes spaced; words always spaced.
