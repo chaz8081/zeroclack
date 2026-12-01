@@ -80,8 +80,10 @@ the shipped binary.
 
 One actor per pass, connected by `AsyncStream`. Pass 2 and pass 3 run on their own tasks and
 can never stall pass 1. On stop, the session waits at most 1.5 s for outstanding pass-2 work,
-then falls back to pass-1 finalized text for any unconfirmed segment. Pass 3 has an 800 ms
-budget per segment; on timeout the uncleaned text is used.
+then falls back to pass-1 finalized text for any unconfirmed segment. Pass 3's model has a
+budget per segment of 800 ms plus 10 ms per word beyond 40, at most 2 s; on timeout the
+rules-cleaned text is used. On stop, the session waits at most 0.8 s more for pass-3 model work
+(ADR-010).
 
 ### 3.4 Insertion
 
@@ -121,7 +123,8 @@ Hotkey down → Session.start
               ─> ConfirmedSegment ─> Pass3 TextCleaner ─> CleanedSegment   │
   TranscriptStore <────────────────────────────────────────────────────────┘
        └─> snapshots ─> floating panel
-Hotkey up / toggle → flush last segment → wait ≤ 1.5 s → join cleaned text → Inserter
+Hotkey up / toggle → flush last segment → wait ≤ 1.5 s (+ ≤ 0.8 s for cleanup) → join cleaned
+text → final rules pass → Inserter
 ```
 
 ### 4.1 Segment states
@@ -140,13 +143,19 @@ or times out leaves the segment at its best available text.
 
 ### 4.3 Cleanup contract (pass 3)
 
-1. Deterministic rules first: capitalization, spacing, filler removal ("um", "uh",
-   "you know" as a standalone filler), spoken punctuation ("comma", "period", "new line").
-2. Optional LLM (Apple Foundation Models first; MLX model only if needed and license-cleared)
-   with a strict "minimal edits, never change meaning" prompt.
-3. LLM output is rejected, falling back to rules output, if it changes more than ~15% of
-   tokens, or adds/drops any number, proper noun, or negation.
-4. Cleanup is toggleable (rules and LLM separately) and never blocks passes 1–2.
+1. Deterministic rules first: capitalization, spacing, filler removal ("um", "uh", "erm",
+   "hmm", "you know" as a standalone filler, and filler openers such as "so yeah" or "okay so"
+   at the start of a sentence). Spoken punctuation is limited to "new line" / "new paragraph",
+   and only when said as their own phrase (standalone, at a pause or after punctuation); other
+   punctuation comes from the recognizers.
+2. Optional LLM: Apple Foundation Models' on-device `SystemLanguageModel` only, never Private
+   Cloud Compute, with a strict "minimal edits, never change meaning" prompt (ADR-010).
+3. LLM output is rejected, falling back to rules output, if it changes more than 35% of words
+   ("Tidy", ADR-010), adds or drops any number, name or negation, changes the line breaks, or
+   is empty or much longer.
+4. Two-phase, per segment: the rules apply to each pass-2 segment as it arrives, and the model
+   refines it afterwards in the background. On stop, a final rules pass runs over the whole text.
+5. Cleanup is toggleable (rules and LLM separately) and never blocks passes 1–2.
 
 ## 5. UI
 
@@ -222,7 +231,8 @@ in `DECISIONS.md`.
 
 - The built app's signature is valid, its entitlements are exactly App Sandbox and audio input (an allowlist; any other key fails), hardened runtime is on, and the bundle holds no code besides the main executable (ADR-008).
 - Every library the app executable links (`otool -L`, every architecture) is under `/System/Library/` or `/usr/lib/`.
-- The app links only the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine` and `FluidAudioEngine` package products, and no WhisperKit or `FluidModelDownload` object is in its Release link inputs.
+- The app links exactly five package products, `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`, and no WhisperKit or `FluidModelDownload` object is in its Release link inputs.
+- No source (app, packages, spike) names Private Cloud Compute, and the executable references it neither as a symbol (`nm -u`) nor as a string; the check fails closed on tool errors (ADR-010).
 - The app calls `FluidOffline.enforce()` at launch (ADR-007, option a); an app-hosted test confirms offline mode is on after launch.
 - Every remote package in each committed `Package.resolved` and in the app's own package resolution has a `THIRD_PARTY_LICENSES.md` row with the same source URL.
 - The app's bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256.
@@ -235,7 +245,7 @@ To be formally re-verified and recorded at adoption.
 | Component | License observed | Status |
 |---|---|---|
 | Apple Speech / SpeechAnalyzer | Apple system framework | OK |
-| Apple Foundation Models | Apple system framework + Apple acceptable-use requirements | OK; review terms before shipping |
+| Apple Foundation Models | Apple system framework + Apple acceptable-use requirements | Adopted, on-device `SystemLanguageModel` only (ADR-010); review terms before shipping |
 | FluidAudio (code) | Apache-2.0 | OK |
 | Parakeet TDT 0.6B v3 (weights) | CC-BY-4.0 (NVIDIA card); FluidAudio CoreML card shows conflicting tags | Owner-approved exception |
 | Silero VAD (CoreML via FluidAudio) | to verify (upstream believed MIT) | Verify in spike |

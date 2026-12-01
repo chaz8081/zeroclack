@@ -15,6 +15,7 @@ its source. Rendered in the app's Acknowledgements view.
 | Parakeet TDT 0.6B v3 weights (CoreML conversion by FluidInference) | HF main @ 7dd20fe6b1797d35f5e3307e8b1732d9a178edfe (`FluidInference/parakeet-tdt-0.6b-v3-coreml`); upstream `nvidia/parakeet-tdt-0.6b-v3` @ 541d1f99c6b0c3cd0b11a95167540bb8edefd82b | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 | CC-BY-4.0 (ADR-005) | Yes: bundled in Contents/Resources/Models (ADR-004, ADR-009) | 2026-11-29 |
 | Silero VAD weights (CoreML conversion by FluidInference) | HF main @ b419383c55c110e2c9271fa6ee0ea83d03c70d96 (`FluidInference/silero-vad-coreml`) | https://github.com/snakers4/silero-vad | MIT | Yes: bundled in Contents/Resources/Models (ADR-004, ADR-009) | 2026-11-29 |
 | Whisper weights (CoreML conversion by Argmax) | HF main @ 0f63a7800b00dd0226abd051b906c246e1907482 (`argmaxinc/whisperkit-coreml`) | https://github.com/openai/whisper | MIT | No (spike only; not linked into the app) | 2026-11-29 |
+| Apple FoundationModels (Apple system framework) | macOS 26+ SDK (Xcode 27.2) | Apple macOS SDK | Apple system framework | Yes (on-device `SystemLanguageModel` only, never Private Cloud Compute; ADR-010) | 2026-11-30 |
 | LibriSpeech test-clean (50 utterances) | openslr 12 | https://www.openslr.org/12 | CC-BY-4.0 | No (dev test data, not committed) | 2026-11-29 |
 
 ### Verification notes

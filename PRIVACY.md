@@ -6,8 +6,9 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 
 ## What zclack promises
 
-- **Your audio and text never leave your Mac.** Speech recognition runs entirely on this computer.
+- **Your audio and text never leave your Mac.** Speech recognition and text cleanup run entirely on this computer.
 - **zclack cannot connect to the internet.** It runs in Apple's App Sandbox without the network permission, so macOS blocks every network connection zclack itself makes. zclack's own code never downloads, uploads, or checks for updates: the model downloader zclack's developers use lives only in the developer tools, and the app you run contains no download routine of zclack's own. One library zclack uses (FluidAudio) contains its own model downloader. zclack switches it off at launch, and the sandbox would block it anyway.
+- **AI cleanup stays on your Mac.** When AI cleanup is on, zclack asks Apple Intelligence's on-device model to tidy each stretch of text. zclack never uses Apple's Private Cloud Compute, so the text isn't sent to Apple's servers, and the privacy check fails the build if any of zclack's code or the app itself references it. Turn it off in the menu (**AI Cleanup (Apple Intelligence)**); **Clean Up Text** turns off the rule-based tidy-up too.
 - **No tracking.** No analytics, telemetry, crash-reporting services, or advertising identifiers.
 - **Models stay local.** zclack never fetches models itself. The Parakeet speech model and the Silero voice-activity model ship inside the app, and the project's privacy check confirms the bundled files match a published list of fingerprints (`Tools/models/models.sha256`). *(planned)* Models you import will be copied into the app's own folder and checked against known fingerprints.
 - **Apple's speech model is downloaded by macOS, and only if you agree.** zclack uses Apple's on-device speech recognizer. If macOS doesn't have the English model yet, zclack's setup window asks first. macOS (not zclack) then downloads it from Apple once and keeps it for zclack's use. After that, everything works offline.
@@ -17,9 +18,10 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 
 1. Audio from your microphone is held in memory only while you are dictating. macOS shows its microphone indicator during that time.
 2. Apple's on-device recognizer shows live text in a small panel. The Parakeet model then refines each sentence.
-3. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
-4. If a password field is active (macOS secure input), zclack never pastes. The text stays in the panel for you to copy or dismiss.
-5. The audio is discarded. Your audio and text are never written to disk.
+3. If cleanup is on, zclack's rules tidy each refined sentence, and the whole text once more when you finish (filler words like "um", spacing, capitals, spoken "new line" and "new paragraph"). Then, if AI cleanup is on, Apple Intelligence on this Mac removes false starts and repeated words. Its result is used only if it keeps your numbers, names and negations and changes little; otherwise the rules' text is used.
+4. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
+5. If a password field is active (macOS secure input), zclack never pastes. The text stays in the panel for you to copy or dismiss.
+6. The audio is discarded. Your audio and text are never written to disk.
 
 ## Permissions
 
@@ -32,7 +34,7 @@ In copy-only mode, and when you press Copy in the panel, the text is placed on t
 
 - See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, and confirming that every clipboard write in the source is kept to this Mac.
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
 - Watch network activity with any network monitor. zclack opens no connections.
 
 Third-party code and models used by zclack, and their licenses, are listed in the app under **Acknowledgements** and in `THIRD_PARTY_LICENSES.md`.

@@ -2,13 +2,13 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, paste). Text cleanup, history and model import are next.
+Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste). History and model import are next.
 
 ## How it works
 
 - Pass 1 (live): Apple `SpeechAnalyzer` streams gray hypothesis text.
 - Pass 2 (revision): Silero VAD closes each utterance, and Parakeet TDT 0.6B v3 (via FluidAudio) re-transcribes it as confirmed text.
-- Pass 3 (cleanup): punctuation, casing and filler removal (planned).
+- Pass 3 (cleanup): rules remove fillers ("um", "so yeah"), fix spacing and capitals, and turn a spoken "new line" or "new paragraph" into a line break, as each segment arrives. Then, if available and on, Apple Intelligence's on-device model removes false starts and restarts, kept only when a guard confirms it changed little and kept every number, name and negation. Never Private Cloud Compute. See ADR-010 in [DECISIONS.md](DECISIONS.md) and [docs/cleanup/2026-11-30-eval.md](docs/cleanup/2026-11-30-eval.md).
 
 The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/report.md) and ADR-008 in [DECISIONS.md](DECISIONS.md).
 
@@ -18,8 +18,8 @@ The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/
 |---|---|
 | `App/` | macOS menu-bar app (SwiftUI), generated into an Xcode project by XcodeGen |
 | `Packages/ZclackCore` | UI-independent pipeline logic and audio I/O |
-| `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
-| `Tools/spike` | Evaluation harness used to choose the speech stack |
+| `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), Apple Intelligence (on-device text cleanup), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
+| `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
 | `Tools/axprobe` | Text-insertion probe (sandboxed vs not) |
 | `Tools/ci` | Privacy and license checks |
 | `docs/` | Design spec, plans, spike report |
@@ -50,6 +50,7 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
 1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself. On macOS 27 the Accessibility list is System Settings → Privacy & Security → **Device Control and Data Access** (called **Accessibility** on older macOS). **Allow…** adds zclack to that list and shows macOS's prompt; turn zclack on there. If zclack is not listed, click **+** below the list, choose the `Zclack.app` you run (`Tools/ci/build-app.sh` prints its path; Xcode builds are under `build/DerivedData/Build/Products/Debug` or Xcode's own DerivedData folder), and turn it on.
 2. Hold ⌃⌥Space and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS's input-source shortcut also uses ⌃⌥Space, zclack's menu tells you how to turn it off.
 3. Release to paste the text into the app you were typing in. The menu-bar icon switches between hold-to-talk and press-to-toggle.
+4. The menu has two cleanup toggles, both on by default: **Clean Up Text** (the rules) and **AI Cleanup (Apple Intelligence)** (the on-device model; disabled when Apple Intelligence is unavailable on this Mac). After you release and the speech models finish, zclack waits at most 0.8 s for AI cleanup still running; anything later keeps the rules' text.
 
 ## Stable local signing
 
@@ -78,7 +79,7 @@ Tools/ci/run-all.sh
 This builds the Release app once, then runs:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
-- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox and audio input, both on (any other key, including any network entitlement, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends only on the `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine` package products, and its Release link inputs contain no WhisperKit or dev-downloader code; no source or executable references Private Cloud Compute (Apple Intelligence stays on this Mac); the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`; and the bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files).
+- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox and audio input, both on (any other key, including any network entitlement, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends on exactly five package products (`ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`), and its Release link inputs contain no WhisperKit or dev-downloader code; no source (app, packages, spike) names Private Cloud Compute and the executable references it neither as a symbol nor as a string, every architecture (Apple Intelligence stays on this Mac; the check fails if a tool fails); the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`; and the bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files).
 - **License check** (`Tools/ci/check-licenses.sh`): every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
 - **Check self-test** (`Tools/ci/test-checks.sh`): plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 
