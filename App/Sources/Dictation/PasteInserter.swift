@@ -8,7 +8,8 @@ import ZclackCore
 protocol InsertionEnvironment {
     /// A password field (or similar) has turned on secure event input.
     var isSecureInputActive: Bool { get }
-    /// zclack may post keyboard events (the Accessibility permission).
+    /// zclack may post keyboard events (the Accessibility permission: Device Control and Data
+    /// Access on macOS 27).
     var canPostEvents: Bool { get }
     /// Waits until no modifier keys are held (the hotkey's ⌃⌥), or until `timeout`.
     /// Returns true if they were released, false if some are still held.
@@ -221,7 +222,7 @@ enum PasteKey {
 @MainActor
 struct SystemInsertionEnvironment: InsertionEnvironment {
     var isSecureInputActive: Bool { IsSecureEventInputEnabled() }
-    var canPostEvents: Bool { AXIsProcessTrusted() }
+    var canPostEvents: Bool { Permissions.canPostEvents() } // the same check the setup window shows
 
     func waitForModifierRelease(timeout: Duration) async -> Bool {
         let held: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]

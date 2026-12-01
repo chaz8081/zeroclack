@@ -24,7 +24,7 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 ## Permissions
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.
-- **Accessibility:** to paste the text into the app you are using (zclack sends ⌘V). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
+- **Device Control and Data Access (Accessibility on older macOS):** to paste the text into the app you are using (zclack sends ⌘V; this is the right to post keyboard events). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
 
 In copy-only mode, and when you press Copy in the panel, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
 

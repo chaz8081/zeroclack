@@ -5,6 +5,9 @@ import Observation
 import ZclackAudio
 
 /// Microphone and Accessibility status and requests.
+///
+/// "Accessibility" here is the right to post keyboard events (zclack sends ⌘V). macOS 27 lists
+/// it under Privacy & Security → Device Control and Data Access (Accessibility on older macOS).
 @MainActor
 @Observable
 final class Permissions {
@@ -21,10 +24,19 @@ final class Permissions {
     private(set) var microphone: Microphone = .notDetermined
     private(set) var accessibility = false
     private let probe: @MainActor () -> Status
+    private let requestPostEventAccess: @MainActor () -> Void
 
-    /// `probe` reads the current status: macOS's by default, a fixed one in tests.
-    init(probe: (@MainActor () -> Status)? = nil) {
+    /// `probe` reads the current status and `requestPostEventAccess` asks macOS for the
+    /// Accessibility right: the system's by default, fakes in tests.
+    init(probe: (@MainActor () -> Status)? = nil, requestPostEventAccess: (@MainActor () -> Void)? = nil) {
         self.probe = probe ?? Self.systemStatus
+        self.requestPostEventAccess = requestPostEventAccess ?? Self.requestSystemPostEventAccess
+    }
+
+    /// zclack may post ⌘V. The post-event right is what pasting needs; an Accessibility grant
+    /// (AX trust) from an older macOS also allows it.
+    nonisolated static func canPostEvents() -> Bool {
+        CGPreflightPostEventAccess() || AXIsProcessTrusted()
     }
 
     static func systemStatus() -> Status {
@@ -33,7 +45,7 @@ final class Permissions {
         case .notDetermined: .notDetermined
         default: .denied
         }
-        return Status(microphone: microphone, accessibility: AXIsProcessTrusted())
+        return Status(microphone: microphone, accessibility: canPostEvents())
     }
 
     /// Cheap enough to call before every decision. Assigns only changes, so polling does not
@@ -49,15 +61,27 @@ final class Permissions {
         refresh()
     }
 
-    /// Shows macOS's Accessibility prompt, which sends the user to System Settings. zclack needs
-    /// it only to send ⌘V.
+    /// Asks macOS for the right to post keyboard events, which zclack needs only to send ⌘V,
+    /// then re-reads the status.
     func requestAccessibility() {
-        // The literal value of kAXTrustedCheckOptionPrompt (a global var, not concurrency-safe in Swift 6).
-        accessibility = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        requestPostEventAccess()
+        refresh()
+    }
+
+    /// Adds zclack to Device Control and Data Access (Accessibility) and shows macOS's prompt,
+    /// which sends the user to System Settings. `AXIsProcessTrustedWithOptions` with its prompt
+    /// did not list the sandboxed app on macOS 27; it is not called as well, because a second
+    /// system prompt for the same switch would only confuse.
+    static func requestSystemPostEventAccess() {
+        _ = CGRequestPostEventAccess()
+    }
+
+    static func settingsURL(_ pane: String) -> URL? {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")
     }
 
     func openSettings(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+        if let url = Self.settingsURL(pane) {
             NSWorkspace.shared.open(url)
         }
     }
