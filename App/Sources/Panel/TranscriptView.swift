@@ -28,7 +28,8 @@ struct TranscriptView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                    .animation(.easeOut(duration: 0.2), value: snapshot)
+                    // Fades in cleaned text only: live gray text changes with every hypothesis.
+                    .animation(.easeOut(duration: 0.2), value: Self.confirmedText(snapshot))
             }
             if case .kept = model.panelState {
                 HStack {
@@ -70,6 +71,11 @@ struct TranscriptView: View {
         case .hidden:
             EmptyView()
         }
+    }
+
+    /// The confirmed runs' text: it changes only when a segment is final or cleaned.
+    static func confirmedText(_ snapshot: TranscriptSnapshot) -> String {
+        snapshot.runs.filter { $0.style == .confirmed }.map(\.text).joined(separator: " ")
     }
 
     static func attributed(_ snapshot: TranscriptSnapshot) -> AttributedString {

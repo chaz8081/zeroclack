@@ -217,6 +217,23 @@ extension EngineHub.SpeechModel {
     }
 }
 
+extension EngineHub.AICleanup {
+    /// The setup row is done only when Apple Intelligence cleans the text: available and on.
+    func setupDone(enabled: Bool) -> Bool {
+        isAvailable && enabled
+    }
+
+    func setupDetail(enabled: Bool, cleanupRules: Bool) -> String {
+        switch self {
+        case .available where enabled: "Apple Intelligence tidies false starts and restarts, on this Mac."
+        case .available: "Available. Turn on AI Cleanup in the menu to use it."
+        case .unavailable(let reason):
+            "\(reason) Dictation still works" + (cleanupRules ? "; zclack uses its cleanup rules." : ".")
+        case .unknown: "Checking…"
+        }
+    }
+}
+
 extension EngineHub.Refinement {
     var setupDetail: String {
         switch self {
