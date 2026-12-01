@@ -13,8 +13,8 @@
 | 3 | TextEdit | Pass, after fixes | Pastes on release. One word stayed gray but was inserted; fixed so words pass 2 skipped show as final (6c8845a). |
 | 4 | Safari, Notes, Slack, VS Code | Pass | Paste worked in all four. |
 | 5 | Clipboard restore | Pass | The owner "thinks" it worked: the previous clipboard came back after dictating. |
-| 6 | Toggle mode | Not run | |
-| 7 | Secure input (Terminal Secure Keyboard Entry) | Not run | |
+| 6 | Toggle mode | Pass | One press starts, a second press inserts. |
+| 7 | Secure input (Terminal Secure Keyboard Entry) | Pass | Nothing was pasted; the text stayed in the panel with Copy and Dismiss. |
 | 8 | Without Accessibility | Pass | Long dictation: text was copied and pasted with ⌘V. |
 | 9 | Offline (Wi-Fi off) | Pass | |
 | 10 | Long dictation (30 s+) | Pass | Long dictation with Accessibility off was inserted in full. |
