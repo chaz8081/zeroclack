@@ -92,13 +92,19 @@ public struct TranscriptMerger: Sendable {
         for piece in sorted {
             var tokens = piece.tokens
             if piece.isSegment, let previous = previousSegment, Self.mayShareSeamWord(previous, piece) {
-                tokens.removeFirst(Self.seamOverlap(previous.tokens, tokens))
+                let overlap = Self.seamOverlap(previous.tokens, tokens)
+                if overlap > 0 {
+                    // A repeated word right before a line break: keep the break and what follows.
+                    let rest = tokens[overlap - 1].drop { !$0.isNewline }
+                    tokens.removeFirst(overlap)
+                    if !rest.isEmpty { tokens.insert(String(rest), at: 0) }
+                }
             }
             previousSegment = piece.isSegment ? piece : nil
             guard !tokens.isEmpty else { continue }
-            let text = tokens.joined(separator: " ")
+            let text = TranscriptSnapshot.join(tokens)
             if let last = runs.last, last.style == piece.style {
-                runs[runs.count - 1].text += " " + text
+                runs[runs.count - 1].text = TranscriptSnapshot.join([last.text, text])
             } else {
                 runs.append(TranscriptSnapshot.Run(text: text, style: piece.style))
             }
@@ -117,10 +123,14 @@ public struct TranscriptMerger: Sendable {
     }
 
     /// How many tokens at the start of `right` repeat the end of `left` (at most `maxTokens`),
-    /// compared without case or punctuation. Punctuation-only tokens never match.
+    /// compared without case or punctuation. Punctuation-only tokens never match. Only text next
+    /// to the seam counts: a left token's part after its last line break, a right token's part
+    /// before its first one.
     static func seamOverlap(_ left: [String], _ right: [String], maxTokens: Int = 3) -> Int {
         let limit = min(maxTokens, left.count, right.count)
         guard limit > 0 else { return 0 }
+        let left = left.map { String($0.split(separator: "\n", omittingEmptySubsequences: false).last ?? "") }
+        let right = right.map { String($0.split(separator: "\n", omittingEmptySubsequences: false).first ?? "") }
         for count in stride(from: limit, through: 1, by: -1) {
             let tail = left.suffix(count).map(comparable)
             let head = right.prefix(count).map(comparable)

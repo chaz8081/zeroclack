@@ -202,4 +202,22 @@ import Testing
         #expect(merger.contextBefore(segmentIndex: 0) == "")
         #expect(merger.contextBefore(segmentIndex: 2, maxCharacters: 6) == "second")
     }
+    @Test func seamDedupeComparesOnlyTheTextNextToTheSeamAcrossALineBreak() {
+        // Touching coverages (a forced cut): the seam word may repeat.
+        let left = merged([seg(0, "Hello there\nnext", 0, 1), seg(1, "next steps", 1, 2)])
+        #expect(left.text == "Hello there\nnext steps")
+        let right = merged([seg(0, "we said hello", 0, 1), seg(1, "hello\nWorld is big", 1, 2)])
+        #expect(right.text == "we said hello\nWorld is big")
+    }
+
+    @Test func noSpaceIsAddedNextToALineBreak() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.apply(seg(0, "Thanks.\n", 0, 1))
+        merger.apply(seg(1, "\nBye.", 1.5, 2))
+        merger.apply(seg(2, "Done.", 2.5, 3))
+        #expect(merger.snapshot.text == "Thanks.\n\nBye. Done.")
+        merger.apply(pass1([w("more", 3.5, 4)], final: true))
+        merger.applyCleaned(index: 2, text: "Done.\n")
+        #expect(merger.snapshot.text == "Thanks.\n\nBye. Done.\nmore")
+    }
 }

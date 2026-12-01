@@ -99,9 +99,15 @@ private struct Scripted: DictationRecognizer {
     var gate: Gate?
     var afterGate: [TranscriptEvent] = []
     var failImmediately = false
+    /// Emits `atEnd` right away, then fails (an engine dying mid-dictation).
+    var failAfterAtEnd = false
 
     func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
         if failImmediately { throw EngineFailure() }
+        if failAfterAtEnd {
+            atEnd.forEach(emit)
+            throw EngineFailure()
+        }
         for await _ in audio { perChunk.forEach(emit) }
         atEnd.forEach(emit)
         if let gate { await gate.wait() }
@@ -164,6 +170,33 @@ private struct RecordingCleaner: TextCleaner {
     func clean(_ text: String, context: CleanupContext) async throws -> String {
         await order.record(text, context)
         return text
+    }
+}
+
+/// Counts calls, waits `delay` (cancellable, or not), then returns `transform(text)`.
+private final class ScriptedCleaner: TextCleaner {
+    private let calls = Mutex(0)
+    let delay: Duration
+    let ignoresCancellation: Bool
+    let transform: @Sendable (String) -> String
+
+    init(delay: Duration, ignoresCancellation: Bool = false, transform: @escaping @Sendable (String) -> String = { $0 }) {
+        self.delay = delay
+        self.ignoresCancellation = ignoresCancellation
+        self.transform = transform
+    }
+
+    var count: Int { calls.withLock { $0 } }
+
+    func clean(_ text: String, context: CleanupContext) async throws -> String {
+        calls.withLock { $0 += 1 }
+        if ignoresCancellation {
+            let end = ContinuousClock.now + delay
+            while ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        } else {
+            try await Task.sleep(for: delay)
+        }
+        return transform(text)
     }
 }
 
@@ -366,5 +399,98 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         _ = try #require(await session.stop())
         #expect(await order.inputs == ["First.", "Second."])
         #expect(await order.contexts == ["", "First."])
+    }
+
+    @Test func rulesApplyAtOnceAndTheModelRefinesLater() async throws {
+        let model = ScriptedCleaner(delay: .milliseconds(400)) { $0.replacingOccurrences(of: "go.", with: "go now.") }
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we should go.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: model))
+        let sent = ContinuousClock.now
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "So we should go." })
+        #expect(ContinuousClock.now - sent < .milliseconds(300)) // did not wait for the model
+        #expect(await eventually { session.snapshot.text == "So we should go now." })
+        let result = try #require(await session.stop())
+        #expect(result.text == "So we should go now.")
+    }
+
+    @Test func noModelWorkStartsAfterStop() async throws {
+        let model = ScriptedCleaner(delay: .milliseconds(300))
+        let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(100))
+        let segments = (0..<5).map { segment($0, "Part \($0) is here.", Double($0), Double($0) + 0.9) }
+        session.start(with: Scripted(refines: true, atEnd: segments), cleanup: CleanupPipeline(rules: true, model: model))
+        let result = try #require(await session.stop())
+        #expect(result.text == "Part 0 is here. Part 1 is here. Part 2 is here. Part 3 is here. Part 4 is here.")
+        let callsAtStop = model.count
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(model.count == callsAtStop)
+        #expect(model.count <= 1)
+    }
+
+    @Test func snapshotShowsTheInsertedTextAfterTheFinalRulesPass() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]), cleanup: CleanupPipeline(rules: true, model: nil))
+        let result = try #require(await session.stop())
+        #expect(result.text == "Hello there")
+        #expect(session.snapshot.runs == [.init(text: "Hello there", style: .confirmed)])
+    }
+
+    @Test func unexpectedEndGetsTheFinalRulesPass() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)], failAfterAtEnd: true),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        #expect(await eventually { ended != nil })
+        #expect(ended?.text == "Hello there")
+        #expect(session.snapshot.text == "Hello there")
+    }
+
+    @Test func aStaleModelResultIsNotAppliedToTheNextSession() async throws {
+        // Ignores cancellation and answers 300 ms later, after the next session started.
+        let model = ScriptedCleaner(delay: .milliseconds(300), ignoresCancellation: true) { $0.replacingOccurrences(of: ".", with: "!") }
+        let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(50))
+        session.start(with: Scripted(refines: true, atEnd: [segment(0, "First try.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(10)))
+        _ = try #require(await session.stop())
+        #expect(await eventually { session.phase == .idle })
+        #expect(session.start(with: Scripted(refines: true, perChunk: [segment(0, "hello there.", 0, 1)]),
+                              cleanup: CleanupPipeline(rules: true, model: nil)))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "Hello there." })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(session.snapshot.text == "Hello there.")
+        let result = try #require(await session.stop())
+        #expect(result.text == "Hello there.")
+    }
+
+    @Test func deadlinePathCleansAndShowsTheInsertedText() async throws {
+        let gate = Gate()
+        defer { gate.open() }
+        let session = session(deadline: .milliseconds(100))
+        session.start(
+            with: Scripted(refines: true, perChunk: [segment(0, "Um, so we go.", 0, 1), final("um and then", 1.5, 2)], gate: gate),
+            cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "So we go. um and then" })
+        let result = try #require(await session.stop())
+        #expect(result.hitDeadline)
+        #expect(result.text == "So we go. And then")
+        #expect(session.snapshot.text == result.text)
+        #expect(inserter.texts == ["So we go. And then"])
+    }
+
+    @Test func stopWithRulesOnlyDoesNotWaitForCleanup() async throws {
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, hi there.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "Hi there." })
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result = try #require(await session.stop())
+        #expect(clock.now - start < .milliseconds(50))
+        #expect(result.text == "Hi there.")
     }
 }
