@@ -1,3 +1,4 @@
+import AppleIntelligenceEngine
 import AppleSpeechEngine
 import FluidAudioEngine
 import Foundation
@@ -21,8 +22,16 @@ final class EngineHub {
         case unavailable(String)
     }
 
+    enum AICleanup: Equatable {
+        case unknown, available
+        case unavailable(String)
+        var isAvailable: Bool { self == .available }
+    }
+
     private(set) var speechModel: SpeechModel = .unknown
     private(set) var refinement: Refinement = .notStarted
+    private(set) var aiCleanup: AICleanup = .unknown
+    private let aiAvailability: @Sendable () -> AppleIntelligenceCleaner.Availability
 
     /// Pass 1 of every pipeline.
     private let apple = AppleStreamingRecognizer()
@@ -38,15 +47,28 @@ final class EngineHub {
     init(
         modelRoot: URL = ModelLocation.root,
         speechEngine: (any SpeechModelEngine)? = nil,
-        statusPollInterval: Duration = .seconds(5)
+        statusPollInterval: Duration = .seconds(5),
+        aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil
     ) {
         detector = SileroUtteranceDetector(modelRoot: modelRoot)
         parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoot)
         self.speechEngine = speechEngine ?? apple
         self.statusPollInterval = statusPollInterval
+        self.aiAvailability = aiAvailability ?? { AppleIntelligenceCleaner.availability }
     }
 
     var canDictate: Bool { speechModel == .ready }
+
+    /// Reads whether Apple Intelligence can clean text now; loads its model if so.
+    func checkAICleanup(prewarm: Bool) {
+        switch aiAvailability() {
+        case .available:
+            aiCleanup = .available
+            if prewarm { AppleIntelligenceCleaner.prewarm() }
+        case .unavailable(let reason):
+            aiCleanup = .unavailable(reason)
+        }
+    }
 
     /// Checks Apple's model and warms up every engine. Never downloads anything.
     func prepare() async {

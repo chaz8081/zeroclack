@@ -216,4 +216,14 @@ private actor FakeSpeechEngine: SpeechModelEngine {
             return
         }
     }
+
+    @Test func aiCleanupAvailabilityIsReported() {
+        let off = EngineHub(modelRoot: missingRoot,
+                            aiAvailability: { .unavailable("Apple Intelligence is turned off in System Settings.") })
+        off.checkAICleanup(prewarm: false)
+        #expect(off.aiCleanup == .unavailable("Apple Intelligence is turned off in System Settings."))
+        let on = EngineHub(modelRoot: missingRoot, aiAvailability: { .available })
+        on.checkAICleanup(prewarm: false)
+        #expect(on.aiCleanup == .available)
+    }
 }

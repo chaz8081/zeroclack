@@ -21,6 +21,13 @@ struct MenuContent: View {
             Text("Hold to Talk").tag(HotkeyMode.holdToTalk)
             Text("Press to Toggle").tag(HotkeyMode.toggle)
         }
+        Divider()
+        Toggle("Clean Up Text", isOn: Bindable(model).cleanupRules)
+        Toggle("AI Cleanup (Apple Intelligence)", isOn: Bindable(model).aiCleanup)
+            .disabled(!model.engines.aiCleanup.isAvailable)
+        if model.aiCleanup, case .unavailable(let reason) = model.engines.aiCleanup {
+            Text(reason)
+        }
         if let error = model.hotkeyError {
             Text(error)
         }

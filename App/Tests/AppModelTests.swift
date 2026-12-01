@@ -64,6 +64,10 @@ private struct ScriptedRecognizer: DictationRecognizer {
     }
 }
 
+private struct RuleOnlyFake: TextCleaner {
+    func clean(_ text: String, context: CleanupContext) async throws -> String { text }
+}
+
 @MainActor
 private final class FakeInserter: TextInserter {
     var outcome: InsertionOutcome
@@ -137,7 +141,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             inserter: inserter,
             stopDeadline: stopDeadline,
             makeRecognizer: { _ in recognizer },
-            makePanel: { _ in panel }
+            makePanel: { _ in panel },
+            makeAICleaner: { RuleOnlyFake() }
         )
     }
 
@@ -153,6 +158,37 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.hotkeyMode == .holdToTalk)
         model.hotkeyMode = .toggle
         #expect(makeModel().hotkeyMode == .toggle)
+    }
+
+    @Test func cleanupSettingsDefaultOnAndPersist() {
+        let model = makeModel()
+        #expect(model.cleanupRules)
+        #expect(model.aiCleanup)
+        model.cleanupRules = false
+        model.aiCleanup = false
+        let reloaded = makeModel()
+        #expect(!reloaded.cleanupRules)
+        #expect(!reloaded.aiCleanup)
+    }
+
+    @Test func cleanupPipelineFollowsSettingsAndAvailability() {
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .available })
+        hub.checkAICleanup(prewarm: false)
+        let model = makeModel(engines: hub)
+        #expect(model.makeCleanup()?.rules == true)
+        #expect(model.makeCleanup()?.model != nil)
+        model.aiCleanup = false
+        #expect(model.makeCleanup()?.model == nil)
+        model.cleanupRules = false
+        #expect(model.makeCleanup() == nil)
+    }
+
+    @Test func unavailableAppleIntelligenceMeansRulesOnly() {
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .unavailable("off") })
+        hub.checkAICleanup(prewarm: false)
+        let model = makeModel(engines: hub)
+        #expect(model.makeCleanup()?.model == nil)
+        #expect(model.makeCleanup()?.rules == true)
     }
 
     @Test func launchWorkIsSkippedWhileHostingTests() {
@@ -182,7 +218,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await startAndHear(model)
         model.stopFromPanel()
         #expect(await eventually { model.session.phase == .idle && model.panelState == .hidden })
-        #expect(inserter.texts == ["hello world"])
+        #expect(inserter.texts == ["Hello world"])
     }
 
     @Test func panelStopDoesNothingWhenNotDictating() async {
@@ -235,7 +271,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: inserter)
         await startAndHear(model)
         await model.stopDictation()
-        #expect(inserter.texts == ["hello world"])
+        #expect(inserter.texts == ["Hello world"])
         #expect(model.panelState == .hidden)
         #expect(panel.hides == 1)
     }
@@ -250,7 +286,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         }
         #expect(!model.hasPendingAutoHide)
         #expect(panel.shows.last == true) // interactive: Copy and Dismiss
-        #expect(model.session.lastResult?.text == "hello world")
+        #expect(model.session.lastResult?.text == "Hello world")
     }
 
     @Test func copiedOnlyHidesByItselfAndExplainsWhy() async {
