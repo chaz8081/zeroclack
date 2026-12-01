@@ -1,15 +1,32 @@
 import Foundation
 
-/// Pass 3, deterministic part (spec §4.3, ADR-010). Spoken "new line" / "new paragraph" become
-/// line breaks, filler words go, spacing and sentence capitals are fixed. Never lowercases,
-/// never touches numbers or negations, and is idempotent. Leading and trailing line breaks are
-/// kept (a stretch may start with "new line"); the caller trims the final text.
+/// Pass 3, deterministic part (spec §4.3, ADR-010). Filler words go, spoken "new line" /
+/// "new paragraph" become line breaks, spacing and sentence capitals are fixed. Never lowercases,
+/// never touches numbers or negations, and is idempotent: `clean` repeats its passes until the
+/// text stops changing. Leading and trailing line breaks are kept (a stretch may start with
+/// "new line"), and so is a trailing comma (the next stretch continues the sentence); the caller
+/// trims the final text.
 public enum RuleCleaner {
+    /// Passes after which `clean` stops even if the text still changes. Real text settles in one
+    /// or two; the cap only guards against a rule pair that undoes each other.
+    static let maxPasses = 5
+
     /// - Parameter continuing: the text continues a sentence begun in earlier text, so its first
     ///   word keeps its case.
     public static func clean(_ text: String, continuing: Bool = false) -> String {
-        var result = replaceSpokenLineBreaks(in: text)
-        result = removeFillers(from: result)
+        var current = text
+        for _ in 0..<maxPasses {
+            let next = pass(current, continuing: continuing)
+            if next == current { break }
+            current = next
+        }
+        return current
+    }
+
+    static func pass(_ text: String, continuing: Bool) -> String {
+        // Fillers first, so "Thanks. Um, new line." still sees the command after punctuation.
+        var result = removeFillers(from: text)
+        result = replaceSpokenLineBreaks(in: result)
         result = fixSpacing(result)
         result = capitalizeSentences(result, continuing: continuing)
         return capitalizePronounI(result)
@@ -17,22 +34,26 @@ public enum RuleCleaner {
 
     // MARK: Spoken line breaks
 
-    /// "new line" / "new paragraph" said as their own phrase: at the start of the text, or right
-    /// after punctuation (where the recognizer heard a pause). Never inside a phrase ("a new line
-    /// of products"). Sentence-ending punctuation and a colon before the break are kept; a comma
-    /// or semicolon is dropped.
+    /// "new line" / "new paragraph" said as their own phrase: at the start of a line or right
+    /// after punctuation (where the recognizer heard a pause), and followed by punctuation or the
+    /// end of the line. Never inside a phrase ("a new line of products", "New Line Cinema",
+    /// "new line items"). Consecutive commands ("New line. New paragraph.") all count. Sentence
+    /// ending punctuation and a colon before the break are kept; a comma or semicolon is dropped.
     static func replaceSpokenLineBreaks(in text: String) -> String {
-        let regex = try! NSRegularExpression(
-            pattern: #"(^|[.!?,;:])[ \t]*\bnew (paragraph|line)\b[.!?,;:]*[ \t]*"#,
-            options: [.caseInsensitive, .anchorsMatchLines])
         let ns = text as NSString
         var result = ""
         var cursor = 0
-        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for match in Patterns.lineBreakRun.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
             let before = ns.substring(with: match.range(at: 1))
             if !before.isEmpty, ".!?:".contains(before) { result += before }
-            result += ns.substring(with: match.range(at: 2)).lowercased() == "paragraph" ? "\n\n" : "\n"
+            let commands = ns.substring(with: match.range(at: 2))
+            for command in Patterns.lineBreakCommand.matches(
+                in: commands, range: NSRange(location: 0, length: (commands as NSString).length))
+            {
+                let kind = (commands as NSString).substring(with: command.range(at: 1)).lowercased()
+                result += kind == "paragraph" ? "\n\n" : "\n"
+            }
             cursor = match.range.location + match.range.length
         }
         result += ns.substring(from: cursor)
@@ -41,41 +62,44 @@ public enum RuleCleaner {
 
     // MARK: Fillers
 
-    /// "um", "uh", "erm", "hmm" (any length) as whole words, with the commas around them; not
-    /// "uh-huh" or "umbrella". "you know" only as its own phrase: between commas, after sentence
-    /// punctuation and followed by a comma, or closing a sentence.
+    /// "um", "uh", "erm", "hmm" (any length, lowercase or capitalized) as whole words; not
+    /// "uh-huh", "umbrella", all-caps "UM"/"HMM", or a filler right after a number ("5 um", a
+    /// unit). Between two commas one comma stays ("red, um, blue" → "red, blue"); a standalone
+    /// "Hmm?" or "Uh!" goes with its punctuation; otherwise the commas around it go. "you know"
+    /// only as its own phrase: between commas, after sentence punctuation and followed by a
+    /// comma, or closing a statement (not a "…, you know?" tag question).
     static func removeFillers(from text: String) -> String {
-        var result = replace(
-            #"(?:,[ \t]*)?(?<![\w'’-])(?:u+m+|u+h+m*|e+r+m+|h+m+)(?![\w'’-])(?:[ \t]*,)?[ \t]*"#,
-            in: text, with: " ", options: [.caseInsensitive])
-        result = replace(#",[ \t]*you know,[ \t]*"#, in: result, with: " ", options: [.caseInsensitive])
-        result = replace(#"(^|[.;!?])[ \t]*you know,[ \t]*"#, in: result, with: "$1 ",
-                         options: [.caseInsensitive, .anchorsMatchLines])
-        result = replace(#",[ \t]*you know(?=[.!?]|$)"#, in: result, with: "",
-                         options: [.caseInsensitive, .anchorsMatchLines])
+        var result = replace(Patterns.standaloneFillerQuestion, in: text, with: "$1 ")
+        result = replace(Patterns.fillerBetweenCommas, in: result, with: ",")
+        result = replace(Patterns.filler, in: result, with: " ")
+        result = replace(Patterns.youKnowBetweenCommas, in: result, with: " ")
+        result = replace(Patterns.youKnowOpening, in: result, with: "$1 ")
+        result = replace(Patterns.youKnowClosing, in: result, with: "")
         return result
     }
 
     // MARK: Spacing
 
     static func fixSpacing(_ text: String) -> String {
-        var result = replace(#"[ \t]+"#, in: text, with: " ")
-        result = replace(#" +([,.;:!?])"#, in: result, with: "$1")
-        result = replace(#",(?:[ \t]*,)+"#, in: result, with: ",")
-        result = replace(#",[ \t]*([.!?])"#, in: result, with: "$1")
-        result = replace(#"([.!?])[ \t]+[.,](?![\w.])"#, in: result, with: "$1")
-        result = replace(#"(?<![.])([.!?])\.(?![.])"#, in: result, with: "$1")
-        result = replace(#"^[ \t,;:.]+"#, in: result, with: "", options: [.anchorsMatchLines])
-        result = replace(#"[ \t]+$"#, in: result, with: "", options: [.anchorsMatchLines])
-        result = replace(#"[ \t]*\n[ \t]*"#, in: result, with: "\n")
-        result = replace(#"\n{3,}"#, in: result, with: "\n\n")
-        result = replace(#"[ \t,;]+\z"#, in: result, with: "")
+        var result = replace(Patterns.spaceRuns, in: text, with: " ")
+        result = replace(Patterns.spaceBeforePunctuation, in: result, with: "$1")
+        result = replace(Patterns.repeatedCommas, in: result, with: ",")
+        result = replace(Patterns.pauseBeforeSentenceEnd, in: result, with: "$1")
+        result = replace(Patterns.strayMarkAfterSentenceEnd, in: result, with: "$1")
+        result = replace(Patterns.periodAfterSentenceEnd, in: result, with: "$1")
+        result = replace(Patterns.leadingPunctuation, in: result, with: "")
+        result = replace(Patterns.trailingSpaces, in: result, with: "")
+        result = replace(Patterns.spacedLineBreak, in: result, with: "\n")
+        result = replace(Patterns.extraLineBreaks, in: result, with: "\n\n")
         return result.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
     }
 
     // MARK: Capitals
 
-    private static let abbreviations: Set<String> = ["mr", "mrs", "ms", "dr", "st", "vs", "etc", "approx", "jr", "sr"]
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "st", "vs", "etc", "approx", "jr", "sr",
+        "inc", "ltd", "co", "ft", "fig", "mt", "no",
+    ]
 
     /// Uppercases the first letter of the text (unless `continuing`), after a line break, and
     /// after ". ", "! " or "? " that ends a sentence. Never lowercases.
@@ -106,20 +130,61 @@ public enum RuleCleaner {
         guard chars[index] == "." else { return true }
         var start = index
         while start > 0, !chars[start - 1].isWhitespace { start -= 1 }
-        let word = String(chars[start..<index])
+        let word = String(chars[start..<index]).drop { !$0.isLetter && !$0.isNumber }
         return !word.contains(".") && !abbreviations.contains(word.lowercased())
     }
 
-    /// "i", "i'm", "i'll", "i've", "i'd" → "I…"; not "i.e." or "i" inside a word.
+    /// "i", "i'm", "i'll", "i've", "i'd" → "I…"; not "i.e.", "(i)" or "i" inside a word.
     static func capitalizePronounI(_ text: String) -> String {
-        replace(#"(?<![\w'’.-])i(?![\w-]|\.\w)"#, in: text, with: "I", options: [])
+        replace(Patterns.pronounI, in: text, with: "I")
     }
 
-    private static func replace(
-        _ pattern: String, in text: String, with template: String, options: NSRegularExpression.Options = []
-    ) -> String {
-        let regex = try! NSRegularExpression(pattern: pattern, options: options)
-        return regex.stringByReplacingMatches(
+    private static func replace(_ regex: NSRegularExpression, in text: String, with template: String) -> String {
+        regex.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
+    }
+
+    /// Compiled once. NSRegularExpression is immutable, thread-safe and Sendable.
+    private enum Patterns {
+        /// One filler word. Not part of a longer word, and not right after a number ("5 um").
+        static let fillerWord = #"(?<![\w'’-])(?<!\d[ \t])(?:[Uu]m+|[Uu]h+m*|[Ee]r+m+|[Hh]m+)(?![\w'’-])"#
+        /// One or more fillers in a row ("um, uh").
+        static let fillerRun = "\(fillerWord)(?:[ \\t]*,?[ \\t]*\(fillerWord))*"
+
+        static let lineBreakRun = regex(
+            #"(^|[.!?,;:])[ \t]*((?:new (?:paragraph|line)(?=[ \t]*(?:[.!?,;:]|$))[.!?,;:]*[ \t]*)+)"#,
+            [.caseInsensitive, .anchorsMatchLines])
+        static let lineBreakCommand = regex(#"new (paragraph|line)"#, [.caseInsensitive])
+
+        static let standaloneFillerQuestion = regex(
+            "(^|[.!?:;])[ \\t]*\(fillerRun)[ \\t]*[?!]+", [.anchorsMatchLines])
+        static let fillerBetweenCommas = regex(",[ \\t]*\(fillerRun)[ \\t]*,")
+        static let filler = regex("(?:,[ \\t]*)?\(fillerRun)(?:[ \\t]*,)?[ \\t]*")
+        static let youKnowBetweenCommas = regex(#",[ \t]*[Yy]ou know[ \t]*,[ \t]*"#)
+        static let youKnowOpening = regex(
+            #"(^|[.;!?])[ \t]*[Yy]ou know[ \t]*,[ \t]*"#, [.anchorsMatchLines])
+        static let youKnowClosing = regex(#",[ \t]*you know(?=[ \t]*[.!])"#)
+
+        static let spaceRuns = regex(#"[ \t]+"#)
+        static let spaceBeforePunctuation = regex(#" +([,.;:!?])"#)
+        static let repeatedCommas = regex(#",(?:[ \t]*,)+"#)
+        /// ", ." / "; ." / ":;." → "."
+        static let pauseBeforeSentenceEnd = regex(#"(?:[,;:][ \t]*)+([.!?])"#)
+        static let strayMarkAfterSentenceEnd = regex(#"([.!?])[ \t]+[.,](?![\w.])"#)
+        /// "!." / "?." → "!" / "?"; "..." is kept.
+        static let periodAfterSentenceEnd = regex(#"(?<![.])([.!?])\.(?![.])"#)
+        /// Spaces, commas, semicolons, colons, "..." and a lone "." at the start of a line; not the
+        /// "." of ".5" or ".NET".
+        static let leadingPunctuation = regex(
+            #"^(?:[ \t,;:]|\.{3}|\.(?!\w))+"#, [.anchorsMatchLines])
+        static let trailingSpaces = regex(#"[ \t]+$"#, [.anchorsMatchLines])
+        static let spacedLineBreak = regex(#"[ \t]*\n[ \t]*"#)
+        static let extraLineBreaks = regex(#"\n{3,}"#)
+
+        static let pronounI = regex(#"(?<![\w'’.(-])i(?![\w-]|\.\w|\))"#)
+
+        static func regex(_ pattern: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
+            try! NSRegularExpression(pattern: pattern, options: options)
+        }
     }
 }
