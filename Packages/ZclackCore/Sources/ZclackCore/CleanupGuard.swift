@@ -14,8 +14,15 @@ public enum CleanupGuard {
         if after.isEmpty, !before.isEmpty { return .rejected("empty output") }
         if Double(after.count) > Double(before.count) * 1.2 + 1 { return .rejected("added words") }
         if lineBreaks(original) != lineBreaks(candidate) { return .rejected("line breaks changed") }
-        let distance = editDistance(before.map(\.normalized), after.map(\.normalized))
-        let ratio = Double(distance) / Double(max(1, before.count))
+        // Removing restarts ("I want to, I want to say…") is what the cleanup is for, so it does
+        // not count as a change: the ratio is the smaller of the one against the true original
+        // and the one against the original with restarts collapsed. Every other check below
+        // uses the true original.
+        let afterNormalized = after.map(\.normalized)
+        let collapsed = collapsingRestarts(before)
+        let ratio = min(
+            Double(editDistance(before.map(\.normalized), afterNormalized)) / Double(max(1, before.count)),
+            Double(editDistance(collapsed.map(\.normalized), afterNormalized)) / Double(max(1, collapsed.count)))
         if ratio > maxChangeRatio { return .rejected("changed \(Int((ratio * 100).rounded()))% of words") }
         if numbers(before) != numbers(after) { return .rejected("numbers changed") }
         // An opener ordinal ("First, we…") may be dropped, not added or changed.
@@ -24,10 +31,10 @@ public enum CleanupGuard {
         }
         if negations(before) != negations(after) { return .rejected("negation changed") }
         let afterRaw = Set(after.map(\.raw))
-        let afterNormalized = Set(after.map(\.normalized))
+        let afterNormalizedSet = Set(afterNormalized)
         for name in names(before).sorted(by: { $0.raw < $1.raw }) {
             // A name found only by starting a sentence may lose its capital when it moves.
-            let kept = afterRaw.contains(name.raw) || (name.startsSentence && afterNormalized.contains(name.normalized))
+            let kept = afterRaw.contains(name.raw) || (name.startsSentence && afterNormalizedSet.contains(name.normalized))
             if !kept { return .rejected("name dropped: \(name.raw)") }
         }
         let beforeNormalized = Set(before.map(\.normalized))
@@ -182,6 +189,33 @@ public enum CleanupGuard {
             return !word.startsSentence
                 || !(lowercased.contains(word.normalized) || commonWords.contains(word.normalized))
         }
+    }
+
+    /// Longest repeated run of words treated as a restart.
+    static let maxRestartWords = 4
+
+    /// `words` with each restart collapsed to its last occurrence: a run of 1 to
+    /// `maxRestartWords` words said again right after itself, ignoring case and punctuation (so
+    /// commas between them don't matter), within one sentence and line ("We should, we should,
+    /// we should go" → "we should go"; "Stop. Stop." stays). Longer runs are tried first.
+    static func collapsingRestarts(_ words: [Word]) -> [Word] {
+        var result = words
+        var index = 0
+        while index < result.count {
+            var collapsed = false
+            for length in stride(from: maxRestartWords, through: 1, by: -1) where index + 2 * length <= result.count {
+                let first = result[index..<(index + length)].map(\.normalized)
+                let second = result[(index + length)..<(index + 2 * length)].map(\.normalized)
+                let sameSentence = !result[(index + 1)..<(index + 2 * length)].contains(where: \.startsSentence)
+                if first == second, sameSentence {
+                    result.removeSubrange(index..<(index + length))
+                    collapsed = true
+                    break
+                }
+            }
+            if !collapsed { index += 1 }
+        }
+        return result
     }
 
     static func editDistance(_ a: [String], _ b: [String]) -> Int {
