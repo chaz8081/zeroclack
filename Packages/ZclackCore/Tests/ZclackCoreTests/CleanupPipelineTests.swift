@@ -12,6 +12,12 @@ private struct FakeModel: TextCleaner {
     }
 }
 
+private final class Flag: Sendable {
+    private let value = Mutex(false)
+    func set() { value.withLock { $0 = true } }
+    var isSet: Bool { value.withLock { $0 } }
+}
+
 private final class Seen: Sendable {
     private let contexts = Mutex<[CleanupContext]>([])
     func add(_ context: CleanupContext) { contexts.withLock { $0.append(context) } }
@@ -84,6 +90,93 @@ private final class Seen: Sendable {
         let outcome = await CleanupPipeline(rules: true, model: model).clean("left early.", context: context)
         #expect(outcome.text == "left early.")
         #expect(seen.all == [context])
+    }
+
+    @Test func lineBreaksTheModelDropsAtTheEdgesAreRestored() async {
+        let model = FakeModel { text, _ in text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let outcome = await CleanupPipeline(rules: true, model: model)
+            .clean("New line. Next point.", context: CleanupContext())
+        #expect(outcome == CleanupOutcome(text: "\nNext point.", source: .model, rejection: nil))
+    }
+
+    @Test func modelOutputThatMergesLinesFallsBackToRules() async {
+        let model = FakeModel { _, _ in "Thanks. Best, Sam" }
+        let outcome = await CleanupPipeline(rules: true, model: model)
+            .clean("Thanks. New paragraph. Best, Sam", context: CleanupContext())
+        #expect(outcome == CleanupOutcome(text: "Thanks.\n\nBest, Sam", source: .rules, rejection: "line breaks changed"))
+    }
+
+    @Test func continuingTextKeepsItsLowercaseStartAndOpenEnd() async {
+        let model = FakeModel { _, _ in "Left early." }
+        let outcome = await CleanupPipeline(rules: true, model: model)
+            .clean("left early", context: CleanupContext(previousText: "and then we"))
+        #expect(outcome == CleanupOutcome(text: "left early", source: .model, rejection: nil))
+    }
+
+    @Test func addedTerminalPunctuationIsDroppedForAnOpenSegment() async {
+        let model = FakeModel { _, _ in "So we went to the." }
+        let outcome = await CleanupPipeline(rules: true, model: model)
+            .clean("so we went to the", context: CleanupContext())
+        #expect(outcome == CleanupOutcome(text: "So we went to the", source: .model, rejection: nil))
+    }
+
+    @Test func theGuardSeesTheRuleCleanedModelOutput() async {
+        // Raw, this adds words; after the rules it is the same text.
+        let model = FakeModel { _, _ in "um, uh, I think so" }
+        let outcome = await CleanupPipeline(rules: true, model: model).clean("I think so", context: CleanupContext())
+        #expect(outcome == CleanupOutcome(text: "I think so", source: .model, rejection: nil))
+    }
+
+    @Test func rulesOnlyAndRefineSplitTheSteps() async {
+        let model = FakeModel { _, _ in "I want to go to the store." }
+        let pipeline = CleanupPipeline(rules: true, model: model)
+        let base = pipeline.rulesOnly("um, I want, I want to go to the store.", context: CleanupContext())
+        #expect(base == CleanupOutcome(text: "I want, I want to go to the store.", source: .rules, rejection: nil))
+        let refined = await pipeline.refine(base.text, context: CleanupContext())
+        #expect(refined == CleanupOutcome(text: "I want to go to the store.", source: .model, rejection: nil))
+        let noModel = await CleanupPipeline(rules: false, model: nil).refine("um, hi", context: CleanupContext())
+        #expect(noModel == CleanupOutcome(text: "um, hi", source: .none, rejection: nil))
+    }
+
+    @Test func cancellingTheCallerCancelsTheModel() async {
+        let cancelled = Flag()
+        let caller = Task {
+            await CleanupPipeline.run(within: .seconds(10)) {
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    cancelled.set()
+                    throw error
+                }
+                return "late"
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        let clock = ContinuousClock()
+        let start = clock.now
+        caller.cancel()
+        let result = await caller.value
+        #expect(clock.now - start < .milliseconds(500))
+        #expect(result == .failed("cancelled"))
+        let deadline = clock.now + .seconds(1)
+        while !cancelled.isSet, clock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(cancelled.isSet)
+    }
+
+    @Test func aModelThatIgnoresCancellationStillLetsTheCallerGo() async {
+        let caller = Task {
+            await CleanupPipeline.run(within: .seconds(10)) {
+                let end = ContinuousClock.now + .milliseconds(500)
+                while ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+                return "late"
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        let clock = ContinuousClock()
+        let start = clock.now
+        caller.cancel()
+        #expect(await caller.value == .failed("cancelled"))
+        #expect(clock.now - start < .milliseconds(300))
     }
 
     @Test func sentenceEndOrLineBreakEndsTheContext() {

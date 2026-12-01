@@ -51,6 +51,49 @@ import Testing
         #expect(verdict("Thanks.", "Thanks so much for everything!") == .rejected("added words"))
     }
 
+    @Test func rejectsNumbersThatLoseTheirPunctuationOrSign() {
+        #expect(verdict("It costs 3.5 dollars today.", "It costs 35 dollars today.") == .rejected("numbers changed"))
+        #expect(verdict("The low was -5 degrees today.", "The low was 5 degrees today.") == .rejected("numbers changed"))
+        #expect(verdict("Meet me at 3:30 by the door.", "Meet me at 330 by the door.") == .rejected("numbers changed"))
+        #expect(verdict("It went up 50% this year.", "It went up 50 this year.") == .rejected("numbers changed"))
+        #expect(verdict("It costs $5 at the store.", "It costs 5 at the store.") == .rejected("numbers changed"))
+    }
+
+    @Test func sentencePunctuationAfterANumberIsNotPartOfIt() {
+        #expect(verdict("we leave at 5", "We leave at 5.") == .accepted)
+        #expect(verdict("it costs 3.5, i think", "It costs 3.5, I think.") == .accepted)
+    }
+
+    @Test func rejectsChangedNumberWords() {
+        #expect(verdict("I have two cats at home.", "I have three cats at home.") == .rejected("numbers changed"))
+        #expect(verdict("I have two cats at home.", "I have 2 cats at home.") == .rejected("numbers changed"))
+        #expect(verdict("Do it twice before lunch today.", "Do it once before lunch today.") == .rejected("numbers changed"))
+    }
+
+    @Test func aWordAfterAnAbbreviationOrInitialIsNotASentenceStart() {
+        #expect(verdict("Please ask Mr. Lee about the budget today.", "Please ask him about the budget today.")
+            == .rejected("name dropped: Lee"))
+        #expect(CleanupGuard.names(CleanupGuard.words("So ask J. Smith and Dr. Patel.")).map(\.raw) == ["J", "Smith", "Dr", "Patel"])
+    }
+
+    @Test func aSentenceInitialNameIsStillAName() {
+        #expect(verdict("Priya called about the budget today.", "She called about the budget today.")
+            == .rejected("name dropped: Priya"))
+        #expect(verdict("So we should leave now.", "We should leave now.") == .accepted)
+        // Capitalized only because it starts the sentence: it appears lowercase elsewhere.
+        #expect(CleanupGuard.names(CleanupGuard.words("Tomorrow works. We meet tomorrow.")).isEmpty)
+    }
+
+    @Test func aLineBreakStartsASentence() {
+        #expect(CleanupGuard.names(CleanupGuard.words("Hi Sam,\nThanks for coming.")).map(\.raw) == ["Sam"])
+    }
+
+    @Test func rejectsChangedLineBreaks() {
+        #expect(verdict("Hi Sam,\nThanks for coming.", "Hi Sam, thanks for coming.") == .rejected("line breaks changed"))
+        #expect(verdict("Done.\n\nNext we test.", "Done.\nNext we test.") == .rejected("line breaks changed"))
+        #expect(verdict("Done.\n\nnext we test", "Done.\n\nNext we test.") == .accepted)
+    }
+
     @Test func editDistanceCountsWordChanges() {
         #expect(CleanupGuard.editDistance(["a", "b", "c"], ["a", "c"]) == 1)
         #expect(CleanupGuard.editDistance([], ["a"]) == 1)
