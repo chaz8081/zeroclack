@@ -3,9 +3,16 @@ import Foundation
 /// Builds what the panel shows and what gets inserted (spec §4.2). Pass-2 segments replace the
 /// pass-1 words whose midpoint falls inside the audio pass 2 heard; every other pass-1 word
 /// stays. Segments are ordered by time, so out-of-order pass-2 results land in place.
+///
+/// Refinement mode shows a pass-1 final word as tentative only while pass 2 may still replace
+/// it. A word no segment covers, but which lies before the end of the latest coverage, fell in
+/// audio pass 2 never heard (silence to the detector, or a segment pass 2 skipped): it is final.
+/// Pass 2 works through segments in order, so no earlier segment is still coming.
 public struct TranscriptMerger: Sendable {
     /// True for the Apple-only fallback, where pass-1 final text is the final text.
     public let pass1FinalIsConfirmed: Bool
+    /// The run ended normally: every word left is the final text (see `finalize()`).
+    public private(set) var isFinished = false
     private var finalWords: [TimedWord] = []
     private var finalEnd: TimeInterval = 0
     private var volatileWords: [TimedWord] = []
@@ -28,9 +35,19 @@ public struct TranscriptMerger: Sendable {
         }
     }
 
+    /// The run finished before the stop deadline: nothing will refine the remaining words, so
+    /// all of them render as confirmed. The text does not change.
+    public mutating func finalize() {
+        isFinished = true
+    }
+
     public var snapshot: TranscriptSnapshot {
         let ordered = segments.values.sorted { ($0.coverage.start, $0.index) < ($1.coverage.start, $1.index) }
-        let finalStyle: TranscriptSnapshot.Style = pass1FinalIsConfirmed ? .confirmed : .tentative
+        let refinedThrough = ordered.map(\.coverage.end).max() ?? -.infinity
+        func finalStyle(_ word: TimedWord) -> TranscriptSnapshot.Style {
+            pass1FinalIsConfirmed || isFinished || word.span.midpoint < refinedThrough ? .confirmed : .tentative
+        }
+        let volatileStyle: TranscriptSnapshot.Style = isFinished ? .confirmed : .tentative
 
         var pieces = ordered.map {
             Piece(
@@ -39,11 +56,13 @@ public struct TranscriptMerger: Sendable {
         }
         for word in finalWords where !Self.isCovered(word, by: ordered) {
             pieces.append(Piece(
-                start: word.span.start, end: word.span.end, tokens: [word.text], style: finalStyle, isSegment: false))
+                start: word.span.start, end: word.span.end, tokens: [word.text], style: finalStyle(word),
+                isSegment: false))
         }
         for word in volatileWords where !Self.isCovered(word, by: ordered) {
             pieces.append(Piece(
-                start: word.span.start, end: word.span.end, tokens: [word.text], style: .tentative, isSegment: false))
+                start: word.span.start, end: word.span.end, tokens: [word.text], style: volatileStyle,
+                isSegment: false))
         }
         // Stable sort: equal start times keep insertion order (segments, then finals, then volatile).
         let sorted = pieces.enumerated()

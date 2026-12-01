@@ -123,6 +123,47 @@ import Testing
         #expect(TranscriptMerger.seamOverlap(["—"], ["—"]) == 0) // punctuation-only tokens never match
     }
 
+    @Test func uncoveredFinalWordBeforeALaterSegmentIsConfirmed() {
+        // "um" fell in a gap pass 2 never heard (silence to the detector, or a skipped segment):
+        // nothing will refine it once a later segment has arrived.
+        let snapshot = merged([
+            pass1([w("Hello.", 0, 0.5), w("um", 1.5, 1.7), w("Bye.", 3.0, 3.4)], final: true),
+            seg(0, "Hello.", 0, 1.0),
+            seg(2, "Bye.", 2.8, 3.6),
+        ])
+        #expect(snapshot.runs == [.init(text: "Hello. um Bye.", style: .confirmed)])
+    }
+
+    @Test func finalWordAfterTheLastCoverageStaysTentative() {
+        let snapshot = merged([
+            pass1([w("Hello.", 0, 0.5), w("again", 1.5, 1.9)], final: true),
+            seg(0, "Hello.", 0, 1.0),
+        ])
+        #expect(snapshot.runs == [.init(text: "Hello.", style: .confirmed), .init(text: "again", style: .tentative)])
+    }
+
+    @Test func volatileWordBeforeTheLastCoverageStaysTentative() {
+        let snapshot = merged([
+            seg(1, "Later.", 2.0, 3.0),
+            pass1([w("maybe", 1.0, 1.4)], final: false),
+        ])
+        #expect(snapshot.runs == [.init(text: "maybe", style: .tentative), .init(text: "Later.", style: .confirmed)])
+    }
+
+    @Test func finalizeConfirmsEveryRemainingWordWithoutChangingText() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
+        merger.apply(pass1([w("Hello.", 0, 0.5)], final: true))
+        merger.apply(seg(0, "Hello.", 0, 1.0))
+        merger.apply(pass1([w("again", 1.5, 1.9)], final: true))
+        merger.apply(pass1([w("and", 2.0, 2.2)], final: false))
+        let before = merger.snapshot
+        #expect(!merger.isFinished)
+        merger.finalize()
+        #expect(merger.isFinished)
+        #expect(merger.snapshot.text == before.text)
+        #expect(merger.snapshot.runs == [.init(text: "Hello. again and", style: .confirmed)])
+    }
+
     @Test func fallbackModeTreatsPass1FinalAsConfirmed() {
         let snapshot = merged([
             pass1([w("Done.", 0, 0.5)], final: true),

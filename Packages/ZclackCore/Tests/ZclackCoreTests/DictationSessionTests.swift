@@ -199,6 +199,22 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(!result.hitDeadline)
     }
 
+    @Test func normalStopConfirmsTheRemainingPass1Words() async throws {
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [
+            final("Hello.", 0, 1),
+            .pass2(ConfirmedSegment(index: 0, text: "Hello.", coverage: TimeSpan(start: 0, end: 1.2))),
+            final("still gray", 2, 3),
+        ]))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "Hello. still gray" })
+        #expect(session.snapshot.runs.last?.style == .tentative)
+        let result = try #require(await session.stop())
+        #expect(!result.hitDeadline)
+        // Inserted text is final: a kept panel must not show it gray.
+        #expect(session.snapshot.runs == [.init(text: "Hello. still gray", style: .confirmed)])
+    }
+
     @Test func deadlineFallsBackToPass1TextAndBlocksRestartUntilTheRunEnds() async throws {
         let gate = Gate()
         defer { gate.open() } // a failed #require must not leave the scripted run waiting forever
@@ -214,6 +230,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let result = try #require(await session.stop())
         #expect(result.text == "rough text")
         #expect(result.hitDeadline)
+        #expect(session.snapshot.runs.allSatisfy { $0.style == .tentative }) // not finalized
         #expect(session.phase == .draining)
         #expect(!session.start(with: Scripted()))
 
