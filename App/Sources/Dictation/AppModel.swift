@@ -41,7 +41,13 @@ final class AppModel {
     }
 
     var cleanupRules: Bool { didSet { defaults.set(cleanupRules, forKey: Self.cleanupRulesKey) } }
-    var aiCleanup: Bool { didSet { defaults.set(aiCleanup, forKey: Self.aiCleanupKey) } }
+    var aiCleanup: Bool {
+        didSet {
+            defaults.set(aiCleanup, forKey: Self.aiCleanupKey)
+            // Turned on: load Apple Intelligence's model now, if it is available.
+            if aiCleanup, !oldValue { engines.checkAICleanup(prewarm: true) }
+        }
+    }
 
     private let defaults: UserDefaults
     @ObservationIgnored private let makeAICleaner: @MainActor () -> any TextCleaner
@@ -100,15 +106,19 @@ final class AppModel {
         } catch {
             hotkeyError = String(describing: error)
         }
-        // macOS sends no notification when Accessibility is granted; re-read it whenever the
-        // user comes back to zclack.
+        // macOS sends no notification when Accessibility is granted, or when Apple Intelligence
+        // is turned on or finishes getting its model ready; re-read both whenever the user comes
+        // back to zclack.
         activeObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.permissions.refresh() }
+            MainActor.assumeIsolated {
+                self?.permissions.refresh()
+                self?.engines.checkAICleanup(prewarm: false)
+            }
         }
         permissions.refresh()
-        engines.checkAICleanup(prewarm: true)
+        checkAICleanup()
         // A missing permission needs the user now; no need to wait for the engines.
         if permissions.microphone != .granted { openSetupIfNeeded() }
         // Relaunched from the setup window's Restart button: show the result.
@@ -206,7 +216,7 @@ final class AppModel {
 
     func recheck() {
         permissions.refresh()
-        engines.checkAICleanup(prewarm: true)
+        checkAICleanup()
         Task { await engines.prepare() }
     }
 
@@ -243,8 +253,16 @@ final class AppModel {
         }
     }
 
-    /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010).
+    /// Re-reads Apple Intelligence's availability (launch, Check Again). Loads its model only
+    /// when AI cleanup is on.
+    func checkAICleanup() {
+        engines.checkAICleanup(prewarm: aiCleanup)
+    }
+
+    /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010). Re-reads
+    /// Apple Intelligence's availability first: it may have become ready since launch.
     func makeCleanup() -> CleanupPipeline? {
+        engines.checkAICleanup(prewarm: false)
         let model: (any TextCleaner)? = aiCleanup && engines.aiCleanup.isAvailable ? makeAICleaner() : nil
         guard cleanupRules || model != nil else { return nil }
         return CleanupPipeline(rules: cleanupRules, model: model)
@@ -266,7 +284,8 @@ final class AppModel {
             }
             return
         }
-        guard session.start(with: recognizer, cleanup: makeCleanup()) else {
+        let cleanup = makeCleanup()
+        guard session.start(with: recognizer, cleanup: cleanup) else {
             switch session.phase {
             case .finishing, .draining:
                 // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
@@ -279,6 +298,8 @@ final class AppModel {
             }
             return
         }
+        // The first segment reaches the model seconds from now; loading is cheap once loaded.
+        if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
     }
 

@@ -1,3 +1,4 @@
+import AppleIntelligenceEngine
 import Foundation
 import Synchronization
 import Testing
@@ -64,8 +65,21 @@ private struct ScriptedRecognizer: DictationRecognizer {
     }
 }
 
-private struct RuleOnlyFake: TextCleaner {
+/// Returns the text unchanged.
+private struct EchoCleaner: TextCleaner {
     func clean(_ text: String, context: CleanupContext) async throws -> String { text }
+}
+
+/// Apple Intelligence's availability, flipped by a test.
+private final class AvailabilitySwitch: Sendable {
+    private let state = Mutex(false)
+    var isAvailable: Bool {
+        get { state.withLock { $0 } }
+        set { state.withLock { $0 = newValue } }
+    }
+    func read() -> AppleIntelligenceCleaner.Availability {
+        isAvailable ? .available : .unavailable("Apple Intelligence is still getting its model ready.")
+    }
 }
 
 @MainActor
@@ -135,14 +149,15 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let panel = panel
         return AppModel(
             defaults: store,
-            engines: engines,
+            // Never the real Apple Intelligence: dictation start re-reads its availability.
+            engines: engines ?? EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
             permissions: Permissions(probe: { status }),
             capture: FakeCapture(),
             inserter: inserter,
             stopDeadline: stopDeadline,
             makeRecognizer: { _ in recognizer },
             makePanel: { _ in panel },
-            makeAICleaner: { RuleOnlyFake() }
+            makeAICleaner: { EchoCleaner() }
         )
     }
 
@@ -189,6 +204,63 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(engines: hub)
         #expect(model.makeCleanup()?.model == nil)
         #expect(model.makeCleanup()?.rules == true)
+    }
+
+    @Test func appleIntelligenceLoadsOnlyWhenAICleanupIsOn() async {
+        var prewarms = 0
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
+        let model = makeModel(engines: hub)
+        model.aiCleanup = false
+        model.checkAICleanup() // launch and Check Again
+        #expect(hub.aiCleanup == .available)
+        #expect(prewarms == 0)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(prewarms == 0)
+
+        model.aiCleanup = true // the menu toggle
+        #expect(prewarms == 1)
+        model.aiCleanup = true // unchanged: no reload
+        #expect(prewarms == 1)
+        model.checkAICleanup()
+        #expect(prewarms == 2)
+        await startAndHear(model) // the dictation uses the model
+        #expect(prewarms == 3)
+        await model.stopDictation()
+    }
+
+    @Test func aiCleanupToggleDoesNotLoadAnUnavailableModel() {
+        var prewarms = 0
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { .unavailable("off") }, prewarmAI: { prewarms += 1 })
+        let model = makeModel(engines: hub)
+        model.aiCleanup = false
+        model.aiCleanup = true
+        model.checkAICleanup()
+        #expect(prewarms == 0)
+    }
+
+    @Test func appleIntelligenceBecomingReadyIsPickedUpWithoutRestart() {
+        let availability = AvailabilitySwitch()
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { availability.read() }, prewarmAI: {})
+        hub.checkAICleanup(prewarm: false) // at launch
+        let model = makeModel(engines: hub)
+        #expect(model.makeCleanup()?.model == nil)
+        availability.isAvailable = true
+        #expect(model.makeCleanup()?.model != nil)
+        #expect(hub.aiCleanup == .available)
+    }
+
+    @Test func cleanupOffInsertsTheRawText() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        model.cleanupRules = false
+        model.aiCleanup = false
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(inserter.texts == ["hello world"])
     }
 
     @Test func launchWorkIsSkippedWhileHostingTests() {
