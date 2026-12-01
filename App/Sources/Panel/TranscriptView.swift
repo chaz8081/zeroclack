@@ -28,6 +28,7 @@ struct TranscriptView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
+                    .animation(.easeOut(duration: 0.2), value: snapshot)
             }
             if case .kept = model.panelState {
                 HStack {

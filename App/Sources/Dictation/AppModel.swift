@@ -1,4 +1,5 @@
 import AppKit
+import AppleIntelligenceEngine
 import Observation
 import ZclackAudio
 import ZclackCore
@@ -39,7 +40,11 @@ final class AppModel {
         }
     }
 
+    var cleanupRules: Bool { didSet { defaults.set(cleanupRules, forKey: Self.cleanupRulesKey) } }
+    var aiCleanup: Bool { didSet { defaults.set(aiCleanup, forKey: Self.aiCleanupKey) } }
+
     private let defaults: UserDefaults
+    @ObservationIgnored private let makeAICleaner: @MainActor () -> any TextCleaner
     @ObservationIgnored private var gesture: HotkeyGesture
     private let hotkeys = HotkeyCenter()
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub) -> (any DictationRecognizer)?
@@ -50,6 +55,8 @@ final class AppModel {
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     private static let modeKey = "hotkeyMode"
+    private static let cleanupRulesKey = "cleanupRules"
+    private static let aiCleanupKey = "aiCleanup"
 
     /// The defaults are the app's production wiring; tests pass fakes.
     init(
@@ -60,13 +67,17 @@ final class AppModel {
         inserter: (any TextInserter)? = nil,
         stopDeadline: Duration = .milliseconds(1500),
         makeRecognizer: (@MainActor (EngineHub) -> (any DictationRecognizer)?)? = nil,
-        makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil
+        makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
+        makeAICleaner: (@MainActor () -> any TextCleaner)? = nil
     ) {
         self.defaults = defaults
         self.engines = engines ?? EngineHub()
         self.permissions = permissions ?? Permissions()
         let mode = HotkeyMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .holdToTalk
         hotkeyMode = mode
+        cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
+        aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
+        self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
         gesture = HotkeyGesture(mode: mode)
         session = DictationSession(
             capture: capture ?? MicrophoneSource(), inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
@@ -97,6 +108,7 @@ final class AppModel {
             MainActor.assumeIsolated { self?.permissions.refresh() }
         }
         permissions.refresh()
+        engines.checkAICleanup(prewarm: true)
         // A missing permission needs the user now; no need to wait for the engines.
         if permissions.microphone != .granted { openSetupIfNeeded() }
         // Relaunched from the setup window's Restart button: show the result.
@@ -194,6 +206,7 @@ final class AppModel {
 
     func recheck() {
         permissions.refresh()
+        engines.checkAICleanup(prewarm: true)
         Task { await engines.prepare() }
     }
 
@@ -230,6 +243,13 @@ final class AppModel {
         }
     }
 
+    /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010).
+    func makeCleanup() -> CleanupPipeline? {
+        let model: (any TextCleaner)? = aiCleanup && engines.aiCleanup.isAvailable ? makeAICleaner() : nil
+        guard cleanupRules || model != nil else { return nil }
+        return CleanupPipeline(rules: cleanupRules, model: model)
+    }
+
     func startDictation() {
         permissions.refresh()
         guard permissions.microphone == .granted else {
@@ -246,7 +266,7 @@ final class AppModel {
             }
             return
         }
-        guard session.start(with: recognizer) else {
+        guard session.start(with: recognizer, cleanup: makeCleanup()) else {
             switch session.phase {
             case .finishing, .draining:
                 // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
