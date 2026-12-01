@@ -30,6 +30,8 @@ final class AppModel {
     private(set) var hotkeyError: String?
     /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
     private(set) var hotkeyWarning: String?
+    /// The hotkey is down right now (for the panel's stop hint).
+    private(set) var hotkeyHeld = false
     var hotkeyMode: HotkeyMode {
         didSet {
             gesture.mode = hotkeyMode
@@ -147,15 +149,29 @@ final class AppModel {
     // MARK: Actions
 
     func hotkeyPressed() {
+        hotkeyHeld = true
         if let action = gesture.pressed(isDictating: isDictating) { perform(action) }
     }
 
     func hotkeyReleased() {
+        hotkeyHeld = false
         if let action = gesture.released(isDictating: isDictating) { perform(action) }
     }
 
     func toggleFromMenu() {
         perform(isDictating ? .stop : .start)
+    }
+
+    /// The panel's Stop button: the same stop as the hotkey and the menu.
+    func stopFromPanel() {
+        guard isDictating else { return }
+        perform(.stop)
+    }
+
+    /// Shown next to the panel's Stop button. In hold-to-talk mode, a dictation started from the
+    /// menu also stops when the hotkey is pressed and released.
+    var stopHint: String {
+        hotkeyMode == .holdToTalk && hotkeyHeld ? "or release \(shortcut.display)" : "or press \(shortcut.display)"
     }
 
     func showSetup() {

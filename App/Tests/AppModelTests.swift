@@ -174,6 +174,38 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(needsSetup(.notDetermined, accessibility: true))
     }
 
+    @Test func panelStopButtonStopsTheSession() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        model.stopFromPanel()
+        #expect(await eventually { model.session.phase == .idle && model.panelState == .hidden })
+        #expect(inserter.texts == ["hello world"])
+    }
+
+    @Test func panelStopDoesNothingWhenNotDictating() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        model.stopFromPanel()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(model.session.phase == .idle)
+        #expect(model.panelState == .hidden)
+        #expect(inserter.texts.isEmpty)
+    }
+
+    @Test func stopHintNamesTheHotkeyGesture() async {
+        let model = makeModel()
+        model.hotkeyMode = .toggle
+        #expect(model.stopHint == "or press \(model.shortcut.display)")
+        model.hotkeyMode = .holdToTalk
+        model.hotkeyPressed() // starts dictating; the keys are held
+        #expect(model.stopHint == "or release \(model.shortcut.display)")
+        model.hotkeyReleased()
+        #expect(await eventually { model.session.phase == .idle })
+        // Started from the menu in hold mode: pressing (and releasing) the hotkey stops.
+        #expect(model.stopHint == "or press \(model.shortcut.display)")
+    }
+
     @Test func pastedTextHidesThePanel() async {
         let inserter = FakeInserter(outcome: .pasted)
         let model = makeModel(inserter: inserter)

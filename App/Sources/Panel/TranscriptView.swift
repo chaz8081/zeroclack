@@ -1,15 +1,24 @@
 import SwiftUI
 import ZclackCore
 
-/// Panel content: status line, live transcript (confirmed text in primary color, tentative text
-/// in gray), and Copy / Dismiss when text was not pasted.
+/// Panel content: status line (with Stop while listening), live transcript (confirmed text in
+/// primary color, tentative text in gray), and Copy / Dismiss when text was not pasted.
 struct TranscriptView: View {
     static let width: CGFloat = 560
     let model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
+            HStack(alignment: .firstTextBaseline) {
+                header
+                if model.panelState == .listening {
+                    Spacer()
+                    Text(model.stopHint)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    PanelStopButton { model.stopFromPanel() }
+                }
+            }
             let snapshot = model.session.snapshot
             if showsTranscript, !snapshot.isEmpty {
                 Text(Self.attributed(snapshot))
@@ -65,5 +74,22 @@ struct TranscriptView: View {
             result += piece
         }
         return result
+    }
+}
+
+/// Stops dictation from the panel. The panel is never key while listening and never activates
+/// zclack, so the button must act on the first click: `allowsWindowActivationEvents` makes the
+/// hosting view accept first mouse for it (SwiftUI buttons usually do already; this keeps it
+/// explicit). The click neither makes the panel key nor activates zclack, so the app being
+/// dictated into keeps keyboard focus.
+struct PanelStopButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Stop", systemImage: "stop.fill")
+        }
+        .allowsWindowActivationEvents(true)
+        .help("Stop dictating and insert the text")
     }
 }
