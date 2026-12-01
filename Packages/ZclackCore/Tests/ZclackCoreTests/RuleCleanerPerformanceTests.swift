@@ -1,0 +1,51 @@
+import Testing
+@testable import ZclackCore
+
+/// Regression guard against catastrophic regex backtracking: long runs of fillers in a spot
+/// where an enclosing pattern fails used to take exponential time (17 s at 16 fillers).
+@Suite struct RuleCleanerPerformanceTests {
+    struct Case: Sendable, CustomTestStringConvertible {
+        let prefix: String
+        let filler: String
+        let count: Int
+        let suffix: String
+        var text: String { prefix + Array(repeating: filler, count: count).joined(separator: " ") + suffix }
+        var testDescription: String { "\(prefix.debugDescription) + \(count)× \(filler.debugDescription)" }
+    }
+
+    static let cases: [Case] = [30, 200].flatMap { count in
+        [
+            Case(prefix: "Okay. ", filler: "um", count: count, suffix: " okay"),
+            Case(prefix: "Okay, ", filler: "um", count: count, suffix: " okay"),
+            Case(prefix: "Okay. ", filler: "uh,", count: count, suffix: " okay"),
+            Case(prefix: "Okay, ", filler: "uh,", count: count, suffix: " okay"),
+            Case(prefix: "Okay: ", filler: "hmm", count: count, suffix: " fine."),
+        ]
+    }
+
+    private static func time(_ work: () -> Void) -> Duration {
+        let clock = ContinuousClock()
+        let start = clock.now
+        work()
+        return clock.now - start
+    }
+
+    @Test(arguments: cases)
+    func longFillerRunsCleanQuickly(_ input: Case) {
+        _ = RuleCleaner.clean("warm up, um, the regexes")
+        var cleaned = ""
+        let elapsed = Self.time { cleaned = RuleCleaner.clean(input.text) }
+        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(!cleaned.contains("um ") && !cleaned.contains("uh,") && !cleaned.contains("hmm"), "\(cleaned)")
+    }
+
+    @Test func mixedTwoThousandWordsCleanQuickly() {
+        let sentence = "So, um, I think we should, uh, ship 3 builds by June 5. Hmm? you know, it works, you know. "
+            + "New line. Okay, uh, uh, uh, fine; erm, maybe: um um um later. "
+        var text = ""
+        while text.split(separator: " ").count < 2_000 { text += sentence }
+        _ = RuleCleaner.clean(sentence)
+        let elapsed = Self.time { _ = RuleCleaner.clean(text) }
+        #expect(elapsed < .milliseconds(100), "took \(elapsed)")
+    }
+}

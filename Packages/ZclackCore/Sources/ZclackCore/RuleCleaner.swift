@@ -147,12 +147,17 @@ public enum RuleCleaner {
     /// Compiled once. NSRegularExpression is immutable, thread-safe and Sendable.
     private enum Patterns {
         /// One filler word. Not part of a longer word, and not right after a number ("5 um").
-        static let fillerWord = #"(?<![\w'’-])(?<!\d[ \t])(?:[Uu]m+|[Uu]h+m*|[Ee]r+m+|[Hh]m+)(?![\w'’-])"#
-        /// One or more fillers in a row ("um, uh").
-        static let fillerRun = "\(fillerWord)(?:[ \\t]*,?[ \\t]*\(fillerWord))*"
+        /// Possessive quantifiers: a letter can't follow the word anyway, so giving back an "m"
+        /// or "h" never helps a match.
+        static let fillerWord = #"(?<![\w'’-])(?<!\d[ \t])(?:[Uu]m++|[Uu]h++m*+|[Ee]r++m++|[Hh]m++)(?![\w'’-])"#
+        /// One or more fillers in a row ("um, uh"). Atomic separator and possessive repeat: once
+        /// matched, a run is never split again. Without them, an enclosing pattern that fails
+        /// after a long run (no "?" after it, no closing comma) retries every way of splitting
+        /// the run's separators, which takes exponential time (17 s for 16 fillers).
+        static let fillerRun = "\(fillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(fillerWord))*+"
 
         static let lineBreakRun = regex(
-            #"(^|[.!?,;:])[ \t]*((?:new (?:paragraph|line)(?=[ \t]*(?:[.!?,;:]|$))[.!?,;:]*[ \t]*)+)"#,
+            #"(^|[.!?,;:])[ \t]*+((?:new (?:paragraph|line)(?=[ \t]*(?:[.!?,;:]|$))[.!?,;:]*+[ \t]*+)++)"#,
             [.caseInsensitive, .anchorsMatchLines])
         static let lineBreakCommand = regex(#"new (paragraph|line)"#, [.caseInsensitive])
 
@@ -166,19 +171,19 @@ public enum RuleCleaner {
         static let youKnowClosing = regex(#",[ \t]*you know(?=[ \t]*[.!])"#)
 
         static let spaceRuns = regex(#"[ \t]+"#)
-        static let spaceBeforePunctuation = regex(#" +([,.;:!?])"#)
-        static let repeatedCommas = regex(#",(?:[ \t]*,)+"#)
+        static let spaceBeforePunctuation = regex(#" ++([,.;:!?])"#)
+        static let repeatedCommas = regex(#",(?:[ \t]*+,)++"#)
         /// ", ." / "; ." / ":;." → "."
-        static let pauseBeforeSentenceEnd = regex(#"(?:[,;:][ \t]*)+([.!?])"#)
+        static let pauseBeforeSentenceEnd = regex(#"(?:[,;:][ \t]*+)++([.!?])"#)
         static let strayMarkAfterSentenceEnd = regex(#"([.!?])[ \t]+[.,](?![\w.])"#)
         /// "!." / "?." → "!" / "?"; "..." is kept.
         static let periodAfterSentenceEnd = regex(#"(?<![.])([.!?])\.(?![.])"#)
         /// Spaces, commas, semicolons, colons, "..." and a lone "." at the start of a line; not the
         /// "." of ".5" or ".NET".
         static let leadingPunctuation = regex(
-            #"^(?:[ \t,;:]|\.{3}|\.(?!\w))+"#, [.anchorsMatchLines])
+            #"^(?:[ \t,;:]|\.{3}|\.(?!\w))++"#, [.anchorsMatchLines])
         static let trailingSpaces = regex(#"[ \t]+$"#, [.anchorsMatchLines])
-        static let spacedLineBreak = regex(#"[ \t]*\n[ \t]*"#)
+        static let spacedLineBreak = regex(#"[ \t]*+\n[ \t]*+"#)
         static let extraLineBreaks = regex(#"\n{3,}"#)
 
         static let pronounI = regex(#"(?<![\w'’.(-])i(?![\w-]|\.\w|\))"#)
