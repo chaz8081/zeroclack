@@ -104,8 +104,9 @@ struct SetupView: View {
     private var accessibilityRow: some View {
         SetupRow(title: "Paste into apps (Accessibility)",
                  detail: "Lets zclack paste the text into the app you are using. Without it, zclack copies the text and you press ⌘V. "
-                     + "zclack appears in System Settings → Privacy & Security → Device Control and Data Access "
-                     + "(called Accessibility on older macOS). Development builds signed ad hoc must be re-added after each rebuild.",
+                     + "Allow… opens System Settings → Privacy & Security → Device Control and Data Access "
+                     + "(Accessibility on older macOS) and shows Zclack in Finder: if zclack isn't listed, drag it in or click +. "
+                     + "After you remove zclack there, macOS may keep allowing it until zclack restarts.",
                  done: model.permissions.accessibility) {
             HStack {
                 Button("Allow…") { model.permissions.requestAccessibility() }
