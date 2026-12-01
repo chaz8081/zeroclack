@@ -91,6 +91,8 @@ printf 'int main(void){return 0;}\n' >"$WORK/tool.c"
 xcrun clang "$WORK/tool.c" -o "$WORK/tool"
 printf 'void WhisperKitPlanted(void){}\nint main(void){WhisperKitPlanted();return 0;}\n' >"$WORK/planted.c"
 xcrun clang "$WORK/planted.c" -o "$WORK/planted"
+printf 'void PrivateCloudComputeStub(void);\nint main(void){PrivateCloudComputeStub();return 0;}\n' >"$WORK/cloud.c"
+xcrun clang -arch arm64 -Wl,-undefined,dynamic_lookup "$WORK/cloud.c" -o "$WORK/cloud"
 
 copy_app Nested
 mkdir "$WORK/Nested.app/Contents/Helpers"
@@ -111,6 +113,9 @@ rename_exe RenamedClean "$APP/Contents/MacOS/Zclack"
 expect_pass "renamed executable is found and checked" "no nested code \(only Contents/MacOS/Renamed\)" "$PRIVACY" "$WORK/RenamedClean.app"
 rename_exe RenamedPlanted "$WORK/planted"
 expect_fail "renamed executable containing WhisperKit code" "WhisperKit code linked" "$PRIVACY" "$WORK/RenamedPlanted.app"
+
+rename_exe RenamedCloud "$WORK/cloud"
+expect_fail "renamed executable referencing Private Cloud Compute" "executable references Private Cloud Compute" "$PRIVACY" "$WORK/RenamedCloud.app"
 
 copy_app MissingExe
 rm "$WORK/MissingExe.app/Contents/MacOS/Zclack"
@@ -155,6 +160,16 @@ expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard writ
   env ZCLACK_APP_SOURCES="$WORK/shared-general" "$PRIVACY" "$APP"
 expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
   env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
+
+grep -v "productName = AppleIntelligenceEngine;" "$PBXPROJ" >"$WORK/missing-ai.pbxproj"
+expect_fail "Apple Intelligence product missing from the project" "package product dependency without productName|expected package product: AppleIntelligenceEngine" \
+  env ZCLACK_PBXPROJ="$WORK/missing-ai.pbxproj" "$PRIVACY" "$APP"
+
+echo "--- privacy: on-device AI"
+cp -R "$ROOT/App/Sources" "$WORK/cloud-src"
+printf 'let model = PrivateCloudComputeLanguageModel()\n' >"$WORK/cloud-src/PlantedCloud.swift"
+expect_fail "source names Private Cloud Compute" "Private Cloud Compute referenced in sources" \
+  env ZCLACK_CLOUD_SCAN_ROOTS="$WORK/cloud-src" "$PRIVACY" "$APP"
 
 echo "--- licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
@@ -283,6 +298,7 @@ fi
 
 echo "--- clean inputs"
 expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"
+expect_pass "clean app does not reference Private Cloud Compute" "does not reference Private Cloud Compute" "$PRIVACY" "$APP"
 expect_pass "clean app's bundled models match the manifest" "bundled models match" "$PRIVACY" "$APP"
 expect_pass "real inputs pass the license check" "github.com/fluidinference/fluidaudio" "$LICENSES"
 

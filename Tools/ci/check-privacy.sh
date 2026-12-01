@@ -4,7 +4,8 @@
 # The link-input checks read the generated Zclack.xcodeproj and the Release build in
 # build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
-# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256).
+# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256),
+# ZCLACK_CLOUD_SCAN_ROOTS (space-separated source directories scanned for Private Cloud Compute).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -129,7 +130,7 @@ done
 # app links, not by symbol names: the generated project may depend on exactly these package
 # products, and the Release link must not read any spike-only object.
 PBXPROJ="${ZCLACK_PBXPROJ:-$ROOT/Zclack.xcodeproj/project.pbxproj}"
-ALLOWED_PRODUCTS="ZclackCore ZclackAudio AppleSpeechEngine FluidAudioEngine"
+ALLOWED_PRODUCTS="ZclackCore ZclackAudio AppleSpeechEngine FluidAudioEngine AppleIntelligenceEngine"
 if [[ ! -f "$PBXPROJ" ]]; then
   fail "$PBXPROJ not found; run xcodegen generate (or Tools/ci/build-app.sh)"
 else
@@ -176,6 +177,24 @@ for list in ${LINK_LISTS[@]+"${LINK_LISTS[@]}"}; do
     *) fail "cannot read link file list: $list" ;;
   esac
 done
+
+# Apple Intelligence runs on this Mac only (ADR-010). Private Cloud Compute would send prompts
+# off the Mac, so no source may name it and the executable must not reference it.
+CLOUD_SCAN_ROOTS="${ZCLACK_CLOUD_SCAN_ROOTS:-$ROOT/App/Sources $ROOT/Packages/ZclackCore/Sources $ROOT/Packages/ZclackEngines/Sources}"
+# shellcheck disable=SC2086  # word-split the roots into arguments
+if hits="$(grep -rIl "PrivateCloudCompute" $CLOUD_SCAN_ROOTS 2>/dev/null)" && [[ -n "$hits" ]]; then
+  echo "$hits" | sed 's/^/      /'
+  fail "Private Cloud Compute referenced in sources"
+else
+  pass "no source references Private Cloud Compute"
+fi
+CLOUD_FAIL=0
+for arch in $ARCHS; do
+  if xcrun nm -arch "$arch" -u "$BIN" 2>/dev/null | grep -q "PrivateCloudCompute"; then
+    fail "executable references Private Cloud Compute ($arch)"; CLOUD_FAIL=1
+  fi
+done
+[[ $CLOUD_FAIL == 0 ]] && pass "executable does not reference Private Cloud Compute"
 
 # Bundled models: exactly the files in Tools/models/models.sha256, each with its recorded hash
 # (spec §3.6). Model files are data; the nested-code check above already rejects executables.
