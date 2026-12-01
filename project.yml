@@ -68,6 +68,8 @@ targets:
         product: AppleSpeechEngine
       - package: ZclackEngines
         product: FluidAudioEngine
+      - package: ZclackEngines
+        product: AppleIntelligenceEngine
   ZclackTests:
     type: bundle.unit-test
     platform: macOS
