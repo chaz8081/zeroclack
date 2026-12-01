@@ -128,7 +128,13 @@ public final class DictationSession {
         phase = .finishing
         capture.stop()
         let finished = await Self.waitForCompletion(of: runTask, deadline: stopDeadline)
-        if finished { await consumeTask.value } // apply every event the run produced
+        if finished {
+            await consumeTask.value // apply every event the run produced
+            // Nothing will refine what is left: the snapshot shows all of it as final text,
+            // so a kept panel never shows inserted text in gray.
+            merger.finalize()
+            snapshot = merger.snapshot
+        }
         acceptingEvents = false
         // Nobody will see the rest of this run: stop its work. The session stays `.draining`
         // (refusing restarts) until the run actually ends.
