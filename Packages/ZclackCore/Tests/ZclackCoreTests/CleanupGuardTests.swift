@@ -14,6 +14,39 @@ import Testing
         #expect(verdict("I want, I want to go to the store.", "I want to go to the store.") == .accepted)
     }
 
+    @Test func shortRestartRemovalsDoNotCountAsChanges() {
+        // Against the true original these change 38%, 50% and 64% of words.
+        #expect(verdict("I want to, I want to say thanks.", "I want to say thanks.") == .accepted)
+        #expect(verdict("We should, we should, we should go now.", "We should go now.") == .accepted)
+        #expect(verdict("I think, I think, I think it works.", "I think it works.") == .accepted)
+        #expect(verdict("at 3, at 3 o'clock", "at 3 o'clock") == .accepted)
+        // Keeping the restart is still fine.
+        #expect(verdict("we should, we should go now", "We should, we should go now.") == .accepted)
+    }
+
+    @Test func restartCollapseStillChecksTheTrueOriginal() {
+        // The negation set comes from the true original: {don't} vs {}.
+        #expect(verdict("I don't, I don't want to go", "I want to go") == .rejected("negation changed"))
+        // A repeat across a sentence end is not a restart.
+        guard case .rejected = verdict("Go home. Go home. Go home now.", "Go home now.")
+        else { Issue.record("expected a rejection"); return }
+    }
+
+    @Test func aRewriteAfterARestartIsStillRejected() {
+        guard case .rejected(let reason) = verdict(
+            "I was, I was thinking we could maybe go to the park later today", "Let's go to the park today.")
+        else { Issue.record("expected a rejection"); return }
+        #expect(reason.contains("changed"))
+    }
+
+    @Test func collapsingRestartsKeepsTheLastOccurrence() {
+        let collapse = { CleanupGuard.collapsingRestarts(CleanupGuard.words($0)).map(\.normalized) }
+        #expect(collapse("I want to, I want to say thanks.") == ["i", "want", "to", "say", "thanks"])
+        #expect(collapse("we, we, we go") == ["we", "go"])
+        #expect(collapse("a b c d, a b c d e") == ["a", "b", "c", "d", "e"])
+        #expect(collapse("Stop. Stop.") == ["stop", "stop"])
+    }
+
     @Test func rejectsRewrites() {
         guard case .rejected(let reason) = verdict(
             "I was thinking we could maybe go to the park later today", "Let's go to the park today.")
