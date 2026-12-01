@@ -1,0 +1,12 @@
+[
+  {"id": "r01", "text": "Um, so I was thinking that we could, we could maybe move the meeting to Thursday because, uh, Priya can't make it on Wednesday."},
+  {"id": "r02", "text": "Okay so the thing is the build is failing and I think it's, I think it's because of the the new linter rule that we added yesterday."},
+  {"id": "r03", "text": "Can you, can you send me the, um, the slides from the 3 o'clock meeting when you get a chance?"},
+  {"id": "r04", "text": "I don't, I don't really want to change the API right now, you know, because the release is on the 15th."},
+  {"id": "r05", "text": "So basically what happened was, uh, the server ran out of disk space and, like, everything just stopped."},
+  {"id": "r06", "text": "Hey Sam, just checking in on the, um, the contract. Did legal sign off on it yet or not?"},
+  {"id": "r07", "text": "The the main issue is that we never tested it on macOS 26, so we we don't know if it works."},
+  {"id": "r08", "text": "I want to, I want to say thanks to everyone who helped with the launch. New paragraph. Next steps are on the roadmap."},
+  {"id": "r09", "text": "Uh, remind me to call Mom at 6 and also, um, to pick up the dry cleaning."},
+  {"id": "r10", "text": "So yeah, I mean, it's not perfect but it's, it's good enough for now, I think."}
+]

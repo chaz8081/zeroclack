@@ -9,6 +9,7 @@ usage: zclack-spike <command> [options]
                                      more than one pipeline: one fresh process per pipeline
                                      --watch default: localspeechrecognition (exact process name)
   live [--pipeline B]                live mic transcription in the terminal
+  cleanup [--limit N] [--rules-only]       pass-3 cleanup report over dictation transcripts + rambling samples
   report [--all]                     regenerate the results table in docs/spike/report.md
                                      (full real-time runs only; --all adds partial runs, marked)
 """
@@ -44,6 +45,7 @@ do {
                              realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch)
         }
     case "live": try await live(try PipelineID.parse(option("--pipeline") ?? "B")[0])
+    case "cleanup": try await cleanupEval(limit: option("--limit").flatMap(Int.init), useModel: !args.contains("--rules-only"))
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
     }
