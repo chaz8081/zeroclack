@@ -20,13 +20,14 @@ struct SplitMix64: RandomNumberGenerator {
 
 @Suite struct RuleCleanerFuzzTests {
     static let words = ["so", "we", "go", "the", "plan", "is", "fine", "okay", "line", "new", "paragraph",
-                        "know", "you", "it", "works", "and", "red", "blue"]
+                        "know", "you", "it", "works", "and", "or", "red", "blue", "no", "two"]
     static let fillers = ["um", "Um", "uh", "Uh", "hmm", "Hmm", "erm", "you know", "You know"]
     static let commands = ["new line", "New line", "new paragraph", "New paragraph"]
     static let punctuation = [",", ".", "?", "!", ":", ";", "...", "\n"]
     static let others = ["i", "i'm", "3", "5", "3.5", "$5", "Sam", "Priya", "June", "Dr.", "(i)"]
     static let openers = ["so yeah", "So yeah", "so basically", "So basically", "okay so", "Okay so", "ok so",
-                          "so um", "So uh", "yeah so", "Alright so", "basically,", "Basically,", "so like,"]
+                          "so um", "So uh", "yeah so", "Alright so", "basically,", "Basically,", "so like,",
+                          "Okay, so", "ok, so", "OK so", "So, um,", "so, uh,", "Yeah, so", "alright, so"]
 
     static func randomText(_ rng: inout SplitMix64) -> String {
         let count = Int.random(in: 1...14, using: &rng)
