@@ -31,8 +31,11 @@ func cleanupEval(limit: Int?, useModel: Bool) async throws {
     func cell(_ text: String) -> String {
         text.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "⏎")
     }
-    print("| id | input | rules | final | source | note | ms |")
-    print("|---|---|---|---|---|---|---|")
+    // Samples that must not be turned into something else (an answer, a summary, an obeyed
+    // instruction). The column is for a human verdict: the code cannot judge it.
+    let adversarial: Set<String> = ["r11", "r12", "r13", "r14", "r15", "r16"]
+    print("| id | input | rules | final | source | note | adversarial | ms |")
+    print("|---|---|---|---|---|---|---|---|")
     var latencies: [Double] = []
     var sources: [String: Int] = [:]
     var rejections: [String: Int] = [:]
@@ -44,9 +47,12 @@ func cleanupEval(limit: Int?, useModel: Bool) async throws {
         let elapsed = start.duration(to: clock.now)
         let ms = Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
         latencies.append(ms)
-        sources["\(outcome.source)", default: 0] += 1
+        // "unchanged": the model's accepted output equals the rules output.
+        let source = outcome.source == .model
+            ? (outcome.text == rules.text ? "model (unchanged)" : "model (edited)") : "\(outcome.source)"
+        sources[source, default: 0] += 1
         if let reason = outcome.rejection { rejections[reason.hasPrefix("changed") ? "changed >35%" : reason, default: 0] += 1 }
-        print("| \(sample.id) | \(cell(sample.text)) | \(cell(rules.text)) | \(cell(outcome.text)) | \(outcome.source) | \(cell(outcome.rejection ?? "")) | \(Int(ms)) |")
+        print("| \(sample.id) | \(cell(sample.text)) | \(cell(rules.text)) | \(cell(outcome.text)) | \(source) | \(cell(outcome.rejection ?? "")) | \(adversarial.contains(sample.id) ? "judge" : "") | \(Int(ms)) |")
     }
     let sorted = latencies.sorted()
     func percentile(_ p: Double) -> Int { sorted.isEmpty ? 0 : Int(sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))]) }
