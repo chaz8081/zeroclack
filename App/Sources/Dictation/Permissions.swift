@@ -25,12 +25,19 @@ final class Permissions {
     private(set) var accessibility = false
     private let probe: @MainActor () -> Status
     private let requestPostEventAccess: @MainActor () -> Void
+    private let showManualGrant: @MainActor () -> Void
 
-    /// `probe` reads the current status and `requestPostEventAccess` asks macOS for the
-    /// Accessibility right: the system's by default, fakes in tests.
-    init(probe: (@MainActor () -> Status)? = nil, requestPostEventAccess: (@MainActor () -> Void)? = nil) {
+    /// `probe` reads the current status, `requestPostEventAccess` asks macOS for the
+    /// Accessibility right, and `showManualGrant` shows the user how to add zclack by hand:
+    /// the system's by default, fakes in tests.
+    init(
+        probe: (@MainActor () -> Status)? = nil,
+        requestPostEventAccess: (@MainActor () -> Void)? = nil,
+        showManualGrant: (@MainActor () -> Void)? = nil
+    ) {
         self.probe = probe ?? Self.systemStatus
         self.requestPostEventAccess = requestPostEventAccess ?? Self.requestSystemPostEventAccess
+        self.showManualGrant = showManualGrant ?? Self.showSystemManualGrant
     }
 
     /// zclack may post ⌘V. The post-event right is what pasting needs; an Accessibility grant
@@ -62,10 +69,18 @@ final class Permissions {
     }
 
     /// Asks macOS for the right to post keyboard events, which zclack needs only to send ⌘V,
-    /// then re-reads the status.
+    /// then re-reads the status. macOS 27 often neither prompts nor lists the app (seen with
+    /// this sandboxed app after its entry was removed), so when the right is still missing,
+    /// also open the settings pane and show Zclack.app in Finder to add with + or drag in.
     func requestAccessibility() {
         requestPostEventAccess()
         refresh()
+        if !accessibility { showManualGrant() }
+    }
+
+    static func showSystemManualGrant() {
+        if let url = settingsURL(accessibilityPane) { NSWorkspace.shared.open(url) }
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     /// Adds zclack to Device Control and Data Access (Accessibility) and shows macOS's prompt,

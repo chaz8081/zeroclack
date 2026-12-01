@@ -11,12 +11,35 @@ import Testing
             requestPostEventAccess: {
                 requests += 1
                 granted = true // what the user does in the prompt
-            })
+            },
+            showManualGrant: {})
         permissions.refresh()
         #expect(!permissions.accessibility)
         permissions.requestAccessibility()
         #expect(requests == 1)
         #expect(permissions.accessibility)
+    }
+
+    @Test func allowShowsTheManualRouteWhenMacOSGrantsNothing() {
+        var manualRoutes = 0
+        let permissions = Permissions(
+            probe: { Permissions.Status(microphone: .granted, accessibility: false) },
+            requestPostEventAccess: {},
+            showManualGrant: { manualRoutes += 1 })
+        permissions.requestAccessibility()
+        #expect(manualRoutes == 1)
+        #expect(!permissions.accessibility)
+    }
+
+    @Test func allowSkipsTheManualRouteOnceGranted() {
+        var granted = false
+        var manualRoutes = 0
+        let permissions = Permissions(
+            probe: { Permissions.Status(microphone: .granted, accessibility: granted) },
+            requestPostEventAccess: { granted = true },
+            showManualGrant: { manualRoutes += 1 })
+        permissions.requestAccessibility()
+        #expect(manualRoutes == 0)
     }
 
     @Test func settingsLinkOpensTheAccessibilityPane() {
