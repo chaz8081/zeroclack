@@ -72,4 +72,20 @@ private struct LinesView: View {
         #expect(controller.panel.frame.minY == 300)
         #expect(controller.panel.frame.minX == 10)
     }
+
+    /// The panel never becomes key while listening, so Stop must act on the click that would
+    /// otherwise only activate the window (first mouse).
+    @Test func stopButtonTakesTheFirstClickInANonKeyPanel() throws {
+        let host = NSHostingController(rootView: PanelStopButton {}.frame(width: 200, height: 100))
+        let controller = PanelController(host: host)
+        #expect(!controller.panel.canBecomeKey)
+        host.view.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        host.view.layoutSubtreeIfNeeded()
+        let center = host.view.convert(NSPoint(x: 100, y: 50), to: nil)
+        let click = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: center, modifierFlags: [], timestamp: 0,
+            windowNumber: controller.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let hit = try #require(host.view.hitTest(host.view.superview?.convert(center, from: nil) ?? center))
+        #expect(hit.acceptsFirstMouse(for: click))
+    }
 }
