@@ -39,6 +39,20 @@ import Testing
         #expect(!cleaned.contains("um ") && !cleaned.contains("uh,") && !cleaned.contains("hmm"), "\(cleaned)")
     }
 
+    /// A long run of filler openers, removed as one run, and the same run where the text after
+    /// it is not a word (so the opener pattern fails after the run at every sentence start).
+    @Test(arguments: [30, 200])
+    func longOpenerRunsCleanQuickly(_ count: Int) {
+        _ = RuleCleaner.clean("So yeah, warm up the regexes.")
+        let run = Array(repeating: "so yeah, okay so, basically,", count: count).joined(separator: " ")
+        var cleaned = ""
+        var elapsed = Self.time { cleaned = RuleCleaner.clean("Okay. " + run + " fine.") }
+        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(cleaned == "Okay. Fine.")
+        elapsed = Self.time { _ = RuleCleaner.clean("Okay. " + run + " ... " + run + " .") }
+        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+    }
+
     @Test func mixedTwoThousandWordsCleanQuickly() {
         let sentence = "So, um, I think we should, uh, ship 3 builds by June 5. Hmm? you know, it works, you know. "
             + "New line. Okay, uh, uh, uh, fine; erm, maybe: um um um later. "

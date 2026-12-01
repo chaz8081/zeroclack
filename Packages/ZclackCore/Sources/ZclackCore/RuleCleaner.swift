@@ -1,7 +1,7 @@
 import Foundation
 
-/// Pass 3, deterministic part (spec §4.3, ADR-010). Filler words go, spoken "new line" /
-/// "new paragraph" become line breaks, spacing and sentence capitals are fixed. Never lowercases,
+/// Pass 3, deterministic part (spec §4.3, ADR-010). Filler words and filler openers ("so yeah",
+/// "okay so") go, spoken "new line" / "new paragraph" become line breaks, spacing and sentence capitals are fixed. Never lowercases,
 /// never touches numbers or negations, and is idempotent: `clean` repeats its passes until the
 /// text stops changing. Leading and trailing line breaks are kept (a stretch may start with
 /// "new line"), and so is a trailing comma (the next stretch continues the sentence); the caller
@@ -24,8 +24,10 @@ public enum RuleCleaner {
     }
 
     static func pass(_ text: String, continuing: Bool) -> String {
-        // Fillers first, so "Thanks. Um, new line." still sees the command after punctuation.
-        var result = removeFillers(from: text)
+        // Openers before fillers, so "So um, the plan" still sees "so um". Fillers before line
+        // breaks, so "Thanks. Um, new line." still sees the command after punctuation.
+        var result = removeFillerOpeners(from: text, continuing: continuing)
+        result = removeFillers(from: result)
         result = replaceSpokenLineBreaks(in: result)
         result = fixSpacing(result)
         result = capitalizeSentences(result, continuing: continuing)
@@ -58,6 +60,42 @@ public enum RuleCleaner {
         }
         result += ns.substring(from: cursor)
         return result
+    }
+
+    // MARK: Filler openers
+
+    /// "so yeah", "so basically", "okay so", "ok so", "so um", "so uh", "yeah so", "alright so",
+    /// and "basically," / "so like," (only with the comma), with a comma after them, opening the
+    /// text, a line, or a sentence (after ". ", "! " or "? "; not after an abbreviation like
+    /// "p.m."). Lowercase or capitalized only ("SO YEAH" stays), and only when a word follows.
+    /// Never mid-sentence, never a bare "So" or "Okay". A run of openers goes at once ("Okay so,
+    /// alright so we go" → "We go"). Text continuing an earlier sentence keeps an opener at its
+    /// very start: that is mid-sentence. The capital for the word after comes from
+    /// `capitalizeSentences`.
+    static func removeFillerOpeners(from text: String, continuing: Bool) -> String {
+        let ns = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in Patterns.fillerOpeners.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            if continuing, match.range.location == 0 { continue }
+            let boundary = match.range(at: 1)
+            if boundary.length > 0, ns.character(at: boundary.location) == 0x2E /* . */,
+               !periodEndsSentence(after: ns.substring(to: boundary.location))
+            {
+                continue
+            }
+            result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            result += ns.substring(with: boundary)
+            cursor = match.range.location + match.range.length
+        }
+        result += ns.substring(from: cursor)
+        return result
+    }
+
+    /// A "." right after `text` ends a sentence: the word before it is not an abbreviation.
+    private static func periodEndsSentence(after text: String) -> Bool {
+        let word = text.reversed().prefix { !$0.isWhitespace }.reversed()
+        return !isAbbreviation(String(word))
     }
 
     // MARK: Fillers
@@ -133,8 +171,14 @@ public enum RuleCleaner {
         guard chars[index] == "." else { return true }
         var start = index
         while start > 0, !chars[start - 1].isWhitespace { start -= 1 }
-        let word = String(chars[start..<index]).drop { !$0.isLetter && !$0.isNumber }
-        return !word.contains(".") && !abbreviations.contains(word.lowercased())
+        return !isAbbreviation(String(chars[start..<index]))
+    }
+
+    /// `word` (the text before a ".") is an abbreviation like "Dr" or "e.g": the "." after it
+    /// does not end a sentence.
+    private static func isAbbreviation(_ word: String) -> Bool {
+        let word = word.drop { !$0.isLetter && !$0.isNumber }
+        return word.contains(".") || abbreviations.contains(word.lowercased())
     }
 
     /// "i", "i'm", "i'll", "i've", "i'd" → "I…"; not "i.e.", "(i)" or "i" inside a word.
@@ -163,6 +207,16 @@ public enum RuleCleaner {
         /// the run's separators, which takes exponential time (17 s for 16 fillers).
         static let fillerRun = "\(fillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(fillerWord))*+"
         static let removableFillerRun = "\(removableFillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(removableFillerWord))*+"
+
+        /// One filler opener; "like" and "basically" only with a comma right after.
+        static let fillerOpener =
+            #"(?:[Ss]o[ \t]++(?:yeah|basically|um|uh|like(?=,))|[Oo]kay[ \t]++so|[Oo]k[ \t]++so|[Yy]eah[ \t]++so|[Aa]lright[ \t]++so|[Bb]asically(?=,))(?![\w'’-])"#
+        /// Openers at a line start or after sentence punctuation (group 1), with their commas,
+        /// followed by a word. Atomic separator and possessive repeat, as in `fillerRun`: when no
+        /// word follows the run, the match fails without retrying shorter runs.
+        static let fillerOpeners = regex(
+            "(^|[.!?][ \\t]++)(?:\(fillerOpener)(?>[ \\t]*+,?[ \\t]*+))++(?=[\\p{L}\\p{N}$])",
+            [.anchorsMatchLines])
 
         static let lineBreakRun = regex(
             #"(^|[.!?,;:])[ \t]*+((?:new (?:paragraph|line)(?=[ \t]*(?:[.!?,;:]|$))[.!?,;:]*+[ \t]*+)++)"#,
