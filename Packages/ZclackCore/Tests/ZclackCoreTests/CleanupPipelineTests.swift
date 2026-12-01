@@ -65,6 +65,49 @@ private final class Seen: Sendable {
         #expect(outcome == CleanupOutcome(text: "Hello there", source: .rules, rejection: "timed out"))
     }
 
+    private static func words(_ count: Int) -> String {
+        (0..<count).map { "word\($0)" }.joined(separator: " ") + "."
+    }
+
+    @Test func budgetScalesWithLength() {
+        let pipeline = CleanupPipeline(rules: true, model: nil)
+        #expect(pipeline.budget(for: Self.words(10)) == .milliseconds(800))
+        #expect(pipeline.budget(for: Self.words(40)) == .milliseconds(800))
+        #expect(pipeline.budget(for: Self.words(41)) == .milliseconds(810))
+        #expect(pipeline.budget(for: Self.words(100)) == .milliseconds(1400))
+        #expect(pipeline.budget(for: Self.words(300)) == .seconds(2))
+        let custom = CleanupPipeline(
+            rules: true, model: nil, budget: .milliseconds(100), perWordBudget: .milliseconds(1), maxBudget: .milliseconds(150))
+        #expect(custom.budget(for: Self.words(90)) == .milliseconds(150))
+        // A base budget above the cap is never cut down.
+        let generous = CleanupPipeline(rules: true, model: nil, budget: .seconds(10))
+        #expect(generous.budget(for: Self.words(5)) == .seconds(10))
+    }
+
+    @Test func aLongSegmentGetsTheLongerBudget() async {
+        let model = FakeModel { text, _ in
+            try await Task.sleep(for: .milliseconds(1200))
+            return text.replacingOccurrences(of: "the the", with: "the")
+        }
+        let text = "We tested the the build. " + Self.words(95)
+        let outcome = await CleanupPipeline(rules: true, model: model).refine(text, context: CleanupContext())
+        #expect(outcome.source == .model)
+        #expect(outcome.text.hasPrefix("We tested the build. "))
+    }
+
+    @Test func aShortSegmentKeepsTheBaseBudget() async {
+        let model = FakeModel { text, _ in
+            try await Task.sleep(for: .milliseconds(1200))
+            return text
+        }
+        let clock = ContinuousClock()
+        let start = clock.now
+        let outcome = await CleanupPipeline(rules: true, model: model).refine(Self.words(10), context: CleanupContext())
+        let elapsed = clock.now - start
+        #expect(outcome == CleanupOutcome(text: Self.words(10), source: .rules, rejection: "timed out"))
+        #expect(elapsed >= .milliseconds(750) && elapsed < .milliseconds(1100), "took \(elapsed)")
+    }
+
     @Test func failingModelFallsBackToRules() async {
         let model = FakeModel { _, _ in throw ModelFailure() }
         let outcome = await CleanupPipeline(rules: true, model: model).clean("hello there", context: CleanupContext())

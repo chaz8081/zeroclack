@@ -44,27 +44,48 @@ public struct CleanupOutcome: Sendable, Equatable {
     }
 }
 
-/// Rules, then the model within `budget`, then the guard; falls back to the rules output
-/// (spec §3.3, §4.3; ADR-010). Never throws and never takes much longer than `budget`.
+/// Rules, then the model within `budget(for:)`, then the guard; falls back to the rules output
+/// (spec §3.3, §4.3; ADR-010). Never throws and never takes much longer than `budget(for:)`.
 public struct CleanupPipeline: Sendable {
     public var rules: Bool
     public var model: (any TextCleaner)?
+    /// The model's time budget for text of up to `budgetWordAllowance` words.
     public var budget: Duration
+    /// Extra budget for each word beyond `budgetWordAllowance`.
+    public var perWordBudget: Duration
+    /// The most the budget grows to with length (a larger `budget` is never cut down).
+    public var maxBudget: Duration
     public var maxChangeRatio: Double
+
+    /// Words covered by the base `budget`.
+    public static let budgetWordAllowance = 40
 
     public init(
         rules: Bool = true,
         model: (any TextCleaner)? = nil,
         budget: Duration = .milliseconds(800),
+        perWordBudget: Duration = .milliseconds(10),
+        maxBudget: Duration = .seconds(2),
         maxChangeRatio: Double = 0.35
     ) {
         self.rules = rules
         self.model = model
         self.budget = budget
+        self.perWordBudget = perWordBudget
+        self.maxBudget = maxBudget
         self.maxChangeRatio = maxChangeRatio
     }
 
     public var isActive: Bool { rules || model != nil }
+
+    /// The model's time budget for `text`: `budget` plus `perWordBudget` for each word beyond
+    /// `budgetWordAllowance`, at most `maxBudget` (800 ms + 10 ms per word beyond 40, at most
+    /// 2 s, by default). Longer text takes the model longer, and per-segment cleanup runs in the
+    /// background while the user talks; at stop the session waits a fixed, shorter deadline.
+    public func budget(for text: String) -> Duration {
+        let extraWords = max(0, text.split(whereSeparator: \.isWhitespace).count - Self.budgetWordAllowance)
+        return max(budget, min(maxBudget, budget + perWordBudget * extraWords))
+    }
 
     /// Step 1, instant: the rules alone (or the text unchanged when rules are off).
     public func rulesOnly(_ text: String, context: CleanupContext) -> CleanupOutcome {
@@ -73,7 +94,7 @@ public struct CleanupPipeline: Sendable {
             text: RuleCleaner.clean(text, continuing: context.continuesSentence), source: .rules, rejection: nil)
     }
 
-    /// Step 2: the model within `budget`, on `base` (the output of `rulesOnly`). Returns `base`
+    /// Step 2: the model within `budget(for: base)`, on `base` (the output of `rulesOnly`). Returns `base`
     /// unchanged unless the model's output passes the guard.
     ///
     /// The model gets the whole of `base`, line breaks included. Breaks are user commands, so its
@@ -87,7 +108,7 @@ public struct CleanupPipeline: Sendable {
         guard let model, !base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return CleanupOutcome(text: base, source: fallbackSource, rejection: nil)
         }
-        switch await Self.run(within: budget, { try await model.clean(base, context: context) }) {
+        switch await Self.run(within: budget(for: base), { try await model.clean(base, context: context) }) {
         case .timedOut:
             return CleanupOutcome(text: base, source: fallbackSource, rejection: "timed out")
         case .failed(let message):

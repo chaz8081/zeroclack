@@ -26,7 +26,8 @@ func cleanupEval(limit: Int?, useModel: Bool) async throws {
         model = AppleIntelligenceCleaner()
     }
     let rulesOnly = CleanupPipeline(rules: true, model: nil)
-    let full = CleanupPipeline(rules: true, model: model, budget: .milliseconds(800))
+    // The app's settings: 800 ms model budget plus 10 ms per word beyond 40 (at most 2 s).
+    let full = CleanupPipeline(rules: true, model: model)
 
     func cell(_ text: String) -> String {
         text.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "⏎")

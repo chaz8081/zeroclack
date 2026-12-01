@@ -123,7 +123,9 @@ public final class DictationSession {
         cleanupTask = nil
         // Rules apply to each segment as it arrives (see the event loop); only the model, which
         // is slow, runs here. A model result replaces the rules text only if the model's output
-        // was used, so a slow, failed or cancelled model leaves the rules text in place.
+        // was used, so a slow, failed or cancelled model leaves the rules text in place. Each
+        // call gets `pipeline.budget(for:)`, longer for long segments (the user is still talking);
+        // at stop, the wait for this task is capped at `cleanupDeadline` instead.
         if let pipeline = self.cleanup, pipeline.model != nil {
             let (jobs, input) = AsyncStream<CleanupJob>.makeStream()
             cleanupInput = input
