@@ -19,6 +19,7 @@ enum SpikeError: Error, CustomStringConvertible {
     case missingManifest
     case unknownPipeline(String)
     case unreadableManifest(String, String)
+    case aiUnavailable(String)
 
     var description: String {
         switch self {
@@ -26,6 +27,7 @@ enum SpikeError: Error, CustomStringConvertible {
         case .missingManifest: "Model manifest missing. Run: zclack-spike fetch-models"
         case .unknownPipeline(let name): "Unknown pipeline '\(name)'. Use A, B, C, C-small or all."
         case .unreadableManifest(let path, let reason): "Cannot read \(path): \(reason). Fix or move it; recording will not start over."
+        case .aiUnavailable(let reason): "AI cleanup unavailable: \(reason)"
         }
     }
 }

@@ -14,6 +14,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ZclackCore", package: "ZclackCore"),
                 .product(name: "ZclackAudio", package: "ZclackCore"),
+                .product(name: "AppleIntelligenceEngine", package: "ZclackEngines"),
                 .product(name: "AppleSpeechEngine", package: "ZclackEngines"),
                 .product(name: "FluidAudioEngine", package: "ZclackEngines"),
                 .product(name: "FluidModelDownload", package: "ZclackEngines"),
