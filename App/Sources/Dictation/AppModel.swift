@@ -261,7 +261,8 @@ final class AppModel {
             permissions.refresh()
             let message = permissions.accessibility
                 ? "Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."
-                : "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Accessibility settings."
+                : "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Privacy & Security → "
+                    + "Device Control and Data Access (Accessibility)."
             present(.kept(message), hideAfter: .seconds(10))
         case .blockedBySecureInput:
             // Not on the clipboard either: keep it until Copy, Dismiss or the next dictation.

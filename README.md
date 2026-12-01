@@ -47,17 +47,18 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
 
 ## Using zclack
 
-1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself.
+1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself. On macOS 27 the Accessibility list is System Settings → Privacy & Security → **Device Control and Data Access** (called **Accessibility** on older macOS). **Allow…** adds zclack to that list and shows macOS's prompt; turn zclack on there. If zclack is not listed, click **+** below the list, choose the `Zclack.app` you run (`Tools/ci/build-app.sh` prints its path; Xcode builds are under `build/DerivedData/Build/Products/Debug` or Xcode's own DerivedData folder), and turn it on.
 2. Hold ⌃⌥Space and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS's input-source shortcut also uses ⌃⌥Space, zclack's menu tells you how to turn it off.
 3. Release to paste the text into the app you were typing in. The menu-bar icon switches between hold-to-talk and press-to-toggle.
 
 ## Stable local signing
 
-macOS remembers the microphone and Accessibility permissions per code signature. The default ad-hoc signature changes on every build, so macOS asks again after each rebuild. To keep the permissions, sign with a self-signed certificate:
+macOS remembers the microphone and Accessibility (Device Control and Data Access on macOS 27) permissions per code signature. The default ad-hoc signature changes on every build, so macOS asks again after each rebuild, and an ad-hoc build must be re-added to Device Control and Data Access each time (remove the old zclack entry with **−**, then add the new build with **+**). To keep the permissions, sign with a self-signed certificate:
 
 1. Open Keychain Access and choose **Keychain Access → Certificate Assistant → Create a Certificate…**.
 2. Name it `zclack Local Signing`, set Identity Type to **Self Signed Root** and Certificate Type to **Code Signing**, then click Create.
-3. Build with it:
+3. Confirm it is a code-signing identity: `security find-identity -p codesigning` should list `zclack Local Signing`. If it is missing, or the build still reports `No certificate matching 'zclack Local Signing' found`, open the certificate in Keychain Access, expand **Trust**, set **Code Signing** to **Always Trust**, close the window (enter your password), and check again.
+4. Build with it:
 
 ```bash
 export ZCLACK_SIGN_IDENTITY="zclack Local Signing"
