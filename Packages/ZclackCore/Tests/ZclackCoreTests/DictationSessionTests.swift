@@ -530,6 +530,17 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(try #require(await session.stop()).text == "Wait")
     }
 
+    @Test func aSpokenLineBreakAtTheVeryEndIsNotInserted() async throws {
+        // ADR-010: the final text is trimmed, so a trailing "new line" never pastes a newline
+        // (which could, say, run a command in a terminal). Breaks inside the text stay.
+        let session = session()
+        session.start(with: Scripted(refines: true, atEnd: [segment(0, "Hi Sam. New line. Thanks. New paragraph.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(try #require(await session.stop()).text == "Hi Sam.\nThanks.")
+        #expect(inserter.texts == ["Hi Sam.\nThanks."])
+    }
+
     @Test func deadlinePathShowsTheInsertedTextAsFinal() async throws {
         let gate = Gate()
         defer { gate.open() }

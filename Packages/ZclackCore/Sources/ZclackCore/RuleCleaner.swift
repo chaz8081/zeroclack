@@ -64,11 +64,12 @@ public enum RuleCleaner {
 
     // MARK: Filler openers
 
-    /// "so yeah", "so basically", "okay so", "ok so", "so um", "so uh", "yeah so", "alright so",
+    /// "so yeah", "so basically", "okay so", "ok so", "so um", "so uh", "yeah so", "alright so"
+    /// (the last six also with a comma inside: "Okay, so", "So, um"; "OK so" in capitals too),
     /// and "basically," / "so like," (only with the comma), with a comma after them, opening the
     /// text, a line, or a sentence (after ". ", "! " or "? "; not after an abbreviation like
     /// "p.m."). Lowercase or capitalized only ("SO YEAH" stays), and only when a word follows.
-    /// Never mid-sentence, never a bare "So" or "Okay". A run of openers goes at once ("Okay so,
+    /// Never mid-sentence, never a bare "So", "So," or "Okay". A run of openers goes at once ("Okay so,
     /// alright so we go" → "We go"). Text continuing an earlier sentence keeps an opener at its
     /// very start: that is mid-sentence. The capital for the word after comes from
     /// `capitalizeSentences`.
@@ -80,7 +81,8 @@ public enum RuleCleaner {
             if continuing, match.range.location == 0 { continue }
             let boundary = match.range(at: 1)
             if boundary.length > 0, ns.character(at: boundary.location) == 0x2E /* . */,
-               !periodEndsSentence(after: ns.substring(to: boundary.location))
+               !periodEndsSentence(
+                   after: ns.substring(to: boundary.location), before: ns.substring(from: boundary.location + 1))
             {
                 continue
             }
@@ -92,17 +94,19 @@ public enum RuleCleaner {
         return result
     }
 
-    /// A "." right after `text` ends a sentence: the word before it is not an abbreviation.
-    private static func periodEndsSentence(after text: String) -> Bool {
+    /// A "." between `text` and `next` ends a sentence: the word before it is not an abbreviation.
+    private static func periodEndsSentence(after text: String, before next: String) -> Bool {
         let word = text.reversed().prefix { !$0.isWhitespace }.reversed()
-        return !isAbbreviation(String(word))
+        return !isAbbreviation(String(word), before: next)
     }
 
     // MARK: Fillers
 
     /// "um", "uh", "erm", "hmm" (any length, lowercase or capitalized) as whole words; not
     /// "uh-huh", "umbrella", all-caps "UM"/"HMM", or a filler right after a number ("5 um", a
-    /// unit). Between two commas one comma stays ("red, um, blue" → "red, blue"); a standalone
+    /// unit). Between two commas one comma stays only in a list (see `keepsComma`: "red, um,
+    /// blue, and green" → "red, blue, and green"), else both go ("I think, um, we go" → "I think
+    /// we go"); a standalone
     /// "Hmm?" or "Uh!" goes with its punctuation; otherwise the commas around it go. Mid-sentence,
     /// a filler's "?" or "!" goes with it when the sentence goes on ("He said hmm? and left." →
     /// "He said and left."), and a "hmm?"/"hmm!" otherwise stays ("Okay, hmm?"). "you know"
@@ -111,12 +115,79 @@ public enum RuleCleaner {
     static func removeFillers(from text: String) -> String {
         var result = replace(Patterns.standaloneFillerQuestion, in: text, with: "$1 ")
         result = replace(Patterns.fillerMarkBeforeContinuation, in: result, with: "")
-        result = replace(Patterns.fillerBetweenCommas, in: result, with: ",")
+        result = removeFillersBetweenCommas(from: result)
         result = replace(Patterns.filler, in: result, with: " ")
         result = replace(Patterns.youKnowBetweenCommas, in: result, with: " ")
         result = replace(Patterns.youKnowOpening, in: result, with: "$1 ")
         result = replace(Patterns.youKnowClosing, in: result, with: "")
         return result
+    }
+
+    /// Fillers between two commas: one comma stays where `keepsComma` says, else both go.
+    static func removeFillersBetweenCommas(from text: String) -> String {
+        let ns = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in Patterns.fillerBetweenCommas.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let end = match.range.location + match.range.length
+            let keep = keepsComma(before: ns.substring(to: match.range.location), after: ns.substring(from: end))
+            result += keep ? "," : " "
+            cursor = end
+        }
+        result += ns.substring(from: cursor)
+        return result
+    }
+
+    /// Words after the filler's second comma searched for a list going on.
+    static let listLookahead = 6
+
+    /// For a filler between commas, with `before` the text up to the first comma and `after`
+    /// the text after the second: one comma stays when the filler sits in a list, so its items
+    /// don't merge. That is, the words on either side are numbers ("3, um, 4 boxes"); or within
+    /// the next `listLookahead` words on the line, before a sentence ends, another comma or
+    /// "and" / "or" follows ("red, um, blue, and green"); or a spoken line break follows, which
+    /// needs the comma as its pause. Fillers ahead, and their commas, don't count. Plain code,
+    /// not a regex, so there is nothing to backtrack.
+    static func keepsComma(before: String, after: String) -> Bool {
+        let previous = before.reversed().prefix { !$0.isWhitespace }.reversed()
+        // Each filler ahead sits between words (a run of fillers is one match), so twice the
+        // lookahead, plus one, covers `listLookahead` words.
+        let tokens = Array(after.prefix { $0 != "\n" }
+            .split(maxSplits: 2 * listLookahead + 1, whereSeparator: { $0 == " " || $0 == "\t" })
+            .prefix(2 * listLookahead + 1))
+        let words = tokens.enumerated().filter { !isFillerToken($0.element) }.prefix(listLookahead)
+        guard let next = words.first?.element else { return false }
+        if isNumberToken(Substring(previous)), isNumberToken(next) { return true }
+        if words.count >= 2, next.lowercased() == "new",
+           ["line", "paragraph"].contains(
+               words[words.startIndex + 1].element.trimmingCharacters(in: .punctuationCharacters).lowercased())
+        {
+            return true
+        }
+        for (offset, token) in words {
+            let word = token.trimmingCharacters(in: .punctuationCharacters).lowercased()
+            if word == "and" || word == "or" { return true }
+            guard let last = token.last else { continue }
+            if ".!?;:".contains(last) { return false }
+            if last == ",", offset + 1 < tokens.count, !isFillerToken(tokens[offset + 1]) { return true }
+        }
+        return false
+    }
+
+    private static func isFillerToken(_ token: Substring) -> Bool {
+        let word = String(token.trimmingCharacters(in: .punctuationCharacters))
+        return Patterns.wholeFiller.firstMatch(in: word, range: NSRange(location: 0, length: (word as NSString).length)) != nil
+    }
+
+    private static let numberWords: Set<String> = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "twenty", "thirty", "forty", "fifty", "hundred", "thousand",
+    ]
+
+    private static func isNumberToken(_ token: Substring) -> Bool {
+        token.contains(where: \.isNumber)
+            || numberWords.contains(token.trimmingCharacters(in: .punctuationCharacters).lowercased())
     }
 
     // MARK: Spacing
@@ -139,7 +210,7 @@ public enum RuleCleaner {
 
     private static let abbreviations: Set<String> = [
         "mr", "mrs", "ms", "dr", "st", "vs", "etc", "approx", "jr", "sr",
-        "inc", "ltd", "co", "ft", "fig", "mt", "no",
+        "inc", "ltd", "co", "ft", "fig", "mt",
     ]
 
     /// Uppercases the first letter of the text (unless `continuing`), after a line break, and
@@ -171,14 +242,19 @@ public enum RuleCleaner {
         guard chars[index] == "." else { return true }
         var start = index
         while start > 0, !chars[start - 1].isWhitespace { start -= 1 }
-        return !isAbbreviation(String(chars[start..<index]))
+        return !isAbbreviation(String(chars[start..<index]), before: String(chars[(index + 1)...].prefix(2)))
     }
 
-    /// `word` (the text before a ".") is an abbreviation like "Dr" or "e.g": the "." after it
-    /// does not end a sentence.
-    private static func isAbbreviation(_ word: String) -> Bool {
-        let word = word.drop { !$0.isLetter && !$0.isNumber }
-        return word.contains(".") || abbreviations.contains(word.lowercased())
+    /// `word` (the text before a ".", with `next` after it) is an abbreviation like "Dr" or
+    /// "e.g": the "." after it does not end a sentence. "No." only before a number ("No. 5");
+    /// otherwise it is the word "no" ending a sentence ("The answer is no. We go.").
+    private static func isAbbreviation(_ word: String, before next: String) -> Bool {
+        let word = word.drop { !$0.isLetter && !$0.isNumber }.lowercased()
+        if word == "no" {
+            let following = next.drop { $0 == " " || $0 == "\t" }
+            return following.count < next.count && following.first?.isNumber == true
+        }
+        return word.contains(".") || abbreviations.contains(word)
     }
 
     /// "i", "i'm", "i'll", "i've", "i'd" → "I…"; not "i.e.", "(i)" or "i" inside a word.
@@ -209,8 +285,10 @@ public enum RuleCleaner {
         static let removableFillerRun = "\(removableFillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(removableFillerWord))*+"
 
         /// One filler opener; "like" and "basically" only with a comma right after.
+        /// "so um" / "so uh" and "okay so" and the like may have a comma inside ("So, um",
+        /// "Okay, so"); "so yeah" and the like may not. "OK so" in capitals too.
         static let fillerOpener =
-            #"(?:[Ss]o[ \t]++(?:yeah|basically|um|uh|like(?=,))|[Oo]kay[ \t]++so|[Oo]k[ \t]++so|[Yy]eah[ \t]++so|[Aa]lright[ \t]++so|[Bb]asically(?=,))(?![\w'’-])"#
+            #"(?:[Ss]o(?:[ \t]++(?:yeah|basically|like(?=,))|,?+[ \t]++(?:um|uh))|(?:[Oo]kay|[Oo]k|OK|[Yy]eah|[Aa]lright),?+[ \t]++so|[Bb]asically(?=,))(?![\w'’-])"#
         /// Openers at a line start or after sentence punctuation (group 1), with their commas,
         /// followed by a word. Atomic separator and possessive repeat, as in `fillerRun`: when no
         /// word follows the run, the match fails without retrying shorter runs.
@@ -229,6 +307,8 @@ public enum RuleCleaner {
         static let fillerMarkBeforeContinuation = regex(
             "(?:,[ \\t]*)?\(fillerRun)[ \\t]*[?!]++(?=[ \\t]+\\p{Ll})")
         static let fillerBetweenCommas = regex(",[ \\t]*\(removableFillerRun)[ \\t]*,")
+        /// A whole token that is one filler word.
+        static let wholeFiller = regex(#"^(?:[Uu]m++|[Uu]h++m*+|[Ee]r++m++|[Hh]m++)$"#)
         static let filler = regex("(?:,[ \\t]*)?\(removableFillerRun)(?:[ \\t]*,)?[ \\t]*")
         static let youKnowBetweenCommas = regex(#",[ \t]*[Yy]ou know[ \t]*,[ \t]*"#)
         static let youKnowOpening = regex(
