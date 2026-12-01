@@ -11,6 +11,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "AppleSpeechEngine", targets: ["AppleSpeechEngine"]),
+        .library(name: "AppleIntelligenceEngine", targets: ["AppleIntelligenceEngine"]),
         .library(name: "FluidAudioEngine", targets: ["FluidAudioEngine"]),
         // DEV ONLY: model downloader for developer tools. Never linked into the app.
         .library(name: "FluidModelDownload", targets: ["FluidModelDownload"]),
@@ -25,6 +26,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "AppleSpeechEngine", dependencies: core),
+        // Apple Intelligence on-device model (FoundationModels, an Apple system framework). ADR-010.
+        .target(name: "AppleIntelligenceEngine", dependencies: core),
         .target(
             name: "FluidAudioEngine",
             dependencies: core + [.product(name: "FluidAudio", package: "FluidAudio")]
@@ -38,6 +41,7 @@ let package = Package(
             dependencies: core + [.product(name: "WhisperKit", package: "argmax-oss-swift")]
         ),
         .testTarget(name: "AppleSpeechEngineTests", dependencies: ["AppleSpeechEngine"] + core),
+        .testTarget(name: "AppleIntelligenceEngineTests", dependencies: ["AppleIntelligenceEngine"] + core),
         .testTarget(name: "FluidAudioEngineTests", dependencies: ["FluidAudioEngine"] + core),
         .testTarget(name: "WhisperKitEngineTests", dependencies: ["WhisperKitEngine"] + core),
     ]
