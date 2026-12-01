@@ -57,6 +57,9 @@ public final class DictationSession {
     public private(set) var phase: Phase = .idle
     public private(set) var snapshot: TranscriptSnapshot = .empty
     public private(set) var lastResult: DictationResult?
+    /// True when the current (or last) dictation's recognizer refines with pass 2; false for
+    /// pass 1 alone. Set when a dictation starts.
+    public private(set) var isRefining = false
     /// Called when the pipeline stops by itself while listening (an engine failed).
     @ObservationIgnored public var onUnexpectedEnd: ((DictationResult) -> Void)?
 
@@ -94,6 +97,7 @@ public final class DictationSession {
         let failure = RunFailure()
         self.failure = failure
         merger = TranscriptMerger(pass1FinalIsConfirmed: !recognizer.refines)
+        isRefining = recognizer.refines
         snapshot = .empty
         lastResult = nil
         acceptingEvents = true

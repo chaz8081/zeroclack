@@ -51,7 +51,7 @@ private final class Gate: Sendable {
 /// Emits `events` at once, then either fails (an engine dying while listening) or waits for the
 /// audio to end and, with a gate, stays open until it is opened.
 private struct ScriptedRecognizer: DictationRecognizer {
-    let refines = false
+    var refines = false
     var events: [TranscriptEvent] = [final("hello world")]
     var failsAfterEvents = false
     var gate: Gate?
@@ -120,6 +120,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     }
 
     private func makeModel(
+        engines: EngineHub? = nil,
         recognizer: ScriptedRecognizer = ScriptedRecognizer(),
         inserter: FakeInserter = FakeInserter(outcome: .pasted),
         microphone: Permissions.Microphone = .granted,
@@ -130,6 +131,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let panel = panel
         return AppModel(
             defaults: store,
+            engines: engines,
             permissions: Permissions(probe: { status }),
             capture: FakeCapture(),
             inserter: inserter,
@@ -204,6 +206,28 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(await eventually { model.session.phase == .idle })
         // Started from the menu in hold mode: pressing (and releasing) the hotkey stops.
         #expect(model.stopHint == "or press \(model.shortcut.display)")
+    }
+
+    @Test func panelSaysWhetherParakeetRefinesThisDictation() async {
+        let refined = makeModel(recognizer: ScriptedRecognizer(refines: true))
+        await startAndHear(refined)
+        #expect(refined.session.isRefining)
+        #expect(refined.refinementNote == "refined by Parakeet")
+        await refined.stopDictation()
+
+        let loading = makeModel(recognizer: ScriptedRecognizer(refines: false))
+        await startAndHear(loading)
+        #expect(!loading.session.isRefining)
+        #expect(loading.refinementNote == "Apple only (Parakeet loading)")
+        await loading.stopDictation()
+
+        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let engines = EngineHub(modelRoot: missing)
+        await engines.prepareRefinement()
+        let unavailable = makeModel(engines: engines, recognizer: ScriptedRecognizer(refines: false))
+        await startAndHear(unavailable)
+        #expect(unavailable.refinementNote == "Apple only (Parakeet unavailable)")
+        await unavailable.stopDictation()
     }
 
     @Test func pastedTextHidesThePanel() async {
