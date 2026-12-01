@@ -65,11 +65,14 @@ public enum RuleCleaner {
     /// "um", "uh", "erm", "hmm" (any length, lowercase or capitalized) as whole words; not
     /// "uh-huh", "umbrella", all-caps "UM"/"HMM", or a filler right after a number ("5 um", a
     /// unit). Between two commas one comma stays ("red, um, blue" → "red, blue"); a standalone
-    /// "Hmm?" or "Uh!" goes with its punctuation; otherwise the commas around it go. "you know"
+    /// "Hmm?" or "Uh!" goes with its punctuation; otherwise the commas around it go. Mid-sentence,
+    /// a filler's "?" or "!" goes with it when the sentence goes on ("He said hmm? and left." →
+    /// "He said and left."), and a "hmm?"/"hmm!" otherwise stays ("Okay, hmm?"). "you know"
     /// only as its own phrase: between commas, after sentence punctuation and followed by a
     /// comma, or closing a statement (not a "…, you know?" tag question).
     static func removeFillers(from text: String) -> String {
         var result = replace(Patterns.standaloneFillerQuestion, in: text, with: "$1 ")
+        result = replace(Patterns.fillerMarkBeforeContinuation, in: result, with: "")
         result = replace(Patterns.fillerBetweenCommas, in: result, with: ",")
         result = replace(Patterns.filler, in: result, with: " ")
         result = replace(Patterns.youKnowBetweenCommas, in: result, with: " ")
@@ -150,11 +153,16 @@ public enum RuleCleaner {
         /// Possessive quantifiers: a letter can't follow the word anyway, so giving back an "m"
         /// or "h" never helps a match.
         static let fillerWord = #"(?<![\w'’-])(?<!\d[ \t])(?:[Uu]m++|[Uu]h++m*+|[Ee]r++m++|[Hh]m++)(?![\w'’-])"#
+        /// A filler word removed on its own, keeping the punctuation after it: not a "hmm" with
+        /// its own "?" or "!" ("Okay, hmm?" is a question).
+        static let removableFillerWord =
+            #"(?<![\w'’-])(?<!\d[ \t])(?:[Uu]m++|[Uu]h++m*+|[Ee]r++m++|[Hh]m++(?![ \t]*[?!]))(?![\w'’-])"#
         /// One or more fillers in a row ("um, uh"). Atomic separator and possessive repeat: once
         /// matched, a run is never split again. Without them, an enclosing pattern that fails
         /// after a long run (no "?" after it, no closing comma) retries every way of splitting
         /// the run's separators, which takes exponential time (17 s for 16 fillers).
         static let fillerRun = "\(fillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(fillerWord))*+"
+        static let removableFillerRun = "\(removableFillerWord)(?:(?>[ \\t]*,?[ \\t]*)\(removableFillerWord))*+"
 
         static let lineBreakRun = regex(
             #"(^|[.!?,;:])[ \t]*+((?:new (?:paragraph|line)(?=[ \t]*(?:[.!?,;:]|$))[.!?,;:]*+[ \t]*+)++)"#,
@@ -163,18 +171,22 @@ public enum RuleCleaner {
 
         static let standaloneFillerQuestion = regex(
             "(^|[.!?:;])[ \\t]*\(fillerRun)[ \\t]*[?!]+", [.anchorsMatchLines])
-        static let fillerBetweenCommas = regex(",[ \\t]*\(fillerRun)[ \\t]*,")
-        static let filler = regex("(?:,[ \\t]*)?\(fillerRun)(?:[ \\t]*,)?[ \\t]*")
+        /// Mid-sentence (standalone ones are gone by now), followed by a lowercase word.
+        static let fillerMarkBeforeContinuation = regex(
+            "(?:,[ \\t]*)?\(fillerRun)[ \\t]*[?!]++(?=[ \\t]+\\p{Ll})")
+        static let fillerBetweenCommas = regex(",[ \\t]*\(removableFillerRun)[ \\t]*,")
+        static let filler = regex("(?:,[ \\t]*)?\(removableFillerRun)(?:[ \\t]*,)?[ \\t]*")
         static let youKnowBetweenCommas = regex(#",[ \t]*[Yy]ou know[ \t]*,[ \t]*"#)
         static let youKnowOpening = regex(
             #"(^|[.;!?])[ \t]*[Yy]ou know[ \t]*,[ \t]*"#, [.anchorsMatchLines])
         static let youKnowClosing = regex(#",[ \t]*you know(?=[ \t]*[.!])"#)
 
         static let spaceRuns = regex(#"[ \t]+"#)
-        static let spaceBeforePunctuation = regex(#" ++([,.;:!?])"#)
+        /// Not before the "." of ".5" or ".NET".
+        static let spaceBeforePunctuation = regex(#" ++([,;:!?]|\.(?!\w))"#)
         static let repeatedCommas = regex(#",(?:[ \t]*+,)++"#)
-        /// ", ." / "; ." / ":;." → "."
-        static let pauseBeforeSentenceEnd = regex(#"(?:[,;:][ \t]*+)++([.!?])"#)
+        /// ", ." / "; ." / ":;." → "."; not before ".5" or ".NET" ("Options: .5 or 1").
+        static let pauseBeforeSentenceEnd = regex(#"(?:[,;:][ \t]*+)++([.!?])(?!\w)"#)
         static let strayMarkAfterSentenceEnd = regex(#"([.!?])[ \t]+[.,](?![\w.])"#)
         /// "!." / "?." → "!" / "?"; "..." is kept.
         static let periodAfterSentenceEnd = regex(#"(?<![.])([.!?])\.(?![.])"#)

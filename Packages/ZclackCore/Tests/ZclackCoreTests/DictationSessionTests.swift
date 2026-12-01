@@ -303,7 +303,8 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let result = try #require(await session.stop())
         #expect(result.text == "rough text")
         #expect(result.hitDeadline)
-        #expect(session.snapshot.runs.allSatisfy { $0.style == .tentative }) // not finalized
+        // Inserted text is final: a kept panel must not show it gray.
+        #expect(session.snapshot.runs == [.init(text: "rough text", style: .confirmed)])
         #expect(session.phase == .draining)
         #expect(!session.start(with: Scripted()))
 
@@ -479,6 +480,39 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.text == "So we go. And then")
         #expect(session.snapshot.text == result.text)
         #expect(inserter.texts == ["So we go. And then"])
+    }
+
+    @Test func aTrailingCommaOrSemicolonIsNotInserted() async throws {
+        let session = session()
+        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we go,", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        // Inside the dictation the comma stays, so the next segment continues the sentence.
+        #expect(await eventually { session.snapshot.text == "So we go," })
+        let result = try #require(await session.stop())
+        #expect(result.text == "So we go")
+        #expect(inserter.texts == ["So we go"])
+        #expect(session.snapshot.runs == [.init(text: "So we go", style: .confirmed)])
+
+        session.start(with: Scripted(refines: true, atEnd: [segment(0, "wait; ", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        #expect(try #require(await session.stop()).text == "Wait")
+    }
+
+    @Test func deadlinePathShowsTheInsertedTextAsFinal() async throws {
+        let gate = Gate()
+        defer { gate.open() }
+        let session = session(deadline: .milliseconds(100))
+        session.start(
+            with: Scripted(refines: true, perChunk: [segment(0, "So we go.", 0, 1), final("and then", 1.5, 2)], gate: gate),
+            cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "So we go. and then" })
+        #expect(session.snapshot.runs.last?.style == .tentative)
+        let result = try #require(await session.stop())
+        #expect(result.hitDeadline)
+        #expect(result.text == "So we go. And then")
+        #expect(session.snapshot.runs == [.init(text: "So we go. And then", style: .confirmed)])
     }
 
     @Test func stopWithRulesOnlyDoesNotWaitForCleanup() async throws {

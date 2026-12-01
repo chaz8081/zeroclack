@@ -18,6 +18,10 @@ public enum CleanupGuard {
         let ratio = Double(distance) / Double(max(1, before.count))
         if ratio > maxChangeRatio { return .rejected("changed \(Int((ratio * 100).rounded()))% of words") }
         if numbers(before) != numbers(after) { return .rejected("numbers changed") }
+        // An opener ordinal ("First, we…") may be dropped, not added or changed.
+        if !Set(after.compactMap(\.ordinalOpener)).isSubset(of: before.compactMap(\.ordinalOpener)) {
+            return .rejected("numbers changed")
+        }
         if negations(before) != negations(after) { return .rejected("negation changed") }
         let afterRaw = Set(after.map(\.raw))
         let afterNormalized = Set(after.map(\.normalized))
@@ -43,7 +47,11 @@ public enum CleanupGuard {
         var startsSentence: Bool
         /// The number as written, with its sign, currency, percent and inner ".,:/-" ("-5",
         /// "$3.50", "50%", "3:30"), lowercased; or a number word ("two", "first"); else nil.
+        /// nil for an `ordinalOpener`.
         var number: String?
+        /// A sentence-initial ordinal followed by a comma ("First, we…"): a list marker the
+        /// cleanup may drop, not a number in the sentence. Normalized; else nil.
+        var ordinalOpener: String?
     }
 
     static func words(_ text: String) -> [Word] {
@@ -58,9 +66,11 @@ public enum CleanupGuard {
             let raw = straight.trimmingCharacters(in: .punctuationCharacters.union(.symbols))
             let normalized = String(raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" })
             if !normalized.isEmpty {
+                let opener = startsSentence && straight.hasSuffix(",") && ordinalWords.contains(normalized)
                 result.append(Word(
                     raw: raw, normalized: normalized, startsSentence: startsSentence,
-                    number: number(in: straight, normalized: normalized)))
+                    number: opener ? nil : number(in: straight, normalized: normalized),
+                    ordinalOpener: opener ? normalized : nil))
             }
             startsSentence = endsSentence(straight)
             token = ""
@@ -93,15 +103,18 @@ public enum CleanupGuard {
         return !abbreviations.contains(word.lowercased())
     }
 
-    private static let numberWords: Set<String> = [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
-        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-        "hundred", "thousand", "million", "billion", "half", "dozen", "once", "twice",
+    private static let ordinalWords: Set<String> = [
         "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
         "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
         "eighteenth", "nineteenth", "twentieth",
     ]
+
+    private static let numberWords: Set<String> = ordinalWords.union([
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million", "billion", "half", "dozen", "once", "twice",
+    ])
 
     private static let leadingNumberPunctuation = CharacterSet(charactersIn: "\"'(“‘[")
     private static let trailingNumberPunctuation = CharacterSet(charactersIn: ".,!?;:)\"'”’]")
@@ -151,6 +164,11 @@ public enum CleanupGuard {
         "or", "if", "then", "when", "what", "why", "how", "yes", "no", "okay", "ok", "well", "hey", "hi",
         "please", "thanks", "let's", "can", "could", "would", "should", "will", "my", "our", "your",
         "there", "here", "now", "just", "also", "maybe", "sure", "sorry", "great",
+        // Discourse openers the cleanup may drop ("Actually, we…" → "We…").
+        "actually", "yeah", "yep", "nope", "like", "right", "anyway", "anyways", "honestly", "basically",
+        "literally", "alright", "all", "oh", "ah", "uhhuh", "um", "uh", "hmm", "look", "listen", "see",
+        "totally", "seriously", "really", "obviously", "apparently", "frankly", "first", "second", "third",
+        "finally", "plus", "besides",
     ]
 
     /// Capitalized words other than "I" and its contractions that don't start a sentence, plus

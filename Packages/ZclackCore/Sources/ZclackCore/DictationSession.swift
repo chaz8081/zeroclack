@@ -213,13 +213,18 @@ public final class DictationSession {
     }
 
     /// The text to insert: one rules pass over everything (pass-1-only words, seams between
-    /// segments; idempotent on text already cleaned), trimmed. The snapshot is set to match, so
-    /// a kept panel shows exactly the text that was inserted or copied.
+    /// segments; idempotent on text already cleaned), trimmed. With rules on, a trailing comma or
+    /// semicolon goes too: segments keep it to join the next one, but nothing follows the
+    /// inserted text. The snapshot is set to match as one confirmed run, so a kept panel shows
+    /// exactly the text that was inserted or copied, never in gray.
     private func finalText() -> String {
         var text = merger.snapshot.text
-        if cleanup?.rules == true { text = RuleCleaner.clean(text) }
+        if cleanup?.rules == true {
+            text = RuleCleaner.clean(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            while let last = text.last, ",; \t".contains(last) { text.removeLast() }
+        }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text != snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+        if snapshot.text != text || snapshot.runs.contains(where: { $0.style != .confirmed }) {
             snapshot = text.isEmpty ? .empty : TranscriptSnapshot(runs: [.init(text: text, style: .confirmed)])
         }
         return text
