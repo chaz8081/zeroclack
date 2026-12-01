@@ -143,6 +143,17 @@ final class AppModel {
         }
     }
 
+    /// Whether Parakeet refines the current dictation, for the panel header. Parakeet's first
+    /// load takes about 20 s; dictations started before then use Apple's model alone.
+    var refinementNote: String {
+        if session.isRefining { return "refined by Parakeet" }
+        switch engines.refinement {
+        case .notStarted, .preparing: return "Apple only (Parakeet loading)"
+        case .unavailable: return "Apple only (Parakeet unavailable)"
+        case .ready: return "Apple only (Parakeet ready next time)"
+        }
+    }
+
     /// True while a panel message is waiting to hide itself.
     var hasPendingAutoHide: Bool { hideTask != nil }
 

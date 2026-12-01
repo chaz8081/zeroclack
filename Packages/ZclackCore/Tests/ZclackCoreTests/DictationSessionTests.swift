@@ -215,6 +215,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(session.snapshot.runs == [.init(text: "Hello. still gray", style: .confirmed)])
     }
 
+    @Test func isRefiningFollowsTheRecognizer() async {
+        let session = session()
+        #expect(!session.isRefining)
+        session.start(with: Scripted(refines: true))
+        #expect(session.isRefining)
+        await session.stop()
+        session.start(with: Scripted(refines: false))
+        #expect(!session.isRefining)
+        await session.stop()
+    }
+
     @Test func deadlineFallsBackToPass1TextAndBlocksRestartUntilTheRunEnds() async throws {
         let gate = Gate()
         defer { gate.open() } // a failed #require must not leave the scripted run waiting forever

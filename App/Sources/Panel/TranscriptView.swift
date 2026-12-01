@@ -53,9 +53,15 @@ struct TranscriptView: View {
     @ViewBuilder private var header: some View {
         switch model.panelState {
         case .listening:
-            Label("Listening", systemImage: "mic.fill").foregroundStyle(.red)
+            Label {
+                let listening = Text("Listening").foregroundStyle(.red)
+                let note = Text("· \(model.refinementNote)").foregroundStyle(.secondary)
+                Text("\(listening) \(note)")
+            } icon: {
+                Image(systemName: "mic.fill").foregroundStyle(.red)
+            }
         case .finishing:
-            Label("Finishing…", systemImage: "ellipsis")
+            Label("Finishing… · \(model.refinementNote)", systemImage: "ellipsis")
         case .notice(let message), .kept(let message):
             Text(message)
                 .foregroundStyle(.secondary)
