@@ -226,4 +226,17 @@ private actor FakeSpeechEngine: SpeechModelEngine {
         on.checkAICleanup(prewarm: false)
         #expect(on.aiCleanup == .available)
     }
+
+    @Test func aiCleanupPrewarmsOnlyWhenAskedAndAvailable() {
+        var prewarms = 0
+        let on = EngineHub(modelRoot: missingRoot, aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
+        on.checkAICleanup(prewarm: false)
+        #expect(prewarms == 0)
+        on.checkAICleanup(prewarm: true)
+        #expect(prewarms == 1)
+
+        let off = EngineHub(modelRoot: missingRoot, aiAvailability: { .unavailable("off") }, prewarmAI: { prewarms += 1 })
+        off.checkAICleanup(prewarm: true)
+        #expect(prewarms == 1)
+    }
 }

@@ -32,6 +32,8 @@ final class EngineHub {
     private(set) var refinement: Refinement = .notStarted
     private(set) var aiCleanup: AICleanup = .unknown
     private let aiAvailability: @Sendable () -> AppleIntelligenceCleaner.Availability
+    /// Loads Apple Intelligence's model: `AppleIntelligenceCleaner.prewarm` except in tests.
+    private let prewarmAI: @MainActor () -> Void
 
     /// Pass 1 of every pipeline.
     private let apple = AppleStreamingRecognizer()
@@ -48,23 +50,26 @@ final class EngineHub {
         modelRoot: URL = ModelLocation.root,
         speechEngine: (any SpeechModelEngine)? = nil,
         statusPollInterval: Duration = .seconds(5),
-        aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil
+        aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
+        prewarmAI: (@MainActor () -> Void)? = nil
     ) {
         detector = SileroUtteranceDetector(modelRoot: modelRoot)
         parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoot)
         self.speechEngine = speechEngine ?? apple
         self.statusPollInterval = statusPollInterval
         self.aiAvailability = aiAvailability ?? { AppleIntelligenceCleaner.availability }
+        self.prewarmAI = prewarmAI ?? { AppleIntelligenceCleaner.prewarm() }
     }
 
     var canDictate: Bool { speechModel == .ready }
 
-    /// Reads whether Apple Intelligence can clean text now; loads its model if so.
+    /// Reads whether Apple Intelligence can clean text now. With `prewarm`, also loads its model
+    /// if it can: pass it only when AI cleanup is on.
     func checkAICleanup(prewarm: Bool) {
         switch aiAvailability() {
         case .available:
             aiCleanup = .available
-            if prewarm { AppleIntelligenceCleaner.prewarm() }
+            if prewarm { prewarmAI() }
         case .unavailable(let reason):
             aiCleanup = .unavailable(reason)
         }
