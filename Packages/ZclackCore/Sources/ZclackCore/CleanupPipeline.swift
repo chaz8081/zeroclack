@@ -112,7 +112,8 @@ public struct CleanupPipeline: Sendable {
     /// Undoes model edits that break how `base` joins its neighbours: `base`'s leading and
     /// trailing line breaks are restored; text continuing a sentence keeps its lowercase first
     /// word; and text that stops mid-sentence (no ".", "!" or "?" at the end) gets no added
-    /// terminal punctuation, so the next segment still continues it.
+    /// terminal punctuation, so the next segment still continues it. A trailing ",", ";" or ":"
+    /// the model replaced with terminal punctuation is put back.
     static func fitted(_ output: String, to base: String, continuing: Bool) -> String {
         var body = output.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,7 +123,14 @@ public struct CleanupPipeline: Sendable {
             body = first.lowercased() + body.dropFirst()
         }
         if let baseLast = trimmedBase.last, !".!?".contains(baseLast) {
-            while let last = body.last, ".!?".contains(last), !body.hasSuffix("...") { body.removeLast() }
+            var replaced = false
+            while let last = body.last, ".!?".contains(last), !body.hasSuffix("...") {
+                body.removeLast()
+                replaced = true
+            }
+            if replaced, ",;:".contains(baseLast), let last = body.last, !",;:".contains(last) {
+                body.append(baseLast)
+            }
         }
         let leading = base.prefix { $0.isNewline }
         let trailing = String(base.reversed().prefix { $0.isNewline })

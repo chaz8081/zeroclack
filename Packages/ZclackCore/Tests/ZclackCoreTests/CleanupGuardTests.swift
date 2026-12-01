@@ -84,6 +84,27 @@ import Testing
         #expect(CleanupGuard.names(CleanupGuard.words("Tomorrow works. We meet tomorrow.")).isEmpty)
     }
 
+    @Test(arguments: [
+        "Actually", "Yeah", "Yep", "Nope", "Like", "Right", "Anyway", "Honestly", "Basically", "Literally",
+        "Alright", "Okay", "Oh", "Uh-huh", "Hmm", "Well", "Look", "Listen", "See", "Seriously", "Obviously",
+        "Frankly", "Finally", "Also", "Plus", "Besides",
+    ])
+    func aDroppedDiscourseOpenerIsNotADroppedName(_ opener: String) {
+        #expect(verdict("\(opener), we should go to the store now.", "We should go to the store now.") == .accepted)
+    }
+
+    @Test func aDroppedOrdinalOpenerIsNotAChangedNumber() {
+        #expect(verdict("First, we test the build today.", "We test the build today.") == .accepted)
+        #expect(verdict("Done.\nSecond, we ship it to the team.", "Done.\nWe ship it to the team.") == .accepted)
+        // Changed or added, an opener ordinal still counts.
+        #expect(verdict("First, we test the build today.", "Second, we test the build today.") == .rejected("numbers changed"))
+        #expect(verdict("We test the build today.", "Third, we test the build today.") == .rejected("numbers changed"))
+        // Anywhere else, an ordinal is a number.
+        #expect(verdict("It is due the third of May.", "It is due the fourth of May.") == .rejected("numbers changed"))
+        #expect(verdict("Then third, we ship it today.", "Then we ship it today.") == .rejected("numbers changed"))
+        #expect(verdict("First we test the build today.", "We test the build today.") == .rejected("numbers changed"))
+    }
+
     @Test func aLineBreakStartsASentence() {
         #expect(CleanupGuard.names(CleanupGuard.words("Hi Sam,\nThanks for coming.")).map(\.raw) == ["Sam"])
     }

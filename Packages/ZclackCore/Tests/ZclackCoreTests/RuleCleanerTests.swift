@@ -59,6 +59,13 @@ struct RuleCase: Sendable, CustomTestStringConvertible {
         RuleCase(input: "Uh! That hurts.", expected: "That hurts."),
         RuleCase(input: "Okay. Hmm? Fine.", expected: "Okay. Fine."),
         RuleCase(input: "Is it, um?", expected: "Is it?"),
+        // Mid-sentence, a filler's "?" or "!" is not a sentence end: it goes with the filler
+        // when the sentence goes on, and a "hmm?" closing the text is kept (it may be the point).
+        RuleCase(input: "He said hmm? and left.", expected: "He said and left."),
+        RuleCase(input: "He said um? and left.", expected: "He said and left."),
+        RuleCase(input: "Okay, hmm?", expected: "Okay, hmm?"),
+        RuleCase(input: "Okay, hmm? Fine.", expected: "Okay, hmm? Fine."),
+        RuleCase(input: "Wow, hmm!", expected: "Wow, hmm!"),
         // "you know" as a tag question is kept.
         RuleCase(input: "It's weird, you know?", expected: "It's weird, you know?"),
         RuleCase(input: "It works, you know!", expected: "It works!"),
@@ -77,6 +84,11 @@ struct RuleCase: Sendable, CustomTestStringConvertible {
         RuleCase(input: ".5 percent is enough.", expected: ".5 percent is enough."),
         RuleCase(input: ".NET is great.", expected: ".NET is great."),
         RuleCase(input: ", so we go", expected: "So we go"),
+        // A pause mark before a leading-dot word is not a pause before a sentence end.
+        RuleCase(input: "We support: .NET and Java.", expected: "We support: .NET and Java."),
+        RuleCase(input: "Options: .5 or 1.", expected: "Options: .5 or 1."),
+        RuleCase(input: "The dose is, .5 mg.", expected: "The dose is, .5 mg."),
+        RuleCase(input: "Pick one; .NET wins.", expected: "Pick one; .NET wins."),
         RuleCase(input: "... and then", expected: "And then"),
         // Trailing commas survive (the next segment continues); stray punctuation pairs collapse.
         RuleCase(input: "First we test,", expected: "First we test,"),

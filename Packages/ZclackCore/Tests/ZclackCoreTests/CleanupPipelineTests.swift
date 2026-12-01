@@ -120,6 +120,14 @@ private final class Seen: Sendable {
         #expect(outcome == CleanupOutcome(text: "So we went to the", source: .model, rejection: nil))
     }
 
+    @Test(arguments: [",", ";", ":"])
+    func aTrailingPauseTheModelTurnsIntoAPeriodIsPutBack(_ mark: String) async {
+        let model = FakeModel { text, _ in String(text.dropLast()) + "." }
+        let outcome = await CleanupPipeline(rules: true, model: model)
+            .refine("First we test the build\(mark)", context: CleanupContext())
+        #expect(outcome == CleanupOutcome(text: "First we test the build\(mark)", source: .model, rejection: nil))
+    }
+
     @Test func theGuardSeesTheRuleCleanedModelOutput() async {
         // Raw, this adds words; after the rules it is the same text.
         let model = FakeModel { _, _ in "um, uh, I think so" }
