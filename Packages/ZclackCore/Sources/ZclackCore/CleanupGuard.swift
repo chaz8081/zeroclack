@@ -13,18 +13,22 @@ public enum CleanupGuard {
         let after = words(candidate)
         if after.isEmpty, !before.isEmpty { return .rejected("empty output") }
         if Double(after.count) > Double(before.count) * 1.2 + 1 { return .rejected("added words") }
+        if lineBreaks(original) != lineBreaks(candidate) { return .rejected("line breaks changed") }
         let distance = editDistance(before.map(\.normalized), after.map(\.normalized))
         let ratio = Double(distance) / Double(max(1, before.count))
         if ratio > maxChangeRatio { return .rejected("changed \(Int((ratio * 100).rounded()))% of words") }
         if numbers(before) != numbers(after) { return .rejected("numbers changed") }
         if negations(before) != negations(after) { return .rejected("negation changed") }
         let afterRaw = Set(after.map(\.raw))
-        for name in names(before).sorted() where !afterRaw.contains(name) {
-            return .rejected("name dropped: \(name)")
+        let afterNormalized = Set(after.map(\.normalized))
+        for name in names(before).sorted(by: { $0.raw < $1.raw }) {
+            // A name found only by starting a sentence may lose its capital when it moves.
+            let kept = afterRaw.contains(name.raw) || (name.startsSentence && afterNormalized.contains(name.normalized))
+            if !kept { return .rejected("name dropped: \(name.raw)") }
         }
         let beforeNormalized = Set(before.map(\.normalized))
-        for name in names(after).sorted() where !beforeNormalized.contains(name.lowercased()) {
-            return .rejected("name added: \(name)")
+        for name in names(after).sorted(by: { $0.raw < $1.raw }) where !beforeNormalized.contains(name.normalized) {
+            return .rejected("name added: \(name.raw)")
         }
         return .accepted
     }
@@ -34,22 +38,100 @@ public enum CleanupGuard {
         var raw: String
         /// Lowercased letters, digits and apostrophes only.
         var normalized: String
+        /// First word of the text, of a line, or after ".", "!" or "?" that ends a sentence (not
+        /// the "." of "Dr." or of an initial like "J.").
         var startsSentence: Bool
+        /// The number as written, with its sign, currency, percent and inner ".,:/-" ("-5",
+        /// "$3.50", "50%", "3:30"), lowercased; or a number word ("two", "first"); else nil.
+        var number: String?
     }
 
     static func words(_ text: String) -> [Word] {
         var result: [Word] = []
         var startsSentence = true
-        for token in text.split(whereSeparator: \.isWhitespace).map(String.init) {
+        var token = ""
+        var sawLineBreak = false
+        func flush() {
+            guard !token.isEmpty else { return }
+            if sawLineBreak { startsSentence = true }
             let straight = token.replacingOccurrences(of: "’", with: "'")
             let raw = straight.trimmingCharacters(in: .punctuationCharacters.union(.symbols))
             let normalized = String(raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" })
             if !normalized.isEmpty {
-                result.append(Word(raw: raw, normalized: normalized, startsSentence: startsSentence))
+                result.append(Word(
+                    raw: raw, normalized: normalized, startsSentence: startsSentence,
+                    number: number(in: straight, normalized: normalized)))
             }
-            if let last = straight.last { startsSentence = ".!?".contains(last) }
+            startsSentence = endsSentence(straight)
+            token = ""
+            sawLineBreak = false
         }
+        for character in text {
+            if character.isWhitespace {
+                flush()
+                if character.isNewline { sawLineBreak = true }
+            } else {
+                token.append(character)
+            }
+        }
+        flush()
         return result
+    }
+
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "inc", "ltd", "co",
+    ]
+
+    /// The token ends with ".", "!" or "?", and a "." does not close an abbreviation or initial.
+    private static func endsSentence(_ token: String) -> Bool {
+        guard let last = token.last, ".!?".contains(last) else { return false }
+        guard last == "." else { return true }
+        let word = token.trimmingCharacters(in: CharacterSet(charactersIn: ".!?\"')”’"))
+            .drop { !$0.isLetter && !$0.isNumber }
+        if word.contains(".") { return false } // "e.g.", "p.m."
+        if word.count == 1, word.first?.isLetter == true { return false } // "J."
+        return !abbreviations.contains(word.lowercased())
+    }
+
+    private static let numberWords: Set<String> = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million", "billion", "half", "dozen", "once", "twice",
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+        "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
+        "eighteenth", "nineteenth", "twentieth",
+    ]
+
+    private static let leadingNumberPunctuation = CharacterSet(charactersIn: "\"'(“‘[")
+    private static let trailingNumberPunctuation = CharacterSet(charactersIn: ".,!?;:)\"'”’]")
+
+    private static func number(in token: String, normalized: String) -> String? {
+        var trimmed = Substring(token)
+        while let first = trimmed.unicodeScalars.first, leadingNumberPunctuation.contains(first) {
+            trimmed = trimmed.dropFirst()
+        }
+        while let last = trimmed.unicodeScalars.last, trailingNumberPunctuation.contains(last) {
+            trimmed = trimmed.dropLast()
+        }
+        if trimmed.contains(where: \.isNumber) { return trimmed.lowercased() }
+        return numberWords.contains(normalized) ? normalized : nil
+    }
+
+    /// The size of each run of line breaks, in order ("a\n\nb\nc" → [2, 1]).
+    static func lineBreaks(_ text: String) -> [Int] {
+        var runs: [Int] = []
+        var current = 0
+        for character in text {
+            if character.isNewline {
+                current += 1
+            } else if character != " ", character != "\t", current > 0 {
+                runs.append(current)
+                current = 0
+            }
+        }
+        if current > 0 { runs.append(current) }
+        return runs
     }
 
     private static let negationWords: Set<String> = [
@@ -61,15 +143,27 @@ public enum CleanupGuard {
     }
 
     static func numbers(_ words: [Word]) -> Set<String> {
-        Set(words.map(\.normalized).filter { $0.contains(where: \.isNumber) })
+        Set(words.compactMap(\.number))
     }
 
-    /// Capitalized words that don't start a sentence, other than "I" and its contractions.
-    static func names(_ words: [Word]) -> Set<String> {
-        Set(words.filter { word in
-            guard !word.startsSentence, let first = word.raw.first, first.isUppercase else { return false }
-            return word.raw != "I" && !word.raw.hasPrefix("I'")
-        }.map(\.raw))
+    private static let commonWords: Set<String> = [
+        "the", "a", "an", "i", "it", "this", "that", "we", "you", "he", "she", "they", "so", "and", "but",
+        "or", "if", "then", "when", "what", "why", "how", "yes", "no", "okay", "ok", "well", "hey", "hi",
+        "please", "thanks", "let's", "can", "could", "would", "should", "will", "my", "our", "your",
+        "there", "here", "now", "just", "also", "maybe", "sure", "sorry", "great",
+    ]
+
+    /// Capitalized words other than "I" and its contractions that don't start a sentence, plus
+    /// sentence-initial ones that never appear lowercase elsewhere in the text and are not common
+    /// sentence openers ("Priya called." but not "So we…").
+    static func names(_ words: [Word]) -> [Word] {
+        let lowercased = Set(words.filter { $0.raw.first?.isLowercase == true }.map(\.normalized))
+        return words.filter { word in
+            guard let first = word.raw.first, first.isUppercase, word.raw != "I", !word.raw.hasPrefix("I'")
+            else { return false }
+            return !word.startsSentence
+                || !(lowercased.contains(word.normalized) || commonWords.contains(word.normalized))
+        }
     }
 
     static func editDistance(_ a: [String], _ b: [String]) -> Int {

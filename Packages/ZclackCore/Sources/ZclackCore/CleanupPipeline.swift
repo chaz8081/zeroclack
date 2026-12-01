@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Text that came before the text being cleaned (the previous segments, already cleaned).
 public struct CleanupContext: Sendable, Equatable {
@@ -65,9 +66,23 @@ public struct CleanupPipeline: Sendable {
 
     public var isActive: Bool { rules || model != nil }
 
-    public func clean(_ text: String, context: CleanupContext) async -> CleanupOutcome {
-        let continuing = context.continuesSentence
-        let base = rules ? RuleCleaner.clean(text, continuing: continuing) : text
+    /// Step 1, instant: the rules alone (or the text unchanged when rules are off).
+    public func rulesOnly(_ text: String, context: CleanupContext) -> CleanupOutcome {
+        guard rules else { return CleanupOutcome(text: text, source: .none, rejection: nil) }
+        return CleanupOutcome(
+            text: RuleCleaner.clean(text, continuing: context.continuesSentence), source: .rules, rejection: nil)
+    }
+
+    /// Step 2: the model within `budget`, on `base` (the output of `rulesOnly`). Returns `base`
+    /// unchanged unless the model's output passes the guard.
+    ///
+    /// The model gets the whole of `base`, line breaks included. Breaks are user commands, so its
+    /// output must keep them: line breaks it drops at the very start or end are put back, and an
+    /// output whose breaks differ anywhere else is rejected by the guard (falling back to `base`).
+    /// Simpler than cleaning each line on its own, and one call fits the budget better.
+    ///
+    /// Cancelling the caller cancels the model call and returns `base` at once.
+    public func refine(_ base: String, context: CleanupContext) async -> CleanupOutcome {
         let fallbackSource: CleanupOutcome.Source = rules ? .rules : .none
         guard let model, !base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return CleanupOutcome(text: base, source: fallbackSource, rejection: nil)
@@ -77,40 +92,99 @@ public struct CleanupPipeline: Sendable {
             return CleanupOutcome(text: base, source: fallbackSource, rejection: "timed out")
         case .failed(let message):
             return CleanupOutcome(text: base, source: fallbackSource, rejection: message)
-        case .text(let candidate):
+        case .text(let output):
+            var candidate = Self.fitted(output, to: base, continuing: context.continuesSentence)
+            if rules { candidate = RuleCleaner.clean(candidate, continuing: context.continuesSentence) }
             switch CleanupGuard.verdict(original: base, candidate: candidate, maxChangeRatio: maxChangeRatio) {
             case .accepted:
-                let cleaned = rules ? RuleCleaner.clean(candidate, continuing: continuing) : candidate
-                return CleanupOutcome(text: cleaned, source: .model, rejection: nil)
+                return CleanupOutcome(text: candidate, source: .model, rejection: nil)
             case .rejected(let reason):
                 return CleanupOutcome(text: base, source: fallbackSource, rejection: reason)
             }
         }
     }
 
-    enum ModelResult: Sendable {
+    /// Rules, then the model. Same as `refine(rulesOnly(text).text)`.
+    public func clean(_ text: String, context: CleanupContext) async -> CleanupOutcome {
+        await refine(rulesOnly(text, context: context).text, context: context)
+    }
+
+    /// Undoes model edits that break how `base` joins its neighbours: `base`'s leading and
+    /// trailing line breaks are restored; text continuing a sentence keeps its lowercase first
+    /// word; and text that stops mid-sentence (no ".", "!" or "?" at the end) gets no added
+    /// terminal punctuation, so the next segment still continues it.
+    static func fitted(_ output: String, to base: String, continuing: Bool) -> String {
+        var body = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        if continuing, let baseFirst = trimmedBase.first, baseFirst.isLowercase, let first = body.first,
+           first.isUppercase, firstWord(body).lowercased() == firstWord(trimmedBase).lowercased()
+        {
+            body = first.lowercased() + body.dropFirst()
+        }
+        if let baseLast = trimmedBase.last, !".!?".contains(baseLast) {
+            while let last = body.last, ".!?".contains(last), !body.hasSuffix("...") { body.removeLast() }
+        }
+        let leading = base.prefix { $0.isNewline }
+        let trailing = String(base.reversed().prefix { $0.isNewline })
+        return leading + body + trailing
+    }
+
+    private static func firstWord(_ text: String) -> Substring {
+        text.prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" }
+    }
+
+    enum ModelResult: Sendable, Equatable {
         case text(String)
         case failed(String)
         case timedOut
     }
 
-    /// Runs `work`, giving up after `budget` (and cancelling it).
+    /// Runs `work`, giving up after `budget` (and cancelling it). Cancelling the caller cancels
+    /// `work` and returns `.failed("cancelled")` at once, even if `work` ignores cancellation.
     static func run(within budget: Duration, _ work: @escaping @Sendable () async throws -> String) async -> ModelResult {
-        let once = Once()
-        let task = Task { try await work() }
-        return await withCheckedContinuation { continuation in
-            Task {
-                let result: ModelResult
-                do { result = .text(try await task.value) } catch { result = .failed(String(describing: error)) }
-                if once.claim() { continuation.resume(returning: result) }
+        if Task.isCancelled { return .failed("cancelled") }
+        let race = Race()
+        let model = Task {
+            do { race.settle(.text(try await work())) } catch { race.settle(.failed(String(describing: error))) }
+        }
+        let timer = Task {
+            try await Task.sleep(for: budget)
+            race.settle(.timedOut)
+        }
+        let result = await withTaskCancellationHandler {
+            await race.result()
+        } onCancel: {
+            race.settle(.failed("cancelled"))
+        }
+        // Whoever won, the others are done: stop the model (timeout, cancel) and the timer.
+        model.cancel()
+        timer.cancel()
+        return result
+    }
+}
+
+/// The first `settle` wins and resumes the waiter (whether it starts waiting before or after).
+private final class Race: Sendable {
+    private let once = Once()
+    private let state = Mutex<(result: CleanupPipeline.ModelResult?, waiter: CheckedContinuation<CleanupPipeline.ModelResult, Never>?)>((nil, nil))
+
+    func settle(_ result: CleanupPipeline.ModelResult) {
+        guard once.claim() else { return }
+        let waiter = state.withLock { state in
+            state.result = result
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(returning: result)
+    }
+
+    func result() async -> CleanupPipeline.ModelResult {
+        await withCheckedContinuation { continuation in
+            let ready = state.withLock { state in
+                if state.result == nil { state.waiter = continuation }
+                return state.result
             }
-            Task {
-                try? await Task.sleep(for: budget)
-                if once.claim() {
-                    task.cancel()
-                    continuation.resume(returning: .timedOut)
-                }
-            }
+            if let ready { continuation.resume(returning: ready) }
         }
     }
 }
