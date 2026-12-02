@@ -8,12 +8,34 @@ private struct CleanupJob: Sendable {
     let base: String
 }
 
+/// Why live audio ended before `stop()` (ADR-012).
+public enum CaptureInterruption: Sendable, Equatable {
+    /// The input device changed and capture could not restart on the new one.
+    case inputChanged
+    /// No input device is left (the microphone in use went away).
+    case inputLost
+}
+
 /// Live audio for one session (the microphone, or a fake in tests).
 public protocol AudioCapture: Sendable {
     func start() throws -> AsyncStream<AudioChunk>
     /// Stops capturing. Must finish the stream returned by `start()`: the session relies on
     /// that to end the pipeline's audio, which lets the run drain and finish.
     func stop()
+    /// Set when the capture finished the stream by itself, before `stop()`; nil otherwise.
+    /// Must be set before the stream finishes. `start()` clears it.
+    var interruption: CaptureInterruption? { get }
+    /// Gets ready, in the background, so the next `start()` is quicker. Must not start
+    /// capturing: the microphone is on only between `start()` and `stop()` (ADR-012).
+    func prepare()
+    /// Stops keeping capture ready and releases what `prepare()` held (microphone access was
+    /// turned off, say).
+    func unprepare()
+}
+
+extension AudioCapture {
+    public func prepare() {}
+    public func unprepare() {}
 }
 
 public enum InsertionOutcome: Sendable, Equatable {
@@ -37,12 +59,19 @@ public struct DictationResult: Sendable, Equatable {
     public var hitDeadline: Bool
     /// Why the pipeline or microphone failed, if it did.
     public var failure: String?
+    /// Set when the microphone ended the dictation (ADR-012). The text heard until then was
+    /// still inserted, as on a normal stop.
+    public var interruption: CaptureInterruption?
 
-    public init(text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?) {
+    public init(
+        text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?,
+        interruption: CaptureInterruption? = nil
+    ) {
         self.text = text
         self.outcome = outcome
         self.hitDeadline = hitDeadline
         self.failure = failure
+        self.interruption = interruption
     }
 }
 
@@ -66,8 +95,13 @@ public final class DictationSession {
     /// True when the current (or last) dictation's recognizer refines with pass 2; false for
     /// pass 1 alone. Set when a dictation starts.
     public private(set) var isRefining = false
-    /// Called when the pipeline stops by itself while listening (an engine failed).
+    /// Called when the dictation ends by itself while listening: an engine failed (nothing was
+    /// inserted), or the microphone ended the audio (`interruption` is set, and the text was
+    /// inserted as on a normal stop).
     @ObservationIgnored public var onUnexpectedEnd: ((DictationResult) -> Void)?
+    /// Called when the microphone ended the audio by itself and the session starts finishing
+    /// (`onUnexpectedEnd` follows once the text is inserted).
+    @ObservationIgnored public var onMicrophoneEnded: ((CaptureInterruption) -> Void)?
 
     private let capture: any AudioCapture
     private let inserter: any TextInserter
@@ -170,15 +204,32 @@ public final class DictationSession {
         return true
     }
 
-    /// Stops listening and inserts the text. Returns nil if not listening.
+    /// Stops listening and inserts the text (unless `inserting` is false). Returns nil if not
+    /// listening.
     @discardableResult
-    public func stop() async -> DictationResult? {
+    public func stop(inserting: Bool = true) async -> DictationResult? {
         guard phase == .listening, let runTask, let consumeTask else { return nil }
         phase = .finishing
         capture.stop()
+        // The microphone may have ended the audio just before this stop: keep its reason.
+        let interruption = capture.interruption
         let finished = await Self.waitForCompletion(of: runTask, deadline: stopDeadline)
         if finished {
             await consumeTask.value // apply every event the run produced
+        } else {
+            // Nobody will see the rest of this run: stop its work. The session stays `.draining`
+            // (refusing restarts) until the run actually ends.
+            runTask.cancel()
+        }
+        return await finish(runFinished: finished, interruption: interruption, inserting: inserting)
+    }
+
+    /// The end of a dictation once the run is done (or past its deadline): final text, cleanup
+    /// wait, insertion. Called in `.finishing`.
+    private func finish(
+        runFinished finished: Bool, interruption: CaptureInterruption?, inserting: Bool = true
+    ) async -> DictationResult {
+        if finished {
             // Nothing will refine what is left: the snapshot shows all of it as final text,
             // so a kept panel never shows inserted text in gray.
             merger.finalize()
@@ -192,13 +243,11 @@ public final class DictationSession {
             cleanupTask?.cancel()
         }
         acceptingEvents = false
-        // Nobody will see the rest of this run: stop its work. The session stays `.draining`
-        // (refusing restarts) until the run actually ends.
-        if !finished { runTask.cancel() }
         let text = finalText()
-        let outcome: InsertionOutcome? = text.isEmpty ? nil : await inserter.insert(text)
+        let outcome: InsertionOutcome? = text.isEmpty || !inserting ? nil : await inserter.insert(text)
         let result = DictationResult(
-            text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil)
+            text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil,
+            interruption: interruption)
         lastResult = result
         phase = runFinished ? .idle : .draining
         return result
@@ -247,6 +296,18 @@ public final class DictationSession {
         switch phase {
         case .listening:
             capture.stop()
+            if failure.value == nil, let interruption = capture.interruption {
+                // The microphone ended the audio and the run drained all of it: end as on a
+                // normal stop, insertion included (ADR-012).
+                phase = .finishing
+                onMicrophoneEnded?(interruption)
+                Task { [weak self] in
+                    guard let self else { return }
+                    let result = await self.finish(runFinished: true, interruption: interruption)
+                    self.onUnexpectedEnd?(result)
+                }
+                return
+            }
             acceptingEvents = false
             cleanupInput?.finish()
             cleanupTask?.cancel()
