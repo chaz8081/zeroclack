@@ -554,6 +554,47 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(inserter.texts.isEmpty)
     }
 
+    @Test func stopRightAfterAnInterruptionKeepsTheReason() async throws {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("Hello there.", 0, 1)]))
+        capture.interrupt(.inputLost)
+        // The user stops before the session noticed the stream ended.
+        let result = try #require(await session.stop())
+        #expect(result.interruption == .inputLost)
+        #expect(result.text == "Hello there.")
+        #expect(inserter.texts == ["Hello there."])
+        #expect(ended == nil) // reported once, through stop()
+    }
+
+    @Test func microphoneEndingTheDictationIsAnnouncedWhileFinishing() async {
+        let session = session()
+        var phases: [DictationSession.Phase] = []
+        var reasons: [CaptureInterruption] = []
+        session.onMicrophoneEnded = { reason in
+            reasons.append(reason)
+            phases.append(session.phase)
+        }
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("Hello.", 0, 1)]))
+        capture.interrupt(.inputChanged)
+        #expect(await eventually { ended != nil })
+        #expect(reasons == [.inputChanged])
+        #expect(phases == [.finishing])
+    }
+
+    @Test func stopWithoutInsertingKeepsTheTextButInsertsNothing() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("Hello there.", 0, 1)]))
+        let result = try #require(await session.stop(inserting: false))
+        #expect(result.text == "Hello there.")
+        #expect(result.outcome == nil)
+        #expect(inserter.texts.isEmpty)
+        #expect(session.phase == .idle)
+    }
+
     @Test func unexpectedEndGetsTheFinalRulesPass() async {
         let session = session()
         var ended: DictationResult?
