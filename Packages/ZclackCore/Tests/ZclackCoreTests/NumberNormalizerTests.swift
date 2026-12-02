@@ -165,7 +165,7 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
     ])
 
     static let proseCases = counts + ordinals + leftAsWords + amounts + amountsLeftAsWords
-        + times + timesLeftAsWords + dates + datesLeftAsWords
+        + times + timesLeftAsWords + dates + datesLeftAsWords + digitRuns + digitRunsLeftAsWords
 
     @Test(arguments: proseCases)
     func prose(_ number: NumberCase) {

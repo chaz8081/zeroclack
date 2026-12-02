@@ -231,7 +231,7 @@ public enum NumberNormalizer {
 
         func match(at index: Int) -> Match? {
             if let match = digitTime(at: index) ?? date(at: index) ?? aHundred(at: index) { return match }
-            return time(at: index) ?? contextYear(at: index) ?? amount(at: index)
+            return time(at: index) ?? contextYear(at: index) ?? digitRun(at: index) ?? amount(at: index)
         }
 
         // MARK: Token access
@@ -585,6 +585,29 @@ public enum NumberNormalizer {
             }
             guard let result, !(joins(result.end - 1) && isNumberStart(result.end)) else { return nil }
             return result
+        }
+
+        // MARK: Digit runs
+
+        /// Three or more single digits in a row, "oh" only between them: "nine one one" → "911".
+        func digitRun(at index: Int) -> Match? {
+            guard case .digit? = word(index) else { return nil }
+            var digits = ""
+            var kept = ""
+            var end = index
+            var next = index
+            while let digit = digitValue(next) {
+                digits += String(digit)
+                if word(next) != .oh {
+                    kept = digits
+                    end = next + 1
+                }
+                next += 1
+                if !joins(next - 1) { break }
+            }
+            guard kept.count >= 3 else { return nil }
+            if joins(end - 1), isNumberStart(end) { return keepWords(after: end) }
+            return Match(end: end, text: kept)
         }
     }
 }
