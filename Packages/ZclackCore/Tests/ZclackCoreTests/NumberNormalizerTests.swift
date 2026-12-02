@@ -1,0 +1,90 @@
+import Testing
+@testable import ZclackCore
+
+struct NumberCase: Sendable, CustomTestStringConvertible {
+    let input: String
+    let expected: String
+    var testDescription: String { input.debugDescription }
+}
+
+private func cases(_ pairs: [(String, String)]) -> [NumberCase] {
+    pairs.map { NumberCase(input: $0.0, expected: $0.1) }
+}
+
+/// Inputs that stay exactly as they are.
+private func unchanged(_ inputs: [String]) -> [NumberCase] {
+    inputs.map { NumberCase(input: $0, expected: $0) }
+}
+
+@Suite struct NumberNormalizerTests {
+    static let counts = cases([
+        ("I'm running about ten minutes late.", "I'm running about 10 minutes late."),
+        ("We invited twenty five people.", "We invited 25 people."),
+        ("We invited twenty-five people.", "We invited 25 people."),
+        ("Twenty five people signed up.", "25 people signed up."),
+        ("It weighs twelve hundred pounds.", "It weighs 1,200 pounds."),
+        ("We sold three thousand five hundred and twenty units.", "We sold 3,520 units."),
+        ("About two hundred and fifty, give or take.", "About 250, give or take."),
+        ("We need ten thousand rows.", "We need 10,000 rows."),
+        ("Try twenty, thirty, forty.", "Try 20, 30, 40."),
+        ("Meet at eleven.", "Meet at 11."),
+        ("We march ten miles.", "We march 10 miles."),
+        ("twenty\nfive", "20\nfive"),
+        ("(fifteen)", "(15)"),
+    ])
+
+    static let ordinals = cases([
+        ("For the tenth time.", "For the 10th time."),
+        ("She works on the twenty first floor.", "She works on the 21st floor."),
+        ("It is our twenty-third try.", "It is our 23rd try."),
+        ("Our fifteenth anniversary.", "Our 15th anniversary."),
+        ("The one hundredth visitor.", "The 100th visitor."),
+        ("The eleventh, twelfth and thirteenth.", "The 11th, 12th and 13th."),
+    ])
+
+    static let leftAsWords = unchanged([
+        "Order three boxes of printer paper, two packs of blue pens and one large whiteboard eraser.",
+        "It's the one that adds offline model loading.",
+        "Can we move our one on one?",
+        "We came in second place.",
+        "At first I wasn't sure.",
+        "I told you a hundred times.",
+        "A thousand thanks.",
+        "I got hundreds of emails.",
+        "She is twenty-something.",
+        "We split it fifty-fifty.",
+        "A nine-to-five job.",
+        "One of them left.",
+        "It was two thirty.",
+        "Count one two.",
+        "Ten five.",
+        "It costs 3.5 dollars.",
+        "The offsite is on March 12th.",
+        "",
+        "  \n",
+    ])
+
+    static let values = cases([
+        ("I have two cats.", "I have 2 cats."),
+        ("It's the one that works.", "It's the 1 that works."),
+        ("First, we go.", "1st, we go."),
+        ("zero", "0"),
+        ("It was two thirty.", "It was two thirty."),
+    ])
+
+    @Test(arguments: counts + ordinals + leftAsWords)
+    func prose(_ number: NumberCase) {
+        #expect(NumberNormalizer.normalize(number.input, style: .prose) == number.expected)
+    }
+
+    @Test(arguments: values)
+    func valuesStyle(_ number: NumberCase) {
+        #expect(NumberNormalizer.normalize(number.input, style: .values) == number.expected)
+    }
+
+    @Test(arguments: counts + ordinals + leftAsWords)
+    func proseIsIdempotent(_ number: NumberCase) {
+        let once = NumberNormalizer.normalize(number.input, style: .prose)
+        #expect(NumberNormalizer.normalize(once, style: .prose) == once)
+    }
+}

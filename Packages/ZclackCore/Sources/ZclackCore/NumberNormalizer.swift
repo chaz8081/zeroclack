@@ -1,0 +1,365 @@
+import Foundation
+
+/// Pass 3, spoken numbers written as digits (spec §4.3, ADR-011, design
+/// `docs/superpowers/specs/2026-12-01-spoken-numbers-design.md`). Plain code over word tokens,
+/// no regex over number phrases: each form looks ahead a bounded number of tokens and the scan
+/// never steps back, so the work grows in step with the text. The output is a fixed point:
+/// digits never match again, and every output form is left alone.
+public enum NumberNormalizer {
+    public enum Style: Sendable {
+        /// What the rules write (ADR-011): counts and ordinals from 10 up; times, dates, years,
+        /// money, percent, decimals, scale numbers and digit runs at any size.
+        case prose
+        /// Every number as digits, one to nine and "a hundred" included, so two texts can be
+        /// compared by value (`CleanupGuard`). Never shown.
+        case values
+    }
+
+    public static func normalize(_ text: String, style: Style) -> String {
+        let (tokens, tail) = tokenize(text)
+        var scanner = Scanner(tokens: tokens, style: style)
+        return scanner.run() + tail
+    }
+
+    // MARK: Tokens
+
+    /// A run of non-space characters, split into leading marks, core and trailing marks, with
+    /// the whitespace before it.
+    struct Token {
+        static let leadingMarks: Set<Character> = ["(", "[", "{", "\"", "'", "“", "‘"]
+        static let trailingMarks: Set<Character> = [".", ",", "!", "?", ";", ":", ")", "]", "}", "\"", "'", "”", "’", "…"]
+
+        var separator: String
+        var leading: String
+        var core: String
+        var trailing: String
+        /// `core` lowercased, curly apostrophes made straight.
+        var lower: String
+        var word: Word?
+
+        init(separator: String, raw: String) {
+            let chars = Array(raw)
+            var start = 0
+            var end = chars.count
+            while start < end, Self.leadingMarks.contains(chars[start]) { start += 1 }
+            while end > start, Self.trailingMarks.contains(chars[end - 1]) { end -= 1 }
+            self.separator = separator
+            leading = String(chars[..<start])
+            core = String(chars[start..<end])
+            trailing = String(chars[end...])
+            var lower = core.lowercased()
+            if lower.contains("’") { lower = lower.replacingOccurrences(of: "’", with: "'") }
+            self.lower = lower
+            word = NumberNormalizer.word(lower)
+        }
+
+        var text: String { separator + leading + core + trailing }
+    }
+
+    /// The tokens, and the whitespace after the last one.
+    static func tokenize(_ text: String) -> ([Token], String) {
+        var tokens: [Token] = []
+        var separator = ""
+        var raw = ""
+        for character in text {
+            if character.isWhitespace {
+                if !raw.isEmpty {
+                    tokens.append(Token(separator: separator, raw: raw))
+                    separator = ""
+                    raw = ""
+                }
+                separator.append(character)
+            } else {
+                raw.append(character)
+            }
+        }
+        if !raw.isEmpty {
+            tokens.append(Token(separator: separator, raw: raw))
+            separator = ""
+        }
+        return (tokens, separator)
+    }
+
+    // MARK: Number words
+
+    enum Word: Equatable {
+        /// zero…nine
+        case digit(Int)
+        /// "oh": a zero inside digit runs, minutes, decimals and years
+        case oh
+        /// ten…nineteen
+        case teen(Int)
+        /// twenty…ninety
+        case tens(Int)
+        /// twenty-one…ninety-nine, written with a hyphen
+        case compound(Int)
+        case hundred
+        /// thousand, million, billion, trillion
+        case scale(Int)
+        /// first…ninth, tenth…nineteenth, twentieth…ninetieth, twenty-first…ninety-ninth
+        /// (hyphenated), hundredth, thousandth
+        case ordinal(Int)
+
+        var isScale: Bool {
+            if case .scale = self { return true }
+            return false
+        }
+    }
+
+    static let units = [
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    ]
+    static let teens = [
+        "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+        "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    ]
+    static let tens = [
+        "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    ]
+    static let scales = ["thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000, "trillion": 1_000_000_000_000]
+    static let scaleNames = [1_000_000: "million", 1_000_000_000: "billion", 1_000_000_000_000: "trillion"]
+    static let ordinals = [
+        "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+        "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14,
+        "fifteenth": 15, "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
+        "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60, "seventieth": 70,
+        "eightieth": 80, "ninetieth": 90, "hundredth": 100, "thousandth": 1_000,
+    ]
+
+    static func word(_ lower: String) -> Word? {
+        if let value = units[lower] { return .digit(value) }
+        if let value = teens[lower] { return .teen(value) }
+        if let value = tens[lower] { return .tens(value) }
+        if let value = ordinals[lower] { return .ordinal(value) }
+        if let value = scales[lower] { return .scale(value) }
+        if lower == "hundred" { return .hundred }
+        if lower == "oh" { return .oh }
+        // "twenty-five", "twenty-first"; never "fifty-fifty" or "twenty-something".
+        let parts = lower.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, let ten = tens[String(parts[0])] else { return nil }
+        if let unit = units[String(parts[1])], unit > 0 { return .compound(ten + unit) }
+        if let unit = ordinals[String(parts[1])], unit < 10 { return .ordinal(ten + unit) }
+        return nil
+    }
+
+    /// "1,200"; no comma below 1,000.
+    static func grouped(_ value: Int) -> String {
+        let digits = Array(String(value))
+        var result = ""
+        for (index, digit) in digits.enumerated() {
+            if index > 0, (digits.count - index) % 3 == 0 { result.append(",") }
+            result.append(digit)
+        }
+        return result
+    }
+
+    static func ordinalSuffix(_ value: Int) -> String {
+        if (11...13).contains(value % 100) { return "th" }
+        switch value % 10 {
+        case 1: return "st"
+        case 2: return "nd"
+        case 3: return "rd"
+        default: return "th"
+        }
+    }
+
+    // MARK: Scanner
+
+    /// A number below 100, or below 10,000 with "hundred" ("twelve hundred").
+    struct Part {
+        var value: Int
+        var end: Int
+        var ordinal: Bool
+    }
+
+    struct NumberParse {
+        var value: Int
+        var end: Int
+        var ordinal: Bool
+        /// "five million": one scale word of a million or more, nothing after it.
+        var scale: (mantissa: Int, name: String)?
+    }
+
+    /// Tokens from the match's start up to `end` become `text`, or stay as they are (nil).
+    struct Match {
+        var end: Int
+        var text: String?
+    }
+
+    struct Scanner {
+        let tokens: [Token]
+        let style: Style
+        var output = ""
+
+        mutating func run() -> String {
+            var index = 0
+            while index < tokens.count {
+                let match = match(at: index) ?? Match(end: index + 1, text: nil)
+                emit(from: index, match)
+                index = match.end
+            }
+            return output
+        }
+
+        mutating func emit(from start: Int, _ match: Match) {
+            guard let text = match.text else {
+                for index in start..<match.end { output += tokens[index].text }
+                return
+            }
+            var trailing = tokens[match.end - 1].trailing
+            // "PM." → "p.m.": the sentence period merges into the abbreviation's.
+            if text.hasSuffix("."), trailing.hasPrefix(".") { trailing.removeFirst() }
+            output += tokens[start].separator + tokens[start].leading + text + trailing
+        }
+
+        func match(at index: Int) -> Match? {
+            amount(at: index)
+        }
+
+        // MARK: Token access
+
+        /// Tokens `index` and `index + 1` can be one phrase: no punctuation or line break between.
+        func joins(_ index: Int) -> Bool {
+            guard index >= 0, index + 1 < tokens.count else { return false }
+            return tokens[index].trailing.isEmpty && tokens[index + 1].leading.isEmpty
+                && !tokens[index + 1].separator.contains(where: \.isNewline)
+        }
+
+        func word(_ index: Int) -> Word? {
+            index >= 0 && index < tokens.count ? tokens[index].word : nil
+        }
+
+        func lower(_ index: Int) -> String {
+            index >= 0 && index < tokens.count ? tokens[index].lower : ""
+        }
+
+        /// A word that can start a number.
+        func isNumberStart(_ index: Int) -> Bool {
+            switch word(index) {
+            case .digit?, .teen?, .tens?, .compound?: return true
+            case .ordinal(let value)?: return value < 100
+            default: return false
+            }
+        }
+
+        /// Keeps the tokens up to `end`, and any number words joined after them, as words.
+        func keepWords(after end: Int) -> Match {
+            var end = end
+            while word(end) != nil, joins(end - 1) { end += 1 }
+            return Match(end: end, text: nil)
+        }
+
+        // MARK: Number phrases
+
+        func sub99(at index: Int) -> Part? {
+            switch word(index) {
+            case .digit(let value)?: return Part(value: value, end: index + 1, ordinal: false)
+            case .teen(let value)?, .compound(let value)?: return Part(value: value, end: index + 1, ordinal: false)
+            case .tens(let value)?:
+                if joins(index) {
+                    switch word(index + 1) {
+                    case .digit(let unit)? where unit > 0: return Part(value: value + unit, end: index + 2, ordinal: false)
+                    case .ordinal(let unit)? where unit < 10: return Part(value: value + unit, end: index + 2, ordinal: true)
+                    default: break
+                    }
+                }
+                return Part(value: value, end: index + 1, ordinal: false)
+            case .ordinal(let value)? where value < 100: return Part(value: value, end: index + 1, ordinal: true)
+            default: return nil
+            }
+        }
+
+        func group(at index: Int) -> Part? {
+            guard let part = sub99(at: index) else { return nil }
+            guard !part.ordinal, part.value > 0, joins(part.end - 1) else { return part }
+            switch word(part.end) {
+            case .hundred?: return hundreds(part.value, at: part.end)
+            case .ordinal(100)?: return Part(value: part.value * 100, end: part.end + 1, ordinal: true)
+            default: return part
+            }
+        }
+
+        /// `multiplier` hundred, with "hundred" at `index`, and what follows it ("and fifty").
+        func hundreds(_ multiplier: Int, at index: Int) -> Part {
+            let value = multiplier * 100
+            if joins(index) {
+                var next = index + 1
+                if lower(next) == "and", joins(next) { next += 1 }
+                if let rest = sub99(at: next), rest.value > 0 {
+                    return Part(value: value + rest.value, end: rest.end, ordinal: rest.ordinal)
+                }
+            }
+            return Part(value: value, end: index + 1, ordinal: false)
+        }
+
+        /// A whole number phrase. `implicitOne`: `index` is the "hundred" or "thousand" of "a hundred".
+        func number(at index: Int, implicitOne: Bool = false) -> NumberParse? {
+            var part: Part
+            if implicitOne {
+                switch word(index) {
+                case .hundred?: part = hundreds(1, at: index)
+                case .scale(1_000)?: part = Part(value: 1, end: index, ordinal: false)
+                default: return nil
+                }
+            } else {
+                guard let first = group(at: index) else { return nil }
+                part = first
+            }
+            var total = 0
+            var current = part.value
+            var end = part.end
+            var ordinal = part.ordinal
+            var scalesUsed: [Int] = []
+            var lastScale = Int.max
+            while !ordinal, current > 0, current < 1_000, end == index || joins(end - 1) {
+                if case .scale(let scale)? = word(end), scale < lastScale {
+                    total += current * scale
+                    current = 0
+                    lastScale = scale
+                    scalesUsed.append(scale)
+                    end += 1
+                    guard joins(end - 1) else { break }
+                    var next = end
+                    if lower(next) == "and", joins(next) { next += 1 }
+                    if let rest = group(at: next), rest.value > 0, rest.value < 1_000 {
+                        current = rest.value
+                        end = rest.end
+                        ordinal = rest.ordinal
+                    }
+                    continue
+                }
+                if word(end) == .ordinal(1_000) {
+                    total += current * 1_000
+                    current = 0
+                    end += 1
+                    ordinal = true
+                }
+                break
+            }
+            var scale: (mantissa: Int, name: String)?
+            if scalesUsed.count == 1, current == 0, !ordinal, let name = NumberNormalizer.scaleNames[scalesUsed[0]] {
+                scale = (total / scalesUsed[0], name)
+            }
+            return NumberParse(value: total + current, end: end, ordinal: ordinal, scale: scale)
+        }
+
+        // MARK: Counts and ordinals
+
+        func amount(at index: Int) -> Match? {
+            guard let number = number(at: index) else { return nil }
+            return finish(index, number, idiom: false)
+        }
+
+        /// Writes a parsed number. `idiom`: it began with "a" ("a hundred"), which prose keeps as
+        /// words. Two number phrases back to back that don't combine stay as words.
+        func finish(_ start: Int, _ number: NumberParse, idiom: Bool) -> Match? {
+            let end = number.end
+            if joins(end - 1), isNumberStart(end) { return keepWords(after: end) }
+            if idiom, style == .prose { return Match(end: end, text: nil) }
+            if let scale = number.scale { return Match(end: end, text: "\(scale.mantissa) \(scale.name)") }
+            guard number.value >= (style == .prose ? 10 : 0) else { return nil }
+            let digits = NumberNormalizer.grouped(number.value)
+            return Match(end: end, text: number.ordinal ? digits + NumberNormalizer.ordinalSuffix(number.value) : digits)
+        }
+    }
+}
