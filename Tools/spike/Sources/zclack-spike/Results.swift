@@ -33,6 +33,10 @@ struct UtteranceRow: Codable {
     /// Pass-2 segment texts in audio order (pipeline B), so seams between segments can be
     /// measured. nil for other pipelines and for runs recorded before this field existed.
     var segments: [String]? = nil
+    /// `run --pause`: where the silence was inserted, and seconds from there to the confirm of the
+    /// segment that ends at it (`pauseConfirmLatency`); nil when the detector did not cut there.
+    var pauseAt: Double? = nil
+    var pauseConfirm: Double? = nil
 }
 
 struct RunResult: Codable {
@@ -65,11 +69,13 @@ struct RunResult: Codable {
     var rows: [UtteranceRow]
     /// Seconds of silence inserted mid-utterance (`run --pause`); nil for unmodified fixtures.
     var pauseInserted: Double? = nil
+    /// Silero minimum silence given with `run --min-silence`; nil for the pipeline's default.
+    var minSilence: Double? = nil
 
     /// The limit, if it actually left fixtures out.
     var effectiveLimit: Int? { limit.flatMap { $0 < setSize ? $0 : nil } }
     /// Every fixture of the set, replayed in real time. Only such runs are reported by default.
-    var isFull: Bool { realtime && effectiveLimit == nil && pauseInserted == nil }
+    var isFull: Bool { realtime && effectiveLimit == nil && pauseInserted == nil && minSilence == nil }
 
     /// Partial runs get a distinct name so they never overwrite a full run.
     var baseName: String {
@@ -77,6 +83,7 @@ struct RunResult: Codable {
         if let limit = effectiveLimit { name += "__limit\(limit)" }
         if !realtime { name += "__fast" }
         if pauseInserted != nil { name += "__pause" }
+        if let minSilence { name += String(format: "__minsil%.2f", minSilence) }
         return name
     }
 }
