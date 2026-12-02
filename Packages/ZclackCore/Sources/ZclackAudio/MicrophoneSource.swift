@@ -86,18 +86,12 @@ public final class MicrophoneSource: @unchecked Sendable {
     }
 
     /// Stops keeping the engine prepared and releases its input (microphone access was turned
-    /// off, say). Takes effect after any dictation in progress.
+    /// off, say). During a dictation, the input is released when it stops.
     public func unprepare() {
         wantsPrepared.withLock { $0 = false }
         queue.async { [weak self] in
             guard let self else { return }
-            engineLock.withLock {
-                guard !lock.withLock({ running }) else { return }
-                // A fresh engine whose input node was never touched holds no input unit.
-                engine.rebuild()
-                needsRebuild.withLock { $0 = false }
-                prepared = false
-            }
+            engineLock.withLock { releaseIfIdle() }
         }
     }
 
@@ -142,10 +136,17 @@ public final class MicrophoneSource: @unchecked Sendable {
             engine.stop()
             lock.withLock { finish(drain: true, interruption: nil) }
         }
-        // Ready for the next dictation (if wanted), without delaying this one's text.
+        // Ready for the next dictation if wanted; otherwise (no prepare request, or `unprepare()`
+        // during the dictation) release the engine's input. Off the stop path either way.
         queue.async { [weak self] in
             guard let self else { return }
-            engineLock.withLock { prepareIfIdle() }
+            engineLock.withLock {
+                if wantsPrepared.withLock({ $0 }) {
+                    prepareIfIdle()
+                } else {
+                    releaseIfIdle()
+                }
+            }
         }
     }
 
@@ -174,8 +175,9 @@ public final class MicrophoneSource: @unchecked Sendable {
             prepared = false
             guard lock.withLock({ running }) else {
                 // Rebuilding touches no input; preparing does, and only when wanted.
-                engine.rebuild()
+                // Cleared first: a notification from the new engine during the rebuild must stick.
                 needsRebuild.withLock { $0 = false }
+                engine.rebuild()
                 prepareIfIdle()
                 return
             }
@@ -200,8 +202,8 @@ public final class MicrophoneSource: @unchecked Sendable {
             }
             // A fresh engine reads the new hardware format; the old one's formats can be stale,
             // and a tap whose format does not match the hardware is fatal.
-            engine.rebuild()
             needsRebuild.withLock { $0 = false }
+            engine.rebuild()
             let format = engine.inputFormat
             guard Self.isUsable(format) else {
                 lock.withLock { finish(drain: false, interruption: .inputLost) }
@@ -234,9 +236,19 @@ public final class MicrophoneSource: @unchecked Sendable {
 
     /// Caller holds `engineLock`.
     private func rebuildIfNeeded() {
-        guard needsRebuild.withLock({ $0 }) else { return }
+        // Cleared before rebuilding: a notification from the new engine during the rebuild must
+        // stick.
+        guard needsRebuild.withLock({ let was = $0; $0 = false; return was }) else { return }
         engine.rebuild()
+        prepared = false
+    }
+
+    /// A fresh engine whose input node was never touched holds no input unit. Caller holds
+    /// `engineLock`.
+    private func releaseIfIdle() {
+        guard !lock.withLock({ running }) else { return }
         needsRebuild.withLock { $0 = false }
+        engine.rebuild()
         prepared = false
     }
 

@@ -33,6 +33,8 @@ private final class FakeEngine: CaptureEngine, @unchecked Sendable {
     private var _bluetooth = false
     /// start() fails this many more times.
     var startFailures = 0
+    /// The next rebuild's new engine posts a change notification while it is being built.
+    var notifiesDuringNextRebuild = false
 
     init(format: AVAudioFormat, bluetooth: Bool = false) {
         hardware = format
@@ -78,13 +80,16 @@ private final class FakeEngine: CaptureEngine, @unchecked Sendable {
     }
     func stop() { lock.withLock { _running = false; _prepared = false; _counts.stops += 1 } }
     func rebuild() {
-        lock.withLock {
+        let notify = lock.withLock {
             _running = false
             _prepared = false
             tap = nil
             engineFormat = hardware
             _counts.rebuilds += 1
+            defer { notifiesDuringNextRebuild = false }
+            return notifiesDuringNextRebuild ? handler : nil
         }
+        notify?()
     }
     func setConfigurationChangeHandler(_ handler: @escaping @Sendable () -> Void) {
         lock.withLock { self.handler = handler }
@@ -363,9 +368,10 @@ private func isContiguous(_ chunks: [AudioChunk]) -> Bool {
         source.stop()
         source.waitForPendingWork()
         #expect(!engine.isPrepared)
+        #expect(engine.counts.rebuilds == 1)          // released after stop
         engine.changeInput(to: format(44_100))       // idle change: rebuilt, not prepared
         source.waitForPendingWork()
-        #expect(engine.counts.rebuilds == 1)
+        #expect(engine.counts.rebuilds == 2)
         #expect(!engine.isPrepared)
         #expect(engine.counts.prepares == 0)
     }
@@ -446,13 +452,46 @@ private func isContiguous(_ chunks: [AudioChunk]) -> Bool {
         }
         await collector.waitUntilFinished()
         #expect(source.interruption == .inputChanged)
+        let rebuildsAtLimit = engine.counts.rebuilds
+        // Rebuilt before the next start, whether by start() itself or by the release after stop.
+        source.suspendQueueForTesting()
+        source.stop()
+        _ = try source.start()
+        #expect(engine.counts.rebuilds == rebuildsAtLimit + 1)
+        #expect(engine.counts.tapMismatches == 0)
+        source.resumeQueueForTesting()
+        source.waitForPendingWork()
+        source.stop()
+    }
+
+    @Test func aNotificationDuringARebuildIsNotLost() throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        source.suspendQueueForTesting()
+        engine.changeInput(to: format(44_100))
+        engine.notifiesDuringNextRebuild = true
+        _ = try source.start()                        // rebuilds; the new engine reports a change
+        source.stop()
+        _ = try source.start()                        // so this start rebuilds again
+        #expect(engine.counts.rebuilds == 2)
+        source.stop()
+        source.resumeQueueForTesting()
+        source.waitForPendingWork()
+    }
+
+    @Test func unprepareDuringADictationReleasesTheEngineAfterIt() throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        source.prepare()
+        source.waitForPendingWork()
+        _ = try source.start()
+        source.unprepare()                            // access turned off mid-dictation
+        source.waitForPendingWork()
+        #expect(engine.counts.rebuilds == 0)          // not while running
         source.stop()
         source.waitForPendingWork()
-        let rebuilds = engine.counts.rebuilds
-        _ = try source.start()
-        #expect(engine.counts.rebuilds == rebuilds + 1)
-        #expect(engine.counts.tapMismatches == 0)
-        source.stop()
+        #expect(engine.counts.rebuilds == 1)
+        #expect(!engine.isPrepared)
     }
 
     @Test func aChangeQueuedBeforeStartIsHandledByStart() throws {
