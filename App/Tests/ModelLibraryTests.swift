@@ -172,7 +172,7 @@ private final class LibraryFixture {
         // Same bytes, new date: not trusted at launch, re-checked, then used again.
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: config.path)
         let relaunched = try fixture.library()
-        #expect(relaunched.imported["tiny-asr"] == .checking)
+        #expect(relaunched.imported["tiny-asr"] == .checking(.filesChanged))
         #expect(relaunched.activeRoots == EngineHub.ModelRoots(both: fixture.bundleRoot))
         var changes: [EngineHub.ModelRoots] = []
         relaunched.onRootsChanged = { changes.append($0) }
@@ -277,4 +277,78 @@ private struct SilentCapture: AudioCapture {
     var interruption: CaptureInterruption? { nil }
     func start() throws -> AsyncStream<AudioChunk> { AsyncStream { $0.finish() } }
     func stop() {}
+}
+
+/// ADR-016 review fixes at the library level.
+@MainActor
+@Suite struct ModelLibraryReviewTests {
+    @Test func aCopyRefusedAfterAnUpdateSaysTheListChanged() async throws {
+        let fixture = LibraryFixture()
+        try fixture.bundleBoth()
+        await (try fixture.library()).importModel(from: try fixture.source())
+        // The "update" ships a different config.json for the same model.
+        let lines = LibraryFixture.asrFiles.map { path, contents in
+            "\(LibraryFixture.sha256(path == "config.json" ? "{\"v\": 2}\n" : contents))  Models/tiny-asr/\(path)"
+        } + LibraryFixture.vadFiles.map { "\(LibraryFixture.sha256($0.value))  Models/tiny-vad/\($0.key)" }
+        let identities = """
+            { "models": [
+              { "id": "tiny-asr", "displayName": "Tiny ASR", "role": "speech", "license": "MIT" },
+              { "id": "tiny-vad", "displayName": "Tiny VAD", "role": "voiceActivity", "license": "MIT" }
+            ] }
+            """
+        let updated = try ModelManifest(checksums: lines.joined(separator: "\n"), identities: Data(identities.utf8))
+        let library = ModelLibrary(manifest: .success(updated), bundleRoot: fixture.bundleRoot,
+                                   storeRoot: fixture.storeRoot, defaults: fixture.defaults)
+        #expect(library.imported["tiny-asr"] == .checking(.manifestChanged))
+        await library.checkChangedCopies()
+        guard case .refused(let text)? = library.imported["tiny-asr"] else {
+            Issue.record("expected refused, got \(String(describing: library.imported["tiny-asr"]))"); return
+        }
+        #expect(text.hasPrefix("This version of zclack checks models against a new list"))
+        #expect(library.activeRoots == EngineHub.ModelRoots(both: fixture.bundleRoot))
+    }
+
+    @Test func launchChecksRemoveInterruptedWork() async throws {
+        let fixture = LibraryFixture()
+        let leftover = fixture.storeRoot.appending(path: "ModelImports/.tmp-interrupted/Models/tiny-asr")
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        let library = try fixture.library()
+        await library.launchChecks()
+        #expect(!FileManager.default.fileExists(atPath: fixture.storeRoot.appending(path: "ModelImports/.tmp-interrupted").path))
+    }
+
+    @Test func aCheckWaitsForAnImportInProgress() async throws {
+        let fixture = LibraryFixture()
+        try fixture.bundleBoth()
+        let first = try fixture.library()
+        await first.importModel(from: try fixture.source(LibraryFixture.vadFiles, name: "tiny-vad"))
+        let vadFile = fixture.storeRoot.appending(path: "Models/tiny-vad/vad.mlmodelc/coremldata.bin")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: vadFile.path)
+
+        let library = try fixture.library()
+        #expect(library.imported["tiny-vad"] == .checking(.filesChanged))
+        let source = try fixture.source()
+        let importing = Task { await library.importModel(from: source) }
+        while library.activity == nil { await Task.yield() }
+        await library.checkChangedCopies() // queued behind the import
+        await importing.value
+        guard case .verified? = library.imported["tiny-asr"], case .verified? = library.imported["tiny-vad"] else {
+            Issue.record("expected both verified, got \(library.imported)"); return
+        }
+        #expect(library.activity == nil)
+    }
+
+    @Test func anImportWhoseRecordCantBeSavedIsStillUsedWithAWarning() async throws {
+        let fixture = LibraryFixture()
+        try fixture.bundleBoth()
+        let blocker = fixture.storeRoot.appending(path: "ModelImports/tiny-asr.json")
+        try FileManager.default.createDirectory(at: blocker.appending(path: "x"), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocker.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: blocker.path) }
+        let library = try fixture.library()
+        await library.importModel(from: try fixture.source())
+        #expect(library.isActive(ModelChoice(id: "tiny-asr", source: .imported)))
+        #expect(library.message?.isError == true)
+        #expect(library.message?.text.contains("checks the files again at the next launch") == true)
+    }
 }

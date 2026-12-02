@@ -9,10 +9,10 @@ import ZclackCore
 @Observable
 final class ModelLibrary {
     enum ImportedState: Equatable {
-        /// Its files changed since the last full check (or the manifest did): being re-checked.
-        case checking
+        /// Its files changed since the last full check, or the manifest did: re-checked before use.
+        case checking(ModelStore.ChangeReason)
         case verified(checkedAt: Date)
-        /// Failed the re-check; never used until it is imported again.
+        /// Failed the re-check (the sentence says why); never used until it is imported again.
         case refused(String)
     }
 
@@ -54,6 +54,9 @@ final class ModelLibrary {
     @ObservationIgnored var onRootsChanged: (@MainActor (EngineHub.ModelRoots) -> Void)?
     @ObservationIgnored private var lastRoots: EngineHub.ModelRoots
     @ObservationIgnored private let defaults: UserDefaults
+    /// The import, removal or check in progress. Each waits for the one before, so a launch-time
+    /// check never runs alongside an import (ADR-016).
+    @ObservationIgnored private var operation: Task<Void, Never>?
 
     init(
         manifest: Result<ModelManifest, ModelLocation.ManifestUnavailable> = ModelLocation.bundledManifest(),
@@ -76,12 +79,13 @@ final class ModelLibrary {
                 return fm.fileExists(atPath: bundleRoot.appending(path: "Models/\($0)").path, isDirectory: &isFolder)
                     && isFolder.boolValue
             })
-            // Sizes and dates only (milliseconds); a changed copy is re-checked by checkChangedCopies().
+            // Stamps only (milliseconds, no contents read); a changed copy is re-checked by
+            // checkChangedCopies() before use.
             for model in manifest.models {
                 switch store.quickState(of: model) {
                 case .absent: break
                 case .verified(let date): imported[model.id] = .verified(checkedAt: date)
-                case .changed: imported[model.id] = .checking
+                case .changed(let reason): imported[model.id] = .checking(reason)
                 }
             }
         case .failure(let problem):
@@ -151,33 +155,62 @@ final class ModelLibrary {
 
     // MARK: Import, removal, re-check
 
+    /// Runs `body` after any operation in progress, as the one operation in progress.
+    private func serialized(_ body: @escaping @MainActor () async -> Void) async {
+        let previous = operation
+        let task = Task { @MainActor in
+            await previous?.value
+            await body()
+        }
+        operation = task
+        await task.value
+        if operation == task { operation = nil }
+    }
+
     /// Copies and verifies the model in `folder`. On success the imported copy becomes the
-    /// active one for its role. The result is in `message`.
+    /// active one for its role. The result is in `message`. The folder's sandbox grant (from
+    /// the open panel) is given back when the import ends.
     func importModel(from folder: URL) async {
         guard let store, activity == nil else { return }
         activity = "Reading “\(folder.lastPathComponent)”…"
         message = nil
-        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> Result<ModelManifest.Model, ModelImportError> in
-            do throws(ModelImportError) {
-                return .success(try store.importModel(from: folder) { progress in
-                    Task { @MainActor in self?.show(progress) }
-                })
-            } catch {
-                return .failure(error)
-            }
-        }.value
+        await serialized { [weak self] in
+            defer { folder.stopAccessingSecurityScopedResource() }
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<ModelManifest.Model, ModelImportError> in
+                do throws(ModelImportError) {
+                    return .success(try store.importModel(from: folder) { progress in
+                        Task { @MainActor in self?.show(progress) }
+                    })
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            self?.finishImport(result)
+        }
+    }
+
+    private func finishImport(_ result: Result<ModelManifest.Model, ModelImportError>) {
         activity = nil
+        var warning: String?
+        let model: ModelManifest.Model
         switch result {
-        case .success(let model):
-            imported[model.id] = .verified(checkedAt: Date())
-            select(ModelChoice(id: model.id, source: .imported))
-            message = Message(
-                text: "Imported \(model.displayName): all \(model.files.count) files match the fingerprints "
-                    + "shipped in zclack. zclack now uses this copy.",
-                isError: false)
+        case .success(let imported):
+            model = imported
+        case .failure(.recordNotSaved(let id, _)):
+            // Installed and checked; only the record is missing, so the next launch re-checks it.
+            guard let imported = manifest?.model(id: id) else { return }
+            model = imported
+            if case .failure(let error) = result { warning = error.localizedDescription }
         case .failure(let error):
             message = Message(text: "Not imported. \(error.localizedDescription)", isError: true)
+            return
         }
+        imported[model.id] = .verified(checkedAt: Date())
+        select(ModelChoice(id: model.id, source: .imported))
+        message = Message(
+            text: "Imported \(model.displayName): all \(model.files.count) files match the fingerprints "
+                + "shipped in zclack. zclack now uses this copy." + (warning.map { " \($0)" } ?? ""),
+            isError: warning != nil)
     }
 
     private func show(_ progress: ModelImportProgress) {
@@ -197,14 +230,20 @@ final class ModelLibrary {
         }
         notifyIfRootsChanged()
         activity = "Removing…"
-        let result = await Task.detached { () -> Result<Void, ModelImportError> in
-            do throws(ModelImportError) {
-                try store.remove(model)
-                return .success(())
-            } catch {
-                return .failure(error)
-            }
-        }.value
+        await serialized { [weak self] in
+            let result = await Task.detached { () -> Result<Void, ModelImportError> in
+                do throws(ModelImportError) {
+                    try store.remove(model)
+                    return .success(())
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            self?.finishRemoval(of: model, result)
+        }
+    }
+
+    private func finishRemoval(of model: ModelManifest.Model, _ result: Result<Void, ModelImportError>) {
         activity = nil
         switch result {
         case .success:
@@ -213,29 +252,67 @@ final class ModelLibrary {
                     + (bundled.contains(model.id) ? " zclack uses the copy inside the app." : ""),
                 isError: false)
         case .failure(let error):
-            message = Message(text: error.localizedDescription, isError: true)
+            // Whatever is left is no longer used; it shows again (to be removed) if it is still there.
+            if let store, case .changed(let reason) = store.quickState(of: model) {
+                imported[model.id] = .refused(Self.refusal(error, reason: reason))
+            } else if let store, case .verified = store.quickState(of: model) {
+                imported[model.id] = .refused("It could not be deleted.")
+            }
+            message = Message(
+                text: "\(error.localizedDescription) zclack no longer uses it"
+                    + (bundled.contains(model.id) ? " and uses the copy inside the app." : "."),
+                isError: true)
         }
     }
 
-    /// Fully re-checks imported copies whose sizes or dates changed since their last check (or
-    /// that were checked against another manifest). Run at launch; usually there is none.
+    /// Launch work, in the background: deletes work folders an interrupted import left, then
+    /// re-checks changed copies.
+    func launchChecks() async {
+        if let store {
+            await serialized {
+                await Task.detached(priority: .utility) { store.removeLeftovers() }.value
+            }
+        }
+        await checkChangedCopies()
+    }
+
+    /// Fully re-checks imported copies whose stamps changed since their last check (or that were
+    /// checked against another manifest). Waits for an import or removal in progress.
     func checkChangedCopies() async {
         guard let store, let manifest else { return }
-        for model in manifest.models where imported[model.id] == .checking {
-            activity = "Checking the imported copy of \(model.displayName)…"
-            let result = await Task.detached(priority: .utility) { () -> Result<Date, ModelImportError> in
-                do throws(ModelImportError) {
-                    return .success(try store.reverify(model))
-                } catch {
-                    return .failure(error)
+        await serialized { [weak self] in
+            guard let self else { return }
+            for model in manifest.models {
+                guard case .checking(let reason) = imported[model.id] else { continue }
+                activity = "Checking the imported copy of \(model.displayName)…"
+                let result = await Task.detached(priority: .utility) { () -> Result<Date, ModelImportError> in
+                    do throws(ModelImportError) {
+                        return .success(try store.reverify(model))
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                activity = nil
+                switch result {
+                case .success(let date): imported[model.id] = .verified(checkedAt: date)
+                case .failure(.recordNotSaved): imported[model.id] = .verified(checkedAt: Date())
+                case .failure(let error): imported[model.id] = .refused(Self.refusal(error, reason: reason))
                 }
-            }.value
-            activity = nil
-            switch result {
-            case .success(let date): imported[model.id] = .verified(checkedAt: date)
-            case .failure(let error): imported[model.id] = .refused(error.localizedDescription)
+                notifyIfRootsChanged()
             }
-            notifyIfRootsChanged()
+        }
+    }
+
+    /// Why a changed copy is not used, as a sentence for Settings.
+    static func refusal(_ error: ModelImportError, reason: ModelStore.ChangeReason) -> String {
+        let why = error.localizedDescription
+        switch reason {
+        case .manifestChanged:
+            return "This version of zclack checks models against a new list, and the copy no longer matches it. \(why)"
+        case .noRecord:
+            return "Its last check did not finish, and the copy no longer matches. \(why)"
+        case .filesChanged:
+            return "Its files changed since they were checked. \(why)"
         }
     }
 }

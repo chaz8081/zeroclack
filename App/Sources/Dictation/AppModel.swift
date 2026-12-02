@@ -189,7 +189,7 @@ final class AppModel {
         // loaded at all while Settings says Apple only. An imported model whose files changed
         // since it was checked is re-checked first (ADR-016); usually there is none.
         Task {
-            await models.checkChangedCopies()
+            await models.launchChecks()
             if speechMode == .parakeet { await engines.prepareRefinement() }
         }
     }

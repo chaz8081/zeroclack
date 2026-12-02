@@ -95,10 +95,10 @@ private struct ModelRow: View {
         let license = row.model.license
         switch row.importedState {
         case nil: return "Inside the app · \(license)"
-        case .checking?: return "Imported · its files changed, checking them…"
+        case .checking?: return "Imported · checking its files before use…"
         case .verified(let date)?:
             return "Imported, checked \(date.formatted(date: .abbreviated, time: .omitted)) · \(license)"
-        case .refused(let reason)?: return "Imported, not used: its files changed. \(reason) Remove it or import it again."
+        case .refused(let reason)?: return "Imported, not used. \(reason) Remove it or import it again."
         }
     }
 }
