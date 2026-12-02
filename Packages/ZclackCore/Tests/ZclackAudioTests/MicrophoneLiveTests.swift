@@ -75,7 +75,7 @@ struct MicrophoneLiveTests {
         let chunks = Mutex<[AudioChunk]>([])
         let reader = Task { for await chunk in stream { chunks.withLock { $0.append(chunk) } } }
         try await Task.sleep(for: .milliseconds(400))
-        source.configurationChanged() // what the hardware notification does
+        source.simulateConfigurationChange()
         try await Task.sleep(for: .milliseconds(600))
         source.stop()
         await reader.value

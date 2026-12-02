@@ -117,11 +117,18 @@ public final class MicrophoneSource: @unchecked Sendable {
         queue.sync {}
     }
 
+    /// For live tests: what a hardware change does. The engine stops itself, then the
+    /// notification arrives.
+    func simulateConfigurationChange() {
+        engineLock.withLock { engine.stop() }
+        configurationChanged()
+    }
+
     // MARK: Input changes
 
     /// `AVAudioEngineConfigurationChange`: the engine stopped itself. While dictating, keep what
     /// was heard and restart on the current input; when idle, get ready for it.
-    func configurationChanged() {
+    private func configurationChanged() {
         engineLock.withLock {
             prepared = false
             guard lock.withLock({ running }) else {
@@ -129,6 +136,8 @@ public final class MicrophoneSource: @unchecked Sendable {
                 prepareIfIdle()
                 return
             }
+            // Still running: nothing stopped (an output-only change, say), so nothing to restart.
+            guard !engine.isRunning else { return }
             engine.removeTap()
             engine.stop()
             // Emit the resampler's tail for the old input; the stream itself goes on.

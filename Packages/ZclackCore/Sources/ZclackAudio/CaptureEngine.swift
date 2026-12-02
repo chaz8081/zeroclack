@@ -6,6 +6,7 @@ import Synchronization
 protocol CaptureEngine: AnyObject, Sendable {
     /// The input's current format. A sample rate or channel count of 0 means no input device.
     var inputFormat: AVAudioFormat { get }
+    var isRunning: Bool { get }
     /// `block` runs on an audio thread for each captured buffer, in `format`.
     func installTap(format: AVAudioFormat, _ block: @escaping @Sendable (AVAudioPCMBuffer) -> Void)
     func removeTap()
@@ -37,6 +38,7 @@ final class SystemCaptureEngine: CaptureEngine, @unchecked Sendable {
     }
 
     var inputFormat: AVAudioFormat { engine.inputNode.outputFormat(forBus: 0) }
+    var isRunning: Bool { engine.isRunning }
 
     func installTap(format: AVAudioFormat, _ block: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in block(buffer) }
