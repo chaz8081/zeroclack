@@ -76,6 +76,35 @@ import Testing
             == .record(Shortcut(keyCode: UInt32(kVK_F6), modifiers: 0)))
     }
 
+    @Test func commandWithThePasteKeyOrAnEditingKeyIsRefused() {
+        let command = UInt32(cmdKey)
+        // zclack's own ⌘V would press the hotkey.
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: command).problem == .pasteKey)
+        for code in [kVK_ANSI_C, kVK_ANSI_X, kVK_ANSI_Z, kVK_ANSI_A, kVK_ANSI_Q, kVK_ANSI_W] {
+            #expect(Shortcut(keyCode: UInt32(code), modifiers: command).problem == .standardCommand, "key \(code)")
+        }
+        // With another modifier they are not every app's shortcuts.
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: command | UInt32(shiftKey)).problem == nil)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_C), modifiers: command | UInt32(controlKey)).problem == nil)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_K), modifiers: command).problem == nil)
+        #expect(Shortcut.Problem.pasteKey.message.contains("⌘V"))
+        #expect(Shortcut.Problem.standardCommand.message.contains("⌘C"))
+    }
+
+    @Test func reservedKeysFollowTheLayout() {
+        // Dvorak: "v" is typed by QWERTY's period key, "c" by QWERTY's I.
+        let dvorak = Shortcut.ReservedKeys(paste: UInt32(kVK_ANSI_Period), standard: [UInt32(kVK_ANSI_I)])
+        let command = UInt32(cmdKey)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_Period), modifiers: command).problem(reserved: dvorak) == .pasteKey)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_I), modifiers: command).problem(reserved: dvorak) == .standardCommand)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: command).problem(reserved: dvorak) == nil)
+        #expect(Shortcut.ReservedKeys(layoutData: nil) == .us)
+        #expect(ShortcutRecording.outcome(keyCode: UInt16(kVK_ANSI_Period), flags: .command, reserved: dvorak)
+            == .rejected(Shortcut.Problem.pasteKey.message))
+        #expect(ShortcutRecording.outcome(keyCode: UInt16(kVK_ANSI_V), flags: .command)
+            == .rejected(Shortcut.Problem.pasteKey.message))
+    }
+
     @Test func modifiersHeldSoFarReadLikeTheShortcut() {
         #expect(ShortcutRecording.modifierSymbols(for: [.command, .control]) == "⌃⌘")
         #expect(ShortcutRecording.modifierSymbols(for: []) == "")

@@ -1,6 +1,7 @@
 import AppleIntelligenceEngine
 import Carbon.HIToolbox
 import Foundation
+@preconcurrency import Speech
 import Synchronization
 import Testing
 import ZclackCore
@@ -776,4 +777,105 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         #expect(refining == [true, false])
     }
+
+    @Test func commandWithThePasteKeyIsRefused() {
+        let model = makeModel()
+        let paste = Shortcut(keyCode: UInt32(PasteKey.current()), modifiers: UInt32(cmdKey))
+        #expect(!model.changeShortcut(paste))
+        #expect(model.shortcutMessage == Shortcut.Problem.pasteKey.message)
+        #expect(model.shortcut == .defaultDictation)
+    }
+
+    @Test func startingADictationEndsRecording() async {
+        let shortcut = Shortcut(keyCode: UInt32(kVK_F15), modifiers: UInt32(cmdKey | controlKey | optionKey))
+        let model = makeModel()
+        model.changeShortcut(shortcut)
+        model.activateHotkey()
+        defer { model.deactivateHotkey() }
+        model.beginRecordingShortcut()
+        #expect(isFree(shortcut))
+        model.toggleFromMenu() // the menu's Start Dictation
+        #expect(!model.isRecordingShortcut)
+        #expect(!isFree(shortcut)) // the hotkey works again, so it can stop this dictation
+        #expect(model.panelState == .listening)
+        await model.stopDictation()
+    }
+
+    @Test func noShortcutChangeWhileDictating() async {
+        let model = makeModel()
+        await startAndHear(model)
+        #expect(!model.changeShortcut(Self.rare(kVK_F20)))
+        #expect(model.shortcut == .defaultDictation)
+        #expect(model.shortcutMessage != nil)
+        await model.stopDictation()
+        #expect(model.changeShortcut(Self.rare(kVK_F20)))
+    }
+
+    @Test func checkAgainLoadsParakeetOnlyWhenItIsChosen() async {
+        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let engines = EngineHub(modelRoot: missing, speechEngine: UnsupportedSpeechModel(),
+                                aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {})
+        let model = makeModel(engines: engines)
+        model.speechMode = .appleOnly
+        model.recheck()
+        #expect(await eventually { engines.speechModel == .unsupported })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(engines.refinement == .notStarted)
+        model.speechMode = .parakeet
+        model.recheck()
+        // The models are missing here, so loading fails at once.
+        #expect(await eventually { if case .unavailable = engines.refinement { true } else { false } })
+    }
+
+    @Test func appleOnlyDoesNotLoadAppleIntelligence() {
+        var prewarms = 0
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
+        let model = makeModel(engines: hub)
+        model.aiCleanup = false
+        model.speechMode = .appleOnly
+        model.aiCleanup = true // the toggle
+        model.checkAICleanup() // launch and Check Again
+        #expect(hub.aiCleanup == .available)
+        #expect(prewarms == 0)
+        model.speechMode = .parakeet // AI cleanup is on: load it now
+        #expect(prewarms == 1)
+        model.aiCleanup = false
+        model.speechMode = .appleOnly
+        model.speechMode = .parakeet // AI cleanup is off: nothing to load
+        #expect(prewarms == 1)
+    }
+
+    @Test func refusedChangeSaysWhenNoHotkeyIsActiveAndRetriesLater() throws {
+        let modifiers = UInt32(cmdKey | controlKey | optionKey) // no ⇧: apart from the other tests' keys
+        let held = Shortcut(keyCode: UInt32(kVK_F13), modifiers: modifiers)
+        let alsoHeld = Shortcut(keyCode: UInt32(kVK_F14), modifiers: modifiers)
+        let other = HotkeyCenter()
+        defer { other.invalidate() }
+        try other.register(held)
+        let another = HotkeyCenter()
+        defer { another.invalidate() }
+        try another.register(alsoHeld)
+        let model = makeModel()
+        model.changeShortcut(held)
+        model.activateHotkey() // another app holds it at launch
+        defer { model.deactivateHotkey() }
+        #expect(model.hotkeyError != nil)
+        #expect(!model.changeShortcut(alsoHeld))
+        #expect(model.shortcutMessage?.contains("Still using") == false)
+        #expect(model.shortcutMessage?.contains("No hotkey is active") == true)
+
+        other.invalidate() // the other app let go
+        model.retryHotkeyIfNeeded() // zclack became active
+        #expect(model.hotkeyError == nil)
+        #expect(!isFree(held))
+    }
+}
+
+/// Apple's speech model, unsupported: `recheck()` finishes at once and never touches the real one.
+private struct UnsupportedSpeechModel: SpeechModelEngine {
+    func assetStatus() async -> AssetInventory.Status { .unsupported }
+    func prepare() async throws {}
+    func installAssets() async throws {}
+    func reserveAssets() async throws {}
 }

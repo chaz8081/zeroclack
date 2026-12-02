@@ -26,7 +26,8 @@ struct ShortcutRecorder: View {
             .disabled(!model.isRecordingShortcut && model.session.phase != .idle)
             .help(model.isRecordingShortcut ? "Click to cancel" : "Click, then press the new shortcut")
             Button("Reset to \(HotkeyCenter.Shortcut.defaultDictation.display)") { model.resetShortcut() }
-                .disabled(model.shortcut == .defaultDictation && !model.isRecordingShortcut)
+                .disabled((model.shortcut == .defaultDictation && !model.isRecordingShortcut)
+                    || model.session.phase != .idle)
         }
         .onChange(of: model.isRecordingShortcut, initial: true) { _, recording in
             held = ""
@@ -48,15 +49,22 @@ struct ShortcutRecorder: View {
     }
 }
 
-/// Captures key-downs in zclack's own windows while recording, and cancels recording when
-/// zclack stops being the active app (the hotkey is off meanwhile).
+/// Captures key-downs in zclack's own windows while recording. Recording ends (the hotkey is
+/// off meanwhile) when zclack stops being the active app or is hidden, and when the window it
+/// started in stops being key or is minimized.
 @MainActor
 final class ShortcutKeyMonitor {
     private var monitor: Any?
-    private var resignObserver: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
+
+    isolated deinit {
+        stop()
+    }
 
     func start(model: AppModel, onModifiers: @escaping @MainActor (String) -> Void) {
         stop()
+        // The keyboard layout's ⌘V, ⌘C… keys, read once per recording (TIS calls are not free).
+        let reserved = HotkeyCenter.Shortcut.ReservedKeys.current()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak model] event in
             let isKeyDown = event.type == .keyDown
             let keyCode = event.keyCode
@@ -67,22 +75,29 @@ final class ShortcutKeyMonitor {
                     onModifiers(ShortcutRecording.modifierSymbols(for: flags))
                     return false
                 }
-                model.recordShortcut(ShortcutRecording.outcome(keyCode: keyCode, flags: flags))
+                model.recordShortcut(ShortcutRecording.outcome(keyCode: keyCode, flags: flags, reserved: reserved))
                 return true
             }
             return swallow ? nil : event
         }
-        resignObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
-        ) { [weak model] _ in
+        let cancel: @Sendable (Notification) -> Void = { [weak model] _ in
             MainActor.assumeIsolated { model?.cancelRecordingShortcut() }
+        }
+        let center = NotificationCenter.default
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didHideNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main, using: cancel))
+        }
+        if let window = NSApplication.shared.keyWindow {
+            for name in [NSWindow.didResignKeyNotification, NSWindow.willMiniaturizeNotification] {
+                observers.append(center.addObserver(forName: name, object: window, queue: .main, using: cancel))
+            }
         }
     }
 
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
-        resignObserver = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
     }
 }
