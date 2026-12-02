@@ -9,8 +9,10 @@ public enum CleanupGuard {
     }
 
     public static func verdict(original: String, candidate: String, maxChangeRatio: Double) -> Verdict {
-        let before = words(original)
-        let after = words(candidate)
+        // Numbers compare by value: "five" and "5" are one number (ADR-011). Every check reads
+        // both texts with every number as digits; line breaks come from the texts as given.
+        let before = words(NumberNormalizer.normalize(original, style: .values))
+        let after = words(NumberNormalizer.normalize(candidate, style: .values))
         if after.isEmpty, !before.isEmpty { return .rejected("empty output") }
         if Double(after.count) > Double(before.count) * 1.2 + 1 { return .rejected("added words") }
         if lineBreaks(original) != lineBreaks(candidate) { return .rejected("line breaks changed") }
@@ -56,7 +58,7 @@ public enum CleanupGuard {
         /// "$3.50", "50%", "3:30"), lowercased; or a number word ("two", "first"); else nil.
         /// nil for an `ordinalOpener`.
         var number: String?
-        /// A sentence-initial ordinal followed by a comma ("First, we…"): a list marker the
+        /// A sentence-initial ordinal followed by a comma ("First, we…", "1st, we…"): a list marker the
         /// cleanup may drop, not a number in the sentence. Normalized; else nil.
         var ordinalOpener: String?
     }
@@ -73,7 +75,8 @@ public enum CleanupGuard {
             let raw = straight.trimmingCharacters(in: .punctuationCharacters.union(.symbols))
             let normalized = String(raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" })
             if !normalized.isEmpty {
-                let opener = startsSentence && straight.hasSuffix(",") && ordinalWords.contains(normalized)
+                let opener = startsSentence && straight.hasSuffix(",")
+                    && (ordinalWords.contains(normalized) || isDigitOrdinal(normalized))
                 result.append(Word(
                     raw: raw, normalized: normalized, startsSentence: startsSentence,
                     number: opener ? nil : number(in: straight, normalized: normalized),
@@ -115,6 +118,12 @@ public enum CleanupGuard {
         "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
         "eighteenth", "nineteenth", "twentieth",
     ]
+
+    /// "1st", "22nd", "10th".
+    private static func isDigitOrdinal(_ normalized: String) -> Bool {
+        let digits = normalized.prefix { $0.isASCII && $0.isNumber }
+        return !digits.isEmpty && ["st", "nd", "rd", "th"].contains(String(normalized.dropFirst(digits.count)))
+    }
 
     private static let numberWords: Set<String> = ordinalWords.union([
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
