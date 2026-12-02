@@ -93,6 +93,7 @@ final class AppModel {
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer() }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
+        session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
     }
 
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
@@ -279,10 +280,14 @@ final class AppModel {
     }
 
     /// Readies the microphone engine in the background so a dictation starts quicker, without
-    /// turning the microphone on (ADR-012). Only with microphone access.
+    /// turning the microphone on (ADR-012). Only with microphone access; without it, releases
+    /// anything prepared before.
     func prepareMicrophone() {
-        guard permissions.microphone == .granted else { return }
-        capture.prepare()
+        if permissions.microphone == .granted {
+            capture.prepare()
+        } else {
+            capture.unprepare()
+        }
     }
 
     func startDictation() {
@@ -325,13 +330,14 @@ final class AppModel {
     }
 
     /// Microphone access can be turned off in System Settings at any time; macOS then gives
-    /// zclack silence. Ends such a dictation (there is nothing to insert) and says why. The next
+    /// zclack silence. Ends such a dictation without inserting anything and says why. The next
     /// hotkey press opens setup.
     private func recheckMicrophoneAccess() {
         permissions.refreshMicrophone()
         guard permissions.microphone != .granted else { return }
+        prepareMicrophone() // releases the prepared engine once this dictation ends
         Task {
-            _ = await session.stop()
+            _ = await session.stop(inserting: false)
             present(.notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."),
                     hideAfter: .seconds(5))
         }
