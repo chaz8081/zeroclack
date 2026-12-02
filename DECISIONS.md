@@ -163,7 +163,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - Release → paste can take up to about 0.8 s longer when the last segment is still being cleaned.
   - Rejected or late AI output costs only the tidy-up, never words.
   - Long dictated paragraphs may get the rules output only.
-  - Review Apple's acceptable-use requirements for Foundation Models before distributing zclack.
+  - Apple's acceptable-use requirements for Foundation Models were reviewed on 2026-12-01 (`docs/legal/foundation-models-terms.md`): zclack's use is compliant, no attribution is required, and a re-check of the unfetched Apple pages is due before distribution. Features beyond rewriting the user's own dictation need a new review.
 
 ## ADR-011: Spoken numbers as digits
 - **Date:** 2026-12-01
@@ -184,6 +184,43 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - The model may write a one-to-nine number as digits ("3 boxes"); the guard accepts it and the rules don't undo it.
   - A number split across two pass-2 segments (a pause of 0.5 s or more inside it) is formatted per segment ("20 five").
   - After "PM." the sentence period merges into "p.m.", and the rules never capitalize after "p.m." (an abbreviation), so a following lowercase word stays lowercase.
+
+## ADR-012: Audio capture robustness
+- **Date:** 2026-12-01
+- **Status:** Accepted (implemented while the owner was away; owner to confirm)
+- **Context:** Backlog items 2 and 3. Plugging in or removing AirPods, or changing the default input, posts `AVAudioEngineConfigurationChange` and stops `AVAudioEngine`: text spoken after that was silently lost. And about 0.1–0.2 s at the start of each dictation was lost because the microphone starts on the hotkey (ADR-009, consequences).
+- **Measurements (this Mac, built-in microphone, `build/probe` scripts and `MicrophoneLiveTests`):**
+  - Time from the start call to the first captured sample (the buffer's host time), p50 of 8: a fresh engine 135 ms (the first `inputNode` access alone takes about 115 ms); the same engine reused without preparing, as on every later dictation, 95 ms; a prepared engine 62 ms. Installing the tap before `prepare()` made no measurable difference (59 vs 61 ms).
+  - Start to first delivered chunk (adds the tap's ~100 ms buffer, which delays but does not lose audio): cold 243 ms, prepared 148 ms.
+  - Each TCC status read (microphone, post-event/Accessibility) takes about 16 ms; the hotkey path read both (~32 ms) before starting the microphone.
+  - With the engine prepared, `kAudioDevicePropertyDeviceIsRunningSomewhere` stays 0 on the default input: no audio input runs, so macOS shows no microphone indicator. Verified on the built-in microphone only.
+  - So the audio lost at the start goes from about 130 ms (first dictation 170 ms) to about 60 ms, which is the input device's own start-up and cannot be removed without keeping the microphone open.
+- **Decision:**
+  - **Device changes:** on a configuration change while dictating, `MicrophoneSource` emits the old converter's tail, rebuilds the engine (a fresh `AVAudioEngine` reads the new hardware format; the old engine's formats can be stale, and a tap whose format does not match the hardware is fatal), builds a new `PCMConverter` for the new input, reinstalls the tap and restarts. The same `AudioChunk` stream continues with contiguous `startSample`: the audio missed during the switch is not represented (no inserted silence).
+  - A late callback from the old tap is ignored (tap generation), so it can't reach the new converter.
+  - A change notification that leaves the engine running (an output-only change, say) is ignored: nothing stopped, so restarting would only lose audio.
+  - **When capture can't continue** — no input left (sample rate or channel count 0), the restart fails, or more than 5 changes in one dictation (a flapping device; on a Bluetooth input, changes in the first 300 ms after start are its start-up, the headset switching audio mode, and don't count) — the stream finishes and `AudioCapture.interruption` says why (`inputLost` or `inputChanged`). The session then ends as on a normal stop: the run drains, cleanup gets its usual wait, and the text heard so far is inserted. The panel says "The microphone changed; dictation stopped." or "The microphone was disconnected; dictation stopped." In hold-to-talk the hotkey is probably still held, so the paste usually falls back to copy-only (ADR-009) and the panel keeps the text with "Copied. Press ⌘V to paste.". An engine failure still wins over an interruption (nothing inserted, ADR-009).
+  - If the user stops in the moment between the microphone ending the audio and the session noticing, `stop()` still reports the reason.
+  - While the session finishes after the microphone ended it, the panel shows "Finishing…", as after a stop.
+  - A configuration change while idle rebuilds the engine (a fresh engine touches no input) and re-prepares it only when preparing is wanted. The change notification also sets a `needsRebuild` flag at once, and the restart-limit and failed-restart branches set it too: `start()` and preparing rebuild first while it is set, so a start never reads an engine's stale formats (a tap that doesn't match the hardware is a fatal exception). The flag is cleared before each rebuild, not after, so a notification from the new engine during the rebuild is not lost.
+  - **Start latency:** `MicrophoneSource.prepare()` calls `AVAudioEngine.prepare()` in the background and keeps the engine prepared (after every stop, since `stop()` releases what `prepare()` allocated, and after idle input changes). AppModel calls it at launch and whenever zclack becomes active, only with microphone access; without it, AppModel calls `unprepare()`, which stops re-preparing and releases the engine's input (a fresh engine whose input node was never touched); during a dictation, the release happens when it stops. After any stop without a prepare request, the engine is released the same way. Preparing starts no audio input. No always-on capture and no pre-roll buffer.
+  - **Bluetooth inputs are not prepared ahead.** Whether initializing the input unit switches AirPods to their headset (HFP) mode while zclack is idle is not verified, so preparing is skipped when the default input's `kAudioDevicePropertyTransportType` is Bluetooth or Bluetooth LE (or can't be read). Dictating on AirPods keeps the old start latency until the owner's check below passes.
+  - The hotkey path reads no TCC status when microphone access is already known to be granted; it re-reads it right after the microphone starts. If access was turned off, the dictation ends without inserting anything (macOS gives silence), the prepared engine is released, and the panel says "Microphone access is off…"; the next press opens setup.
+  - The panel controller is built at launch, so the first dictation shows it without building it.
+  - Engine calls are serialized by one lock; configuration changes and preparation run on a serial queue, never on the hotkey or stop path. The tap never takes the engine lock.
+  - **Seam:** `CaptureEngine` (internal to ZclackAudio) wraps the `AVAudioEngine` calls; tests drive `MicrophoneSource` with a fake engine (input changes, lost input, failed and repeated restarts, stale taps, preparing). `MicrophoneLiveTests` run against the real microphone only with `ZCLACK_MIC_TESTS=1` and print timings only.
+- **Consequences:**
+  - A device switch loses the audio of the switch itself (the engine rebuild and device start, roughly 0.15–0.3 s, longer for Bluetooth); words spoken across it may be misheard.
+  - A dictation can now end, and insert text, without the user stopping it. This only happens when the microphone went away or couldn't be restarted.
+  - Not verified by hand yet: real AirPods connect/disconnect and default-input switches (see `docs/backlog.md` item 2 note).
+  - **Known limitations:** a configuration change or background prepare holds the engine lock for up to ~0.16 s (engine rebuild and start), so a hotkey press or stop on the main thread during that time waits for it. A microphone that fails to start shows the raw error in the panel ("Microphone: noInputDevice"), not a friendly message.
+- **Owner's manual AirPods check (before preparing Bluetooth inputs ahead):**
+  1. Connect AirPods and make them the default input. Open Audio MIDI Setup and select the AirPods.
+  2. Play music. Launch zclack and leave it idle: the AirPods' format in Audio MIDI Setup must stay 44.1 or 48 kHz (not 16 or 24 kHz, the headset mode), the music must not drop to phone quality, and no orange microphone dot may show.
+  3. Dictate once on the AirPods and stop. Afterwards the format must return to 44.1/48 kHz and the orange dot must go away.
+  4. Count restarts per AirPods dictation: start a dictation, wait 2 s, stop. Text must not miss the first words, and the dictation must not end with "The microphone changed". (A restart during start-up shows up as clipped first words.)
+  5. Devices the Bluetooth check does not catch are still prepared ahead: an aggregate device with a Bluetooth member (its transport type is "aggregate"), and a Continuity microphone (an iPhone used as the Mac's input). If either is used as the default input, repeat 2–4 with it.
+  6. If 2–4 pass with Bluetooth preparation turned on in a test build (`inputMayBeBluetooth` forced false), Bluetooth inputs can be prepared ahead too; record the result here.
 
 ## ADR-013: Confirmation latency and cross-pause restarts
 - **Date:** 2026-12-02

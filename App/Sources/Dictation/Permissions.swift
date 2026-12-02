@@ -24,6 +24,7 @@ final class Permissions {
     private(set) var microphone: Microphone = .notDetermined
     private(set) var accessibility = false
     private let probe: @MainActor () -> Status
+    private let microphoneProbe: @MainActor () -> Microphone
     private let requestPostEventAccess: @MainActor () -> Void
     private let showManualGrant: @MainActor () -> Void
 
@@ -36,6 +37,11 @@ final class Permissions {
         showManualGrant: (@MainActor () -> Void)? = nil
     ) {
         self.probe = probe ?? Self.systemStatus
+        if let probe {
+            microphoneProbe = { probe().microphone }
+        } else {
+            microphoneProbe = Self.systemMicrophone
+        }
         self.requestPostEventAccess = requestPostEventAccess ?? Self.requestSystemPostEventAccess
         self.showManualGrant = showManualGrant ?? Self.showSystemManualGrant
     }
@@ -47,12 +53,15 @@ final class Permissions {
     }
 
     static func systemStatus() -> Status {
-        let microphone: Microphone = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        Status(microphone: systemMicrophone(), accessibility: canPostEvents())
+    }
+
+    static func systemMicrophone() -> Microphone {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: .granted
         case .notDetermined: .notDetermined
         default: .denied
         }
-        return Status(microphone: microphone, accessibility: canPostEvents())
     }
 
     /// Cheap enough to call before every decision. Assigns only changes, so polling does not
@@ -61,6 +70,13 @@ final class Permissions {
         let status = probe()
         if microphone != status.microphone { microphone = status.microphone }
         if accessibility != status.accessibility { accessibility = status.accessibility }
+    }
+
+    /// Re-reads the microphone status only: the hotkey path, where every millisecond before
+    /// the microphone starts is audio lost (ADR-012). Each status read takes a few ms.
+    func refreshMicrophone() {
+        let status = microphoneProbe()
+        if microphone != status { microphone = status }
     }
 
     func requestMicrophone() async {
