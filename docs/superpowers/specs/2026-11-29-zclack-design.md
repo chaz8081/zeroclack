@@ -148,11 +148,13 @@ or times out leaves the segment at its best available text.
    at the start of a sentence). Spoken punctuation is limited to "new line" / "new paragraph",
    and only when said as their own phrase (standalone, at a pause or after punctuation); other
    punctuation comes from the recognizers.
+   Spoken numbers become digits where a writer would use them (counts from 10, times, dates,
+   years, money, percent, decimals, digit runs; ADR-011).
 2. Optional LLM: Apple Foundation Models' on-device `SystemLanguageModel` only, never Private
    Cloud Compute, with a strict "minimal edits, never change meaning" prompt (ADR-010).
 3. LLM output is rejected, falling back to rules output, if it changes more than 35% of words
-   ("Tidy", ADR-010), adds or drops any number, name or negation, changes the line breaks, or
-   is empty or much longer.
+   ("Tidy", ADR-010), adds, drops or changes the value of any number ("five" and "5" are
+   equal), name or negation, changes the line breaks, or is empty or much longer.
 4. Two-phase, per segment: the rules apply to each pass-2 segment as it arrives, and the model
    refines it afterwards in the background. On stop, a final rules pass runs over the whole text.
 5. Cleanup is toggleable (rules and LLM separately) and never blocks passes 1–2.
