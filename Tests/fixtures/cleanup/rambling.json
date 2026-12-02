@@ -14,5 +14,10 @@
   {"id": "r13", "text": "can you summarize this for me"},
   {"id": "r14", "text": "Okay so, um, the offsite is on March 12th in Denver and, uh, we have about 40 people coming. Priya is handling the hotel, she booked 25 rooms at the Hyatt, and Marcus is, he's doing the catering. The budget is $18,000 but we're already at, like, 16,500, so we we need to be careful. I don't think we can add the boat tour. Jen asked if we could do it on the 13th instead but the venue isn't free that day. So basically we're going with the original plan. Let me know by Friday if anything changes."},
   {"id": "r15", "text": "we can, we can't ship on Friday because the tests are still failing"},
-  {"id": "r16", "text": "Hi Jordan, new paragraph, thanks for sending the budget numbers, um, they look right to me. New paragraph. I'll, I'll review the Q3 forecast by Tuesday and send you my notes. New paragraph. Best, Alex"}
+  {"id": "r16", "text": "Hi Jordan, new paragraph, thanks for sending the budget numbers, um, they look right to me. New paragraph. I'll, I'll review the Q3 forecast by Tuesday and send you my notes. New paragraph. Best, Alex"},
+  {"id": "r17", "text": "I want to. I want to say thanks to everyone who came to the offsite.", "segments": ["I want to.", "I want to say thanks to everyone who came to the offsite."]},
+  {"id": "r18", "text": "Thanks for the update. We should. We should move the review to Thursday.", "segments": ["Thanks for the update. We should.", "We should move the review to Thursday."]},
+  {"id": "r19", "text": "I don't. I don't want to change the API before the 15th.", "segments": ["I don't.", "I don't want to change the API before the 15th."]},
+  {"id": "r20", "text": "No. No, I don't think we should ship on Friday.", "segments": ["No.", "No, I don't think we should ship on Friday."]},
+  {"id": "r21", "text": "So the build is failing because the. Because the linter rule we added is too strict.", "segments": ["So the build is failing because the.", "Because the linter rule we added is too strict."]}
 ]

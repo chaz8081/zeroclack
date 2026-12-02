@@ -48,12 +48,13 @@ final class EngineHub {
 
     init(
         modelRoot: URL = ModelLocation.root,
+        minSilence: TimeInterval = SileroUtteranceDetector.defaultMinSilence,
         speechEngine: (any SpeechModelEngine)? = nil,
         statusPollInterval: Duration = .seconds(5),
         aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
         prewarmAI: (@MainActor () -> Void)? = nil
     ) {
-        detector = SileroUtteranceDetector(modelRoot: modelRoot)
+        detector = SileroUtteranceDetector(modelRoot: modelRoot, minSilence: minSilence)
         parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoot)
         self.speechEngine = speechEngine ?? apple
         self.statusPollInterval = statusPollInterval

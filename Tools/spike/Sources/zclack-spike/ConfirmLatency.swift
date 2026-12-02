@@ -24,3 +24,39 @@ func confirmWordLatencies(_ events: [TimedEvent], speechEnd: TimeInterval) -> [T
     }
     return latencies
 }
+
+/// `zclack-spike confirm-latency FILE...`: one Markdown row per results file (names relative to
+/// docs/spike/results): WER, pass-2 segments, pause→confirm (how long text before an inserted
+/// pause stays gray; `run --pause` runs only) and speech-end→final.
+func confirmLatencyTable(_ files: [String]) throws {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    func pair(_ values: [Double]) -> String {
+        guard let p50 = Stats.median(values), let p90 = Stats.percentile(values, 90) else { return "–" }
+        return String(format: "%.2f / %.2f", p50, p90)
+    }
+    print("| Run | Min silence (s) | Pause (s) | WER | Segments | Utterances split | Cut at pause | Pause→confirm p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Commit |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    for file in files {
+        let run = try decoder.decode(RunResult.self, from: Data(contentsOf: Paths.results.appending(path: file)))
+        let rows = run.rows.filter { $0.skipped == nil }
+        let ok = rows.filter { $0.error == nil }
+        let wer = rows.reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
+        let segments = ok.map { $0.segments?.count ?? 1 }
+        let pauseRows = ok.filter { $0.pauseAt != nil }
+        let cells: [String] = [
+            "`\(file)`",
+            run.minSilence.map { String(format: "%.2f", $0) } ?? "default",
+            run.pauseInserted.map { String(format: "%.1f", $0) } ?? "–",
+            String(format: "%.2f%%", wer.rate * 100),
+            String(segments.reduce(0, +)),
+            "\(segments.filter { $0 > 1 }.count) of \(ok.count)",
+            pauseRows.isEmpty ? "–" : "\(pauseRows.filter { $0.pauseConfirm != nil }.count) of \(pauseRows.count)",
+            pair(ok.compactMap(\.pauseConfirm)),
+            pair(ok.flatMap(\.confirmWordLatencies)),
+            pair(ok.compactMap(\.speechEndToFinal)),
+            run.gitCommit ?? "?",
+        ]
+        print("| " + cells.joined(separator: " | ") + " |")
+    }
+}

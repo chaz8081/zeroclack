@@ -96,19 +96,3 @@ func punctuationEval(results: String, useModel: Bool) async throws {
             + "\(cell(error.hypothesisExcerpt)) | \(error.atSeam ? "yes" : "") |")
     }
 }
-
-/// What the app inserts for these segments and their cleaned texts (`DictationSession`, rules
-/// on). The segments get coverages 1 s apart: the seam overlap check never applies, as with real
-/// padded cuts at a pause.
-private func insertedText(_ segments: [String], cleaned: [String]) -> String {
-    var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
-    for (index, (segment, text)) in zip(segments, cleaned).enumerated() {
-        let start = Double(index) * 2
-        merger.apply(.pass2(ConfirmedSegment(index: index, text: segment, coverage: TimeSpan(start: start, end: start + 1))))
-        merger.applyCleaned(index: index, text: text)
-    }
-    merger.finalize()
-    var text = RuleCleaner.clean(merger.snapshot.text).trimmingCharacters(in: .whitespacesAndNewlines)
-    while let last = text.last, ",; \t".contains(last) { text.removeLast() }
-    return text.trimmingCharacters(in: .whitespacesAndNewlines)
-}
