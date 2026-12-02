@@ -163,6 +163,16 @@ public enum NumberNormalizer {
         }
     }
 
+    /// "6" or "6:45": an hour 1–12 and optional minutes 00–59, ASCII digits only.
+    static func isClock(_ text: String) -> Bool {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count <= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              parts[0].count <= 2, let hour = Int(parts[0]), (1...12).contains(hour)
+        else { return false }
+        guard parts.count == 2 else { return true }
+        return parts[1].count == 2 && Int(parts[1]).map { (0...59).contains($0) } == true
+    }
+
     // MARK: Scanner
 
     /// A number below 100, or below 10,000 with "hundred" ("twelve hundred").
@@ -213,7 +223,7 @@ public enum NumberNormalizer {
         }
 
         func match(at index: Int) -> Match? {
-            aHundred(at: index) ?? amount(at: index)
+            digitTime(at: index) ?? aHundred(at: index) ?? time(at: index) ?? amount(at: index)
         }
 
         // MARK: Token access
@@ -435,6 +445,75 @@ public enum NumberNormalizer {
                 return (text, cents.end + 1)
             }
             return !saidAnd && !joins(cents.end - 1) ? (text, cents.end) : nil
+        }
+
+        // MARK: Times
+
+        static let timeWords: Set<String> = ["at", "by", "until", "till", "from", "before", "after", "around"]
+
+        /// "am", "AM", "a.m.", "pm", "PM", "p.m." at `index` (the caller checks it joins).
+        func meridiem(at index: Int) -> String? {
+            guard index < tokens.count, tokens[index].leading.isEmpty else { return nil }
+            switch lower(index) {
+            case "am", "a.m": return "a.m."
+            case "pm", "p.m": return "p.m."
+            default: return nil
+            }
+        }
+
+        /// A time already in digits: "6pm", "6:45 PM", "6:45P.M." → "6 p.m.", "6:45 p.m.".
+        func digitTime(at index: Int) -> Match? {
+            let core = tokens[index].core
+            guard core.first?.isNumber == true else { return nil }
+            for (suffix, period) in [("a.m", "a.m."), ("p.m", "p.m."), ("am", "a.m."), ("pm", "p.m.")]
+            where tokens[index].lower.hasSuffix(suffix) {
+                let clock = String(core.dropLast(suffix.count))
+                if NumberNormalizer.isClock(clock) { return Match(end: index + 1, text: "\(clock) \(period)") }
+            }
+            guard NumberNormalizer.isClock(core), joins(index), let period = meridiem(at: index + 1) else { return nil }
+            return Match(end: index + 2, text: "\(core) \(period)")
+        }
+
+        /// "six forty five PM" → "6:45 p.m."; "six PM" → "6 p.m."; "three o'clock" → "3 o'clock";
+        /// after a time word, "at three thirty" → "at 3:30".
+        func time(at index: Int) -> Match? {
+            guard let hour = hour(at: index), joins(index) else { return nil }
+            if let period = meridiem(at: index + 1) { return Match(end: index + 2, text: "\(hour) \(period)") }
+            if lower(index + 1) == "o'clock" { return Match(end: index + 2, text: "\(hour) \(tokens[index + 1].core)") }
+            guard let minutes = minutes(at: index + 1) else { return nil }
+            if joins(minutes.end - 1), let period = meridiem(at: minutes.end) {
+                return Match(end: minutes.end + 1, text: "\(hour):\(minutes.text) \(period)")
+            }
+            guard joins(index - 1), Self.timeWords.contains(lower(index - 1)),
+                  !(joins(minutes.end - 1) && isNumberStart(minutes.end))
+            else { return nil }
+            return Match(end: minutes.end, text: "\(hour):\(minutes.text)")
+        }
+
+        func hour(at index: Int) -> Int? {
+            switch word(index) {
+            case .digit(let value)? where value >= 1: return value
+            case .teen(let value)? where value <= 12: return value
+            default: return nil
+            }
+        }
+
+        /// "oh five" → "05", "fifteen", "forty five"; at most 59.
+        func minutes(at index: Int) -> (text: String, end: Int)? {
+            switch word(index) {
+            case .oh?, .digit(0)?:
+                guard joins(index), case .digit(let unit)? = word(index + 1), unit > 0 else { return nil }
+                return ("0\(unit)", index + 2)
+            case .teen(let value)?:
+                return ("\(value)", index + 1)
+            case .tens(let value)? where value <= 50:
+                if joins(index), case .digit(let unit)? = word(index + 1), unit > 0 { return ("\(value + unit)", index + 2) }
+                return ("\(value)", index + 1)
+            case .compound(let value)? where value <= 59:
+                return ("\(value)", index + 1)
+            default:
+                return nil
+            }
         }
     }
 }

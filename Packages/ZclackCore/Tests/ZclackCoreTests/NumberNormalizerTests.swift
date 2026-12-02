@@ -94,6 +94,27 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         "A hundred and fifty people came.",
     ])
 
+    static let times = cases([
+        ("My flight lands at six forty five PM.", "My flight lands at 6:45 p.m."),
+        ("Call at six PM tonight.", "Call at 6 p.m. tonight."),
+        ("It starts at twelve oh five am sharp.", "It starts at 12:05 a.m. sharp."),
+        ("Meet at 6:45 PM today.", "Meet at 6:45 p.m. today."),
+        ("Doors open at 6pm.", "Doors open at 6 p.m."),
+        ("Doors open at 6:45P.M. today.", "Doors open at 6:45 p.m. today."),
+        ("The slides from the three o'clock meeting.", "The slides from the 3 o'clock meeting."),
+        ("Thursday at three thirty?", "Thursday at 3:30?"),
+        ("Wait until twelve fifteen please.", "Wait until 12:15 please."),
+        ("Around nine forty five we left.", "Around 9:45 we left."),
+    ])
+
+    static let timesLeftAsWords = unchanged([
+        "Meet at 3 p.m. then we eat.",
+        "We met at 6:45 p.m.",
+        "See you around eight.",
+        "Print three thirty-page reports.",
+        "It was two thirty.",
+    ])
+
     static let values = cases([
         ("I have two cats.", "I have 2 cats."),
         ("It's the one that works.", "It's the 1 that works."),
@@ -102,9 +123,11 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         ("It was two thirty.", "It was two thirty."),
         ("a hundred times", "100 times"),
         ("a thousand thanks", "1,000 thanks"),
+        ("six forty five PM", "6:45 p.m."),
     ])
 
     static let proseCases = counts + ordinals + leftAsWords + amounts + amountsLeftAsWords
+        + times + timesLeftAsWords
 
     @Test(arguments: proseCases)
     func prose(_ number: NumberCase) {
