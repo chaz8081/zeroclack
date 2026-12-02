@@ -1,0 +1,58 @@
+# zclack backlog
+
+Prioritized 2026-12-01, after dictation (ADR-009), text cleanup (ADR-010), spoken numbers (ADR-011) and the seam punctuation fix were merged into `main`.
+
+How the order was set: problems that make daily dictation unreliable come first. Then usability, new features and measurement. Distribution comes last, because zclack is for personal use for now.
+
+## P0: Check what just landed
+
+1. **Try numbers and seam joins in the app.** Neither has been tried by hand yet.
+   - Dictate "about ten minutes", "at three thirty", "on December eighteenth".
+   - Dictate a sentence with a pause before "and" or "but".
+   - Record the results in `docs/verification/`.
+
+## P1: Daily reliability (small, high value)
+
+2. **Audio device changes mid-dictation.** Plugging in or removing AirPods, or switching the default input, stops `AVAudioEngine`. Text after that point is silently lost.
+   - Done when zclack notices the configuration change (`AVAudioEngineConfigurationChange`), keeps the text heard so far, and either restarts capture on the new device or ends the dictation with a clear panel message.
+3. **Clipped first words.** About 0.1–0.2 s at the start can be lost, because the microphone only starts on the hotkey.
+   - Measure the time from hotkey to first audio buffer.
+   - Shorten it without keeping the microphone open between dictations (privacy): prepare the engine ahead of time, start the tap first, and show the panel at once.
+4. **Housekeeping.**
+   - Delete the merged branches and worktrees: `cleanup/pass3`, `claude/charming-darwin-b27419`, `claude/dazzling-leakey-40b27f`.
+   - Decide on a private remote for backup. The repo has none. Pushing would publish the code to that host, so the owner decides where.
+
+## P2: Usability
+
+5. **Settings window plus a configurable hotkey.** Spec §5 settings:
+   - model choice;
+   - the cleanup rules and AI switches, which are in the menu today;
+   - hotkey and hotkey mode;
+   - later, history and audio retention.
+   - A shortcut recorder replaces the fixed ⌃⌥Space and warns when the shortcut clashes with a system one (detection exists: `HotkeyCenter.systemShortcutConflict`).
+6. **Faster confirmation.** Text turns from gray to confirmed about 0.77 s after a pause, because Silero's minimum silence is 0.5 s.
+   - Tune it with `zclack-spike run` on the owner recordings, checking word error rate, confirm latency and false splits.
+   - Keep the seam fix's gains: false sentence breaks went from 10 to 3.
+7. **Restarts across a pause.** A restart split by a pause of 0.5 s or more lands in two segments, so cleanup never removes it.
+   - Let the model see, and edit, the end of the previous segment.
+   - The guard rules and the cleanup evaluation (`zclack-spike cleanup`) must still pass.
+
+## P3: Features
+
+8. **History (opt-in).** Spec §5.1:
+   - off by default;
+   - local SwiftData store, CloudKit off, excluded from backup;
+   - per-entry delete and delete-all;
+   - audio kept only behind a separate switch.
+   - PRIVACY.md describes this as planned.
+9. **Model import.** Spec §3.6: imported model files are copied into Application Support and checked against a shipped SHA-256 manifest; unknown or mismatched files are refused. Needs a decision on which models are worth offering.
+
+## P4: Measurement
+
+10. **Neural Engine memory and power.** Not measured in the spike. Run `sudo powermetrics` during dictation (the owner runs it) and record the results next to the spike report.
+11. **More voices and rooms.** All 25 test recordings are from one speaker. Add other speakers and noisy rooms before trusting the word error rate numbers more widely.
+
+## P5: Distribution (only if zclack will be shared)
+
+12. **Developer ID signing and notarization.** Needs a paid Apple Developer account (owner decision). Replaces the local self-signed identity for anything shared.
+13. **Apple Foundation Models terms.** Review Apple's acceptable-use requirements for the on-device model before distributing (ADR-010).
