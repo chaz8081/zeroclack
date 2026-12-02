@@ -219,10 +219,13 @@ struct ModelFixture {
         var files = ModelFixture.files
         files[".DS_Store"] = "finder"
         files["Encoder.mlmodelc/.DS_Store"] = "finder"
+        files["._config.json"] = "appledouble"
+        files["Encoder.mlmodelc/._model.mil"] = "appledouble"
         let source = try fixture.writeModel(files: files)
         let store = try fixture.store()
         let model = try store.importModel(from: source)
         #expect(!FileManager.default.fileExists(atPath: store.folder(for: model).appending(path: ".DS_Store").path))
+        #expect(!FileManager.default.fileExists(atPath: store.folder(for: model).appending(path: "._config.json").path))
     }
 
     @Test func refusesAnExtraFile() throws {
@@ -343,7 +346,7 @@ struct ModelFixture {
         let stale = store.recordsFolder.appending(path: ".tmp-crashed/Models/tiny-asr")
         try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(
-            at: store.recordsFolder.appending(path: ".old-crashed"), withIntermediateDirectories: true)
+            at: store.recordsFolder.appending(path: ".tmp-swapped-out-old-copy"), withIntermediateDirectories: true)
         store.removeLeftovers()
         #expect(fixture.storeLeftovers(store).isEmpty)
     }
@@ -380,15 +383,15 @@ struct ModelFixture {
 
         // Same bytes, new date: the full check passes and the record is refreshed.
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: file.path)
-        #expect(store.quickState(of: model) == .changed)
+        #expect(store.quickState(of: model) == .changed(.filesChanged))
         _ = try store.reverify(model)
         guard case .verified = store.quickState(of: model) else { Issue.record("not re-verified"); return }
 
         // A different byte: refused.
         try Data("{\"tiny\": false}\n".utf8).write(to: file)
-        #expect(store.quickState(of: model) == .changed)
+        #expect(store.quickState(of: model) == .changed(.filesChanged))
         #expect(throws: ModelImportError.hashMismatch(model: "Tiny ASR", files: ["config.json"])) { try store.reverify(model) }
-        #expect(store.quickState(of: model) == .changed) // never trusted again until it checks out
+        #expect(store.quickState(of: model) == .changed(.noRecord)) // never trusted again until it checks out
     }
 
     @Test func anAddedFileOrMissingRecordNeedsAFullCheck() throws {
@@ -397,13 +400,13 @@ struct ModelFixture {
         let store = try fixture.store()
         let model = try store.importModel(from: try fixture.writeModel())
         try Data("x".utf8).write(to: store.folder(for: model).appending(path: "new.bin"))
-        #expect(store.quickState(of: model) == .changed)
+        #expect(store.quickState(of: model) == .changed(.filesChanged))
         #expect(throws: ModelImportError.fileSetMismatch(model: "Tiny ASR", unknown: ["new.bin"], missing: [])) {
             try store.reverify(model)
         }
         try FileManager.default.removeItem(at: store.folder(for: model).appending(path: "new.bin"))
         try? FileManager.default.removeItem(at: store.recordsFolder.appending(path: "tiny-asr.json")) // the failed check removed it already
-        #expect(store.quickState(of: model) == .changed)
+        #expect(store.quickState(of: model) == .changed(.noRecord))
         _ = try store.reverify(model)
         guard case .verified = store.quickState(of: model) else { Issue.record("not re-verified"); return }
     }
@@ -417,7 +420,7 @@ struct ModelFixture {
             .replacingOccurrences(of: "Tiny VAD", with: "Tiny VAD 2").utf8)
         let updated = try ModelStore(root: store.root,
                                      manifest: ModelManifest(checksums: ModelFixture.checksums, identities: renamed))
-        #expect(updated.quickState(of: model) == .changed)
+        #expect(updated.quickState(of: model) == .changed(.manifestChanged))
     }
 }
 
