@@ -12,6 +12,7 @@ private final class FakeCapture: AudioCapture, @unchecked Sendable {
     private var next = 0
     private var _starts = 0
     private var _stops = 0
+    private var _interruption: CaptureInterruption?
     var failStart = false
 
     var starts: Int { lock.withLock { _starts } }
@@ -24,8 +25,20 @@ private final class FakeCapture: AudioCapture, @unchecked Sendable {
             self.continuation = continuation
             next = 0
             _starts += 1
+            _interruption = nil
         }
         return stream
+    }
+
+    var interruption: CaptureInterruption? { lock.withLock { _interruption } }
+
+    /// Ends the stream by itself, like the microphone after the input device changed.
+    func interrupt(_ reason: CaptureInterruption) {
+        lock.withLock {
+            _interruption = reason
+            continuation?.finish()
+            continuation = nil
+        }
     }
 
     func stop() {
@@ -476,6 +489,69 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let result = try #require(await session.stop())
         #expect(result.text == "Hello there")
         #expect(session.snapshot.runs == [.init(text: "Hello there", style: .confirmed)])
+    }
+
+    @Test func microphoneInterruptionEndsTheDictationNormallyAndInsertsTheText() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        capture.interrupt(.inputLost)
+        #expect(await eventually { ended != nil })
+        #expect(ended == DictationResult(
+            text: "Hello there", outcome: .pasted, hitDeadline: false, failure: nil, interruption: .inputLost))
+        #expect(inserter.texts == ["Hello there"])
+        #expect(session.lastResult == ended)
+        #expect(session.phase == .idle)
+        // The stream already ended; stop() is still called once so the microphone lets go.
+        #expect(capture.stops == 1)
+    }
+
+    @Test func interruptedDictationRefusesStopAndStartUntilItIsDone() async throws {
+        let model = ScriptedCleaner(delay: .milliseconds(200))
+        let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(500))
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(refines: true, atEnd: [segment(0, "Hello there.", 0, 1)]),
+                      cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(2)))
+        capture.interrupt(.inputChanged)
+        #expect(await eventually { session.phase == .finishing })
+        #expect(await session.stop() == nil)
+        #expect(!session.start(with: Scripted()))
+        #expect(await eventually { ended != nil })
+        #expect(ended?.interruption == .inputChanged)
+        #expect(ended?.text == "Hello there.")
+        #expect(inserter.texts == ["Hello there."])
+        #expect(session.phase == .idle)
+        #expect(session.start(with: Scripted()))
+        await session.stop()
+    }
+
+    @Test func interruptedDictationWithNoTextInsertsNothing() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted())
+        capture.interrupt(.inputLost)
+        #expect(await eventually { ended != nil })
+        #expect(ended?.outcome == nil)
+        #expect(ended?.interruption == .inputLost)
+        #expect(inserter.texts.isEmpty)
+    }
+
+    @Test func engineFailureWinsOverAMicrophoneInterruption() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        capture.failStart = false
+        session.start(with: Scripted(atEnd: [final("hello", 0, 1)], failAfterAtEnd: true))
+        capture.interrupt(.inputLost)
+        #expect(await eventually { ended != nil })
+        #expect(ended?.failure?.contains("EngineFailure") == true)
+        #expect(ended?.outcome == nil)
+        #expect(inserter.texts.isEmpty)
     }
 
     @Test func unexpectedEndGetsTheFinalRulesPass() async {
