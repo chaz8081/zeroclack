@@ -25,7 +25,9 @@ How the order was set: problems that make daily dictation unreliable come first.
    - Open Settings from the menu while another app is in front: the window must come to the front. Close it and open it again.
    - Click the hotkey, press ⌃⌥D: the menu, status line and panel hint show ⌃⌥D, and holding ⌃⌥D dictates. ⌃⌥Space no longer does.
    - Record the current shortcut again: no dictation starts while recording. Press Esc while recording, and switch to another app while recording: the old hotkey still works afterwards.
-   - Try ⇧A or a bare letter: refused with a message. Try F13 alone: accepted.
+   - Try ⇧A, a bare letter, ⌘V or ⌘C: refused with a message. Try F13 alone and ⌘⇧V: accepted.
+   - Start a dictation from the menu while recording: recording ends and the hotkey stops the dictation. Minimize the Settings window while recording: recording ends and the old hotkey works.
+   - Switch the input source (e.g. to Dvorak) with a letter hotkey set: the menu shows the new name without reopening zclack.
    - Try a shortcut another app holds (if one is at hand): refused, and the old hotkey still works.
    - Enable a macOS shortcut (System Settings → Keyboard → Keyboard Shortcuts) and record it: the warning appears in Settings and the menu.
    - Quit and relaunch: the new hotkey is kept. **Reset to ⌃⌥Space** restores the default.
