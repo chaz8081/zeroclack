@@ -27,8 +27,17 @@ final class AppModel {
     let permissions: Permissions
     let session: DictationSession
     @ObservationIgnored private let capture: any AudioCapture
-    let shortcut = HotkeyCenter.Shortcut.defaultDictation
+    /// The dictation hotkey, set in Settings (ADR-014). Change it with `changeShortcut(_:)`.
+    private(set) var shortcut: HotkeyCenter.Shortcut
+    /// `shortcut` as the current keyboard layout types it ("⌃⌥Space").
+    private(set) var shortcutDisplay: String
+    /// Settings is waiting for the new shortcut's key. The hotkey is off meanwhile, so pressing
+    /// the current shortcut records it instead of starting a dictation.
+    private(set) var isRecordingShortcut = false
+    /// Why the last shortcut change was refused (shown under the recorder in Settings).
+    private(set) var shortcutMessage: String?
     private(set) var panelState: PanelState = .hidden
+    /// The hotkey is not registered: zclack can't hear it.
     private(set) var hotkeyError: String?
     /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
     private(set) var hotkeyWarning: String?
@@ -50,11 +59,31 @@ final class AppModel {
         }
     }
 
+    /// Whether Parakeet refines dictation (pass 2) or Apple's recognizer works alone
+    /// (Settings › Speech, ADR-014). Applies from the next dictation.
+    enum SpeechMode: String, CaseIterable {
+        case parakeet
+        case appleOnly
+    }
+
+    var speechMode: SpeechMode {
+        didSet {
+            defaults.set(speechMode.rawValue, forKey: Self.speechModeKey)
+            // Switched back to Parakeet after launching without it: load it now.
+            if speechMode == .parakeet, launched { Task { await engines.prepareRefinement() } }
+        }
+    }
+
     private let defaults: UserDefaults
     @ObservationIgnored private let makeAICleaner: @MainActor () -> any TextCleaner
     @ObservationIgnored private var gesture: HotkeyGesture
     private let hotkeys = HotkeyCenter()
-    @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub) -> (any DictationRecognizer)?
+    /// The hotkey is meant to be registered: after launch, never in tests unless they ask.
+    @ObservationIgnored private var hotkeyActive = false
+    @ObservationIgnored private var launched = false
+    @ObservationIgnored private let systemShortcutConflict: @MainActor (HotkeyCenter.Shortcut) -> Bool
+    /// Builds a dictation's recognizer; the flag is whether Parakeet may refine it.
+    @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
     @ObservationIgnored private let makePanel: @MainActor (AppModel) -> any DictationPanelPresenting
     @ObservationIgnored private var panel: (any DictationPanelPresenting)?
     @ObservationIgnored private var setupWindow: SetupWindowController?
@@ -64,6 +93,9 @@ final class AppModel {
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
+    private static let speechModeKey = "speechMode"
+    private static let shortcutKeyCodeKey = "hotkeyKeyCode"
+    private static let shortcutModifiersKey = "hotkeyModifiers"
 
     /// The defaults are the app's production wiring; tests pass fakes.
     init(
@@ -73,9 +105,10 @@ final class AppModel {
         capture: (any AudioCapture)? = nil,
         inserter: (any TextInserter)? = nil,
         stopDeadline: Duration = .milliseconds(1500),
-        makeRecognizer: (@MainActor (EngineHub) -> (any DictationRecognizer)?)? = nil,
+        makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
-        makeAICleaner: (@MainActor () -> any TextCleaner)? = nil
+        makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
+        systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil
     ) {
         self.defaults = defaults
         self.engines = engines ?? EngineHub()
@@ -84,13 +117,18 @@ final class AppModel {
         hotkeyMode = mode
         cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
+        speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
+        let shortcut = Self.storedShortcut(in: defaults)
+        self.shortcut = shortcut
+        shortcutDisplay = Self.display(shortcut)
+        self.systemShortcutConflict = systemShortcutConflict ?? { HotkeyCenter.systemShortcutConflict(for: $0) }
         self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
         gesture = HotkeyGesture(mode: mode)
         let capture = capture ?? MicrophoneSource()
         self.capture = capture
         session = DictationSession(
             capture: capture, inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
-        self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer() }
+        self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
@@ -99,17 +137,8 @@ final class AppModel {
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
     /// while hosting tests.
     func launch() {
-        hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
-        hotkeys.onRelease = { [weak self] in self?.hotkeyReleased() }
-        do {
-            try hotkeys.register(shortcut)
-            if HotkeyCenter.systemShortcutConflict(for: shortcut) {
-                hotkeyWarning = "\(shortcut.display) is also macOS's \"Select next source in Input menu\" shortcut. "
-                    + "Turn that off in System Settings → Keyboard → Keyboard Shortcuts → Input Sources."
-            }
-        } catch {
-            hotkeyError = String(describing: error)
-        }
+        launched = true
+        activateHotkey()
         // macOS sends no notification when Accessibility is granted, or when Apple Intelligence
         // is turned on or finishes getting its model ready; re-read both whenever the user comes
         // back to zclack.
@@ -120,6 +149,7 @@ final class AppModel {
                 self?.permissions.refresh()
                 self?.engines.checkAICleanup(prewarm: false)
                 self?.prepareMicrophone() // microphone access may have just been granted
+                self?.refreshShortcutDisplay() // the keyboard layout may have changed
             }
         }
         permissions.refresh()
@@ -135,8 +165,9 @@ final class AppModel {
             await engines.prepareSpeechModel()
             if speechModelNeedsSetup { openSetupIfNeeded() }
         }
-        // Parakeet's first load takes up to 20 s; dictation works without it meanwhile.
-        Task { await engines.prepareRefinement() }
+        // Parakeet's first load takes up to 20 s; dictation works without it meanwhile. Not
+        // loaded at all while Settings says Apple only.
+        if speechMode == .parakeet { Task { await engines.prepareRefinement() } }
     }
 
     var isDictating: Bool { session.phase == .listening }
@@ -155,7 +186,7 @@ final class AppModel {
     }
 
     var statusLine: String {
-        if hotkeyError != nil { return "Hotkey \(shortcut.display) unavailable" }
+        if hotkeyError != nil { return "Hotkey \(shortcutDisplay) unavailable" }
         switch engines.speechModel {
         case .unknown, .checking, .preparing: return "Loading speech model…"
         case .downloading: return "Downloading Apple's speech model…"
@@ -163,15 +194,19 @@ final class AppModel {
         case .ready: break
         }
         if permissions.microphone != .granted { return "Setup needed" }
-        if hotkeyWarning != nil { return "Hotkey also used by macOS input sources" }
+        if hotkeyWarning != nil {
+            return shortcut == .defaultDictation
+                ? "Hotkey also used by macOS input sources" : "Hotkey \(shortcutDisplay) also used by macOS"
+        }
         if !permissions.accessibility { return "Ready, copy-only: allow Accessibility to paste automatically" }
+        let ready = hotkeyMode == .holdToTalk
+            ? "Ready: hold \(shortcutDisplay) to dictate"
+            : "Ready: press \(shortcutDisplay) to dictate"
+        if speechMode == .appleOnly { return ready }
         switch engines.refinement {
         case .notStarted, .preparing: return "Ready (Parakeet still loading)"
         case .unavailable: return "Ready, basic accuracy (Parakeet unavailable)"
-        case .ready:
-            return hotkeyMode == .holdToTalk
-                ? "Ready: hold \(shortcut.display) to dictate"
-                : "Ready: press \(shortcut.display) to dictate"
+        case .ready: return ready
         }
     }
 
@@ -179,6 +214,7 @@ final class AppModel {
     /// load takes about 20 s; dictations started before then use Apple's model alone.
     var refinementNote: String {
         if session.isRefining { return "refined by Parakeet" }
+        if speechMode == .appleOnly { return "Apple only (chosen in Settings)" }
         switch engines.refinement {
         case .notStarted, .preparing: return "Apple only (Parakeet loading)"
         case .unavailable: return "Apple only (Parakeet unavailable)"
@@ -214,7 +250,129 @@ final class AppModel {
     /// Shown next to the panel's Stop button. In hold-to-talk mode, a dictation started from the
     /// menu also stops when the hotkey is pressed and released.
     var stopHint: String {
-        hotkeyMode == .holdToTalk && hotkeyHeld ? "or release \(shortcut.display)" : "or press \(shortcut.display)"
+        hotkeyMode == .holdToTalk && hotkeyHeld ? "or release \(shortcutDisplay)" : "or press \(shortcutDisplay)"
+    }
+
+    // MARK: Hotkey (ADR-014)
+
+    /// Registers the hotkey (launch). Tests call it only with shortcuts no app uses.
+    func activateHotkey() {
+        hotkeys.onPress = { [weak self] in self?.hotkeyPressed() }
+        hotkeys.onRelease = { [weak self] in self?.hotkeyReleased() }
+        hotkeyActive = true
+        registerCurrentShortcut()
+        if hotkeyError == nil { checkSystemShortcutConflict() }
+    }
+
+    /// Releases the hotkey (tests).
+    func deactivateHotkey() {
+        hotkeyActive = false
+        hotkeys.unregister()
+    }
+
+    /// Makes `new` the hotkey: registers it (if the hotkey is active), stores it, and re-checks
+    /// macOS's own shortcuts. A shortcut that can't be used, or that another app holds, is
+    /// refused with `shortcutMessage`, and the working hotkey stays.
+    @discardableResult
+    func changeShortcut(_ new: HotkeyCenter.Shortcut) -> Bool {
+        isRecordingShortcut = false
+        if let problem = new.problem {
+            shortcutMessage = problem.message
+            registerCurrentShortcut()
+            return false
+        }
+        if hotkeyActive {
+            do {
+                try hotkeys.register(new)
+            } catch {
+                shortcutMessage = "\(Self.display(new)): \(error) Still using \(shortcutDisplay)."
+                registerCurrentShortcut() // turned off while recording
+                return false
+            }
+            hotkeyError = nil
+        }
+        shortcut = new
+        shortcutDisplay = Self.display(new)
+        shortcutMessage = nil
+        defaults.set(Int(new.keyCode), forKey: Self.shortcutKeyCodeKey)
+        defaults.set(Int(new.modifiers), forKey: Self.shortcutModifiersKey)
+        checkSystemShortcutConflict()
+        return true
+    }
+
+    func resetShortcut() {
+        changeShortcut(.defaultDictation)
+    }
+
+    /// Settings' recorder starts listening for a key. Not while dictating: the hotkey's release
+    /// would be lost.
+    func beginRecordingShortcut() {
+        guard !isRecordingShortcut, session.phase == .idle else { return }
+        isRecordingShortcut = true
+        shortcutMessage = nil
+        hotkeys.unregister()
+    }
+
+    /// Ends recording with the current hotkey kept (Escape, the window closed, zclack lost focus).
+    func cancelRecordingShortcut() {
+        guard isRecordingShortcut else { return }
+        isRecordingShortcut = false
+        shortcutMessage = nil
+        registerCurrentShortcut()
+    }
+
+    /// A key-down the recorder captured.
+    func recordShortcut(_ outcome: ShortcutRecording.Outcome) {
+        guard isRecordingShortcut else { return }
+        switch outcome {
+        case .cancel: cancelRecordingShortcut()
+        case .rejected(let message): shortcutMessage = message // keeps recording
+        case .record(let new): changeShortcut(new)
+        }
+    }
+
+    private func registerCurrentShortcut() {
+        guard hotkeyActive else { return }
+        do {
+            try hotkeys.register(shortcut)
+            hotkeyError = nil
+        } catch {
+            hotkeyError = String(describing: error)
+        }
+    }
+
+    private func checkSystemShortcutConflict() {
+        guard systemShortcutConflict(shortcut) else {
+            hotkeyWarning = nil
+            return
+        }
+        if shortcut == .defaultDictation {
+            hotkeyWarning = "\(shortcutDisplay) is also macOS's \"Select next source in Input menu\" shortcut. "
+                + "Turn that off in System Settings → Keyboard → Keyboard Shortcuts → Input Sources."
+        } else {
+            hotkeyWarning = "\(shortcutDisplay) is also a macOS keyboard shortcut, and macOS takes it first. "
+                + "Turn it off in System Settings → Keyboard → Keyboard Shortcuts, or choose another in zclack's Settings."
+        }
+    }
+
+    private func refreshShortcutDisplay() {
+        let display = Self.display(shortcut)
+        if display != shortcutDisplay { shortcutDisplay = display }
+    }
+
+    /// `shortcut` as the current keyboard layout types it.
+    private static func display(_ shortcut: HotkeyCenter.Shortcut) -> String {
+        shortcut.display(characterName: HotkeyCenter.Shortcut.currentLayoutName(for:))
+    }
+
+    /// The stored hotkey, or ⌃⌥Space if none is stored or it can't be used.
+    private static func storedShortcut(in defaults: UserDefaults) -> HotkeyCenter.Shortcut {
+        guard let keyCode = defaults.object(forKey: shortcutKeyCodeKey) as? Int,
+              let modifiers = defaults.object(forKey: shortcutModifiersKey) as? Int,
+              let code = UInt32(exactly: keyCode), let mask = UInt32(exactly: modifiers)
+        else { return .defaultDictation }
+        let shortcut = HotkeyCenter.Shortcut(keyCode: code, modifiers: mask & HotkeyCenter.relevantModifiers)
+        return shortcut.problem == nil ? shortcut : .defaultDictation
     }
 
     func showSetup() {
@@ -299,7 +457,7 @@ final class AppModel {
             showSetup()
             return
         }
-        guard let recognizer = makeRecognizer(engines) else {
+        guard let recognizer = makeRecognizer(engines, speechMode == .parakeet) else {
             switch engines.speechModel {
             case .unknown, .checking, .preparing:
                 present(.notice("zclack is still loading its speech model…"), hideAfter: .seconds(3))

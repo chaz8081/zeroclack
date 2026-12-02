@@ -104,7 +104,8 @@ private actor FakeSpeechEngine: SpeechModelEngine {
         await hub.prepareSpeechModel()
         #expect(hub.speechModel == .ready)
         #expect(hub.canDictate)
-        #expect(hub.makeRecognizer() != nil)
+        #expect(hub.makeRecognizer()?.refines == false) // Parakeet is missing here
+        #expect(hub.makeRecognizer(refining: false)?.refines == false)
         #expect(await engine.reserveCalls == 1)
     }
 

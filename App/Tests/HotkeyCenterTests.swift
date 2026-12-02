@@ -7,7 +7,7 @@ import Testing
     @Test func registersAndInvalidatesAnUnusedShortcut() throws {
         let center = HotkeyCenter()
         let rare = HotkeyCenter.Shortcut(
-            keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey | controlKey | optionKey | shiftKey), display: "⌃⌥⇧⌘F19")
+            keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey | controlKey | optionKey | shiftKey))
         try center.register(rare)
         center.invalidate()
     }
@@ -20,8 +20,8 @@ import Testing
     }
 
     private static let allModifiers = UInt32(cmdKey | controlKey | optionKey | shiftKey)
-    private static let f19 = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_F19), modifiers: allModifiers, display: "⌃⌥⇧⌘F19")
-    private static let f18 = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_F18), modifiers: allModifiers, display: "⌃⌥⇧⌘F18")
+    private static let f19 = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_F19), modifiers: allModifiers)
+    private static let f18 = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_F18), modifiers: allModifiers)
 
     private func registrationStatus(_ body: () throws -> Void) -> OSStatus? {
         do {
