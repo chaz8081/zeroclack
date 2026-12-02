@@ -97,9 +97,23 @@ import Testing
         #expect(verdict("it costs 3.5, i think", "It costs 3.5, I think.") == .accepted)
     }
 
+    @Test func aNumberWordAndItsDigitsAreTheSameNumber() {
+        #expect(verdict("I have two cats at home.", "I have 2 cats at home.") == .accepted)
+        #expect(verdict("We need five boxes today.", "We need 5 boxes today.") == .accepted)
+        #expect(verdict("We need five boxes today.", "We need 6 boxes today.") == .rejected("numbers changed"))
+        #expect(verdict("My flight lands at six forty five PM today.", "My flight lands at 6:45 p.m. today.") == .accepted)
+        #expect(verdict("We invited twenty five people today.", "We invited 25 people today.") == .accepted)
+        #expect(verdict("We invited twenty five people today.", "We invited 26 people today.") == .rejected("numbers changed"))
+    }
+
+    @Test func aDigitOrdinalOpenerCountsAsAnOpener() {
+        #expect(verdict("1st, we test the build today.", "We test the build today.") == .accepted)
+        #expect(verdict("First, we test the build today.", "1st, we test the build today.") == .accepted)
+        #expect(verdict("1st, we test the build today.", "2nd, we test the build today.") == .rejected("numbers changed"))
+    }
+
     @Test func rejectsChangedNumberWords() {
         #expect(verdict("I have two cats at home.", "I have three cats at home.") == .rejected("numbers changed"))
-        #expect(verdict("I have two cats at home.", "I have 2 cats at home.") == .rejected("numbers changed"))
         #expect(verdict("Do it twice before lunch today.", "Do it once before lunch today.") == .rejected("numbers changed"))
     }
 
