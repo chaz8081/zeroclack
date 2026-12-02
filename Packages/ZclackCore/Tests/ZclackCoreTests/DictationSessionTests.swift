@@ -366,6 +366,16 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(inserter.texts == ["So we should go."])
     }
 
+    @Test func aSentenceSplitAtAPauseIsJoinedWithRulesOn() async throws {
+        let segments = [segment(0, "The office is closed on Monday.", 0, 1), segment(1, "And the garage reopens.", 2, 3)]
+        let joined = session()
+        joined.start(with: Scripted(refines: true, atEnd: segments), cleanup: CleanupPipeline(rules: true, model: nil))
+        #expect(try #require(await joined.stop()).text == "The office is closed on Monday, and the garage reopens.")
+        let plain = session()
+        plain.start(with: Scripted(refines: true, atEnd: segments))
+        #expect(try #require(await plain.stop()).text == "The office is closed on Monday. And the garage reopens.")
+    }
+
     @Test func pass1OnlyTextGetsTheFinalRulesPass() async throws {
         let session = session()
         session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]), cleanup: CleanupPipeline(rules: true, model: nil))

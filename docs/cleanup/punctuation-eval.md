@@ -131,3 +131,83 @@ Reference on the left, final text (rules + AI) on the right; `‸` marks the bou
 What pass 3 changes today: the rules fix lowercase sentence starts ("never store" → "Never
 store"). The AI step's accepted output equals the rules output on every recorded fixture; in the
 pause run it removed one extra comma. It adds no missing commas and cannot fix seams.
+
+## Owner's priorities
+
+Asked on 2026-12-01 with the examples above, the owner picked **wrong sentence breaks at
+pauses** as the error that bothers them most, and approved the proposed fix as is.
+
+## Fix: join a sentence split at a pause
+
+Chosen as the cheapest effective fix: a deterministic rule at the joint between two pass-2
+segments, no model call and no added latency.
+
+- `RuleCleaner.joinedAtSeam(left:right:)`: when a segment ends with "." and the next one opens
+  with "and", "but", "or", "so" or "because" as a word of its own (followed by another word on
+  the same line), the "." becomes "," and the conjunction is lowercased: "The ID is missing." /
+  "But it should…" → "The ID is missing, but it should…". Not after "?", "!", "...", an
+  abbreviation ("p.m.", "Dr."), or across a line break; not for "So," or capitals ("OR", "AND").
+- `TranscriptMerger` applies it between adjacent segments (no pass-1 word between them; a segment
+  cleaned to nothing, like a lone filler, is skipped over) when `joinsSentencesAtSeams` is on.
+  `DictationSession` turns it on with the cleanup rules ("Clean Up Text"). It runs on whatever
+  text a segment has (pass 2, rules or AI), so the panel and the inserted text both show the
+  join, and later model results are joined the same way.
+- Idempotent (the left side then ends with ","), and it only changes one "." to "," and the case
+  of one letter. Tests: `SeamJoinTests` (26 cases, idempotence, 3,000 random seams that must keep
+  every word), `TranscriptMergerTests`, `DictationSessionTests`.
+- A real new sentence that starts with "And", "But" or "So" after a pause also gets joined. The
+  result is still grammatical, and the owner accepted this.
+
+## Results after the fix
+
+Same inputs, same command. The spike now joins cleaned segments through `TranscriptMerger`,
+like the app. "B (pass 2)" is unchanged by design (the rule is part of the cleanup).
+
+### Fixtures as recorded (no seams): unchanged
+
+| Stage | P / R / F1 (all marks) | `.` P / R | `,` P / R | `?` P / R | `!` P / R | Errors (scored) | At seams |
+|---|---|---|---|---|---|---|---|
+| B (pass 2) | 98% / 92% / 95% | 97% / 100% | 100% / 81% | 100% / 100% | – | 5 | 0 |
+| rules | 98% / 92% / 95% | 97% / 100% | 100% / 81% | 100% / 100% | – | 5 | 0 |
+| rules + AI | 98% / 92% / 95% | 97% / 100% | 100% / 81% | 100% / 100% | – | 5 | 0 |
+
+### Fixtures with a 0.8 s pause
+
+| Stage | P / R / F1 (all marks) | `.` P / R | `,` P / R | `?` P / R | `!` P / R | Errors (scored) | At seams |
+|---|---|---|---|---|---|---|---|
+| B (pass 2) | 75% / 73% / 74% | 72% / 84% | 79% / 58% | 100% / 100% | – | 22 | 9 |
+| rules | 86% / 83% / 84% | 90% / 84% | 81% / 81% | 100% / 100% | – | 16 | 3 |
+| rules + AI | 88% / 83% / 85% | 90% / 84% | 84% / 81% | 100% / 100% | – | 15 | 3 |
+
+| Error type | before (rules + AI) | after (rules + AI) |
+|---|---|---|
+| missing comma | 4 (1 at seams) | 4 (1 at seams) |
+| extra comma | 2 | 3 (1 at seams) |
+| false break | 10 (8 at seams) | 3 (1 at seams) |
+| run-on | 5 | 5 |
+| question | 0 | 0 |
+| lowercase start | 0 | 0 |
+
+- All 7 conjunction seams are joined. 6 now match the reference exactly; d10 becomes "including
+  tax, ‸ and a fifteen percent tip" where the reference has no comma (an extra comma instead of a
+  false break).
+- The remaining seam false break is the d23 splice artifact. The other two false breaks are inside
+  one segment (d01 "Hi Sam.", d21 "okay. Okay, text me", where pass 2 heard "okay" twice).
+- Over all marks, F1 goes from 75% to 85% on the pause set; the recorded set stays at 95%.
+
+### Cleanup evaluation (regression check)
+
+`zclack-spike cleanup` (release build), 41 samples: model (edited) 10, model (unchanged) 30,
+rules 1 (r14 timed out, as before). Latency p50 439 ms, p90 511 ms, max 1,382 ms. Every output
+equals the last recorded run ("After final review fixes" in `2026-11-30-eval.md`): restarts and
+adversarial samples unchanged. The fix does not touch the per-segment cleanup or the guard, so
+this is the expected result.
+
+## Not fixed (for later)
+
+- **Missing commas before "and"** (serial and clause commas): 4 per set. A rule would need to know
+  where a list or a clause starts; the AI step does not add them under prompt v3.
+- **No final period** when the dictation ends with a short segment after a pause (4 in the pause
+  set). Adding one on insert is a product choice (the user may keep typing).
+- **"Hi Sam." greetings** (1 case) and capitals that continue a sentence after a pause ("push With
+  force").

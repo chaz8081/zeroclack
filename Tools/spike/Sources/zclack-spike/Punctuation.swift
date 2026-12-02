@@ -5,7 +5,8 @@ import ZclackCore
 /// `zclack-spike punctuation`: punctuation precision / recall against the dictation references,
 /// for pipeline B's text and for the text pass 3 makes of it, cleaned the way the app does it:
 /// each pass-2 segment in order (rules, then the model with the earlier cleaned text as
-/// context), then one rules pass over the joined text, trimmed, trailing "," / ";" dropped.
+/// context), joined by `TranscriptMerger` (seam rule on, as with the rules on in the app), then
+/// one rules pass over the joined text, trimmed, trailing "," / ";" dropped.
 /// Prints Markdown (paste it into docs/cleanup/).
 func punctuationEval(results: String, useModel: Bool) async throws {
     let decoder = JSONDecoder()
@@ -45,8 +46,8 @@ func punctuationEval(results: String, useModel: Bool) async throws {
                 finalTexts.append(await pipeline.refine(base, context: context).text)
             }
         }
-        var outputs = [row.hypothesis, insertedText(rulesTexts)]
-        if useModel { outputs.append(insertedText(finalTexts)) }
+        var outputs = [row.hypothesis, insertedText(segments, cleaned: rulesTexts)]
+        if useModel { outputs.append(insertedText(segments, cleaned: finalTexts)) }
 
         for (stage, text) in zip(stages, outputs) {
             let score = PunctuationScore.compute(reference: row.reference, hypothesis: text, referenceSeams: seams)
@@ -96,9 +97,18 @@ func punctuationEval(results: String, useModel: Bool) async throws {
     }
 }
 
-/// What the app inserts for these cleaned segments (`DictationSession.finalText`, rules on).
-private func insertedText(_ segments: [String]) -> String {
-    var text = RuleCleaner.clean(segments.joined(separator: " ")).trimmingCharacters(in: .whitespacesAndNewlines)
+/// What the app inserts for these segments and their cleaned texts (`DictationSession`, rules
+/// on). The segments get coverages 1 s apart: the seam overlap check never applies, as with real
+/// padded cuts at a pause.
+private func insertedText(_ segments: [String], cleaned: [String]) -> String {
+    var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
+    for (index, (segment, text)) in zip(segments, cleaned).enumerated() {
+        let start = Double(index) * 2
+        merger.apply(.pass2(ConfirmedSegment(index: index, text: segment, coverage: TimeSpan(start: start, end: start + 1))))
+        merger.applyCleaned(index: index, text: text)
+    }
+    merger.finalize()
+    var text = RuleCleaner.clean(merger.snapshot.text).trimmingCharacters(in: .whitespacesAndNewlines)
     while let last = text.last, ",; \t".contains(last) { text.removeLast() }
     return text.trimmingCharacters(in: .whitespacesAndNewlines)
 }

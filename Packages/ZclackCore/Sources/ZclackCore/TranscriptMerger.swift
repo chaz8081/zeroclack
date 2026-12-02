@@ -11,6 +11,10 @@ import Foundation
 public struct TranscriptMerger: Sendable {
     /// True for the Apple-only fallback, where pass-1 final text is the final text.
     public let pass1FinalIsConfirmed: Bool
+    /// Joins a sentence that pass 2 split at a pause between two adjacent segments
+    /// (`RuleCleaner.joinedAtSeam`: "missing." / "But it…" → "missing, but it…"). On with the
+    /// cleanup rules.
+    public let joinsSentencesAtSeams: Bool
     /// The run ended normally: every word left is the final text (see `finalize()`).
     public private(set) var isFinished = false
     private var finalWords: [TimedWord] = []
@@ -19,8 +23,9 @@ public struct TranscriptMerger: Sendable {
     private var segments: [Int: ConfirmedSegment] = [:]
     private var cleaned: [Int: String] = [:]
 
-    public init(pass1FinalIsConfirmed: Bool) {
+    public init(pass1FinalIsConfirmed: Bool, joinsSentencesAtSeams: Bool = false) {
         self.pass1FinalIsConfirmed = pass1FinalIsConfirmed
+        self.joinsSentencesAtSeams = joinsSentencesAtSeams
     }
 
     public mutating func apply(_ event: TranscriptEvent) {
@@ -89,6 +94,9 @@ public struct TranscriptMerger: Sendable {
 
         var runs: [TranscriptSnapshot.Run] = []
         var previousSegment: Piece?
+        // The last run ends with a segment's text, with no pass-1 word after it (a segment
+        // whose text is empty, such as one that was only a filler, does not count).
+        var runEndsWithSegment = false
         for piece in sorted {
             var tokens = piece.tokens
             if piece.isSegment, let previous = previousSegment, Self.mayShareSeamWord(previous, piece) {
@@ -102,7 +110,14 @@ public struct TranscriptMerger: Sendable {
             }
             previousSegment = piece.isSegment ? piece : nil
             guard !tokens.isEmpty else { continue }
-            let text = TranscriptSnapshot.join(tokens)
+            var text = TranscriptSnapshot.join(tokens)
+            if joinsSentencesAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
+               let joined = RuleCleaner.joinedAtSeam(left: last.text, right: text)
+            {
+                runs[runs.count - 1].text = joined.left
+                text = joined.right
+            }
+            runEndsWithSegment = piece.isSegment
             if let last = runs.last, last.style == piece.style {
                 runs[runs.count - 1].text = TranscriptSnapshot.join([last.text, text])
             } else {

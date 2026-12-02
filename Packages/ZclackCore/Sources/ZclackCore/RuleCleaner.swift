@@ -34,6 +34,39 @@ public enum RuleCleaner {
         return capitalizePronounI(result)
     }
 
+    // MARK: Seams
+
+    /// Words that, opening a pass-2 segment, continue the sentence the segment before it ended.
+    static let seamConjunctions: Set<String> = ["and", "but", "or", "so", "because"]
+
+    /// Pass 2 transcribes each segment on its own, so a pause mid-sentence ends the first
+    /// segment with "." and starts the next with a capital ("The ID is missing." / "But it
+    /// should…"). When `right` (the next segment's text) opens with "and", "but", "or", "so" or
+    /// "because" as a word of its own, followed by another word on the same line, the two are one
+    /// sentence: `left`'s final "." becomes "," and the conjunction is lowercased ("The ID is
+    /// missing," / "but it should…"). Returns nil when the seam stays as it is: `left` ends
+    /// otherwise ("?", "!", "...", an abbreviation like "p.m.", a line break), the conjunction
+    /// carries punctuation ("So, we…") or is in capitals ("OR", "AND"). Trailing spaces and tabs
+    /// on `left` are dropped. Applying it again changes nothing (`left` then ends with ",").
+    ///
+    /// `left` may be the whole text so far: only its end is inspected, and it is copied only
+    /// when the seam is joined.
+    public static func joinedAtSeam(left: String, right: String) -> (left: String, right: String)? {
+        let conjunction = right.prefix { $0.isLetter }
+        let rest = right.dropFirst(conjunction.count)
+        guard conjunction.count <= 7, seamConjunctions.contains(conjunction.lowercased()),
+              conjunction == conjunction.lowercased() || conjunction.dropFirst() == conjunction.dropFirst().lowercased(),
+              let space = rest.first, space == " " || space == "\t",
+              let next = rest.drop(while: { $0 == " " || $0 == "\t" }).first, next.isLetter || next.isNumber,
+              let end = left.lastIndex(where: { $0 != " " && $0 != "\t" }), left[end] == "."
+        else { return nil }
+        let body = left[..<end]
+        guard body.last != ".", let wordStart = body.lastIndex(where: \.isWhitespace).map(body.index(after:)) ?? body.indices.first,
+              !isAbbreviation(String(body[wordStart...]), before: right)
+        else { return nil }
+        return (String(body) + ",", conjunction.lowercased() + rest)
+    }
+
     // MARK: Spoken line breaks
 
     /// "new line" / "new paragraph" said as their own phrase: at the start of a line or right
