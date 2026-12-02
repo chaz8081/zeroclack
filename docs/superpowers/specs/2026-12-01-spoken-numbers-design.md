@@ -17,12 +17,12 @@ The normalizer scans word tokens left to right and tries the longest form first.
 | Form | Converts | Examples |
 |---|---|---|
 | Time with AM/PM | Hour 1–12, optional minutes, then "am"/"pm" in any spelling ("AM", "pm", "a.m.", "P.M.") | "six forty five PM" → "6:45 p.m."; "six PM" → "6 p.m."; "twelve oh five am" → "12:05 a.m." |
-| Time, digits | A digit time already written with AM/PM is restyled | "6:45 PM" → "6:45 p.m."; "6pm" → "6 p.m." |
+| Time, digits | A digit time already written with AM/PM is restyled | "6:45 PM" → "6:45 p.m."; "6pm" → "6 p.m." (a sentence period after "PM." merges into "p.m.") |
 | Time, o'clock | Hour 1–12 + "o'clock" | "three o'clock" → "3 o'clock" |
 | Time, bare | Hour 1–12 + minutes, right after a time word: at, by, until, till, from, before, after, around | "at three thirty" → "at 3:30"; "until twelve fifteen" → "until 12:15" |
-| Date | Month + day 1–31 (cardinal or ordinal); "the" + ordinal day + "of" + month; optional year after (with or without a comma) | "december eighteenth" → "December 18"; "the eighteenth of december" → "December 18"; "march fifth twenty twenty six" → "March 5, 2026" |
+| Date | Month + day 1–31 (cardinal or ordinal); "the" + ordinal day + "of" + month; optional year after (with or without a comma) | "december eighteenth" → "December 18"; "the eighteenth of december" → "December 18"; "March fifth twenty twenty six" → "March 5, 2026" |
 | Year | Year words right after a date, or after in, since, by, of, until, from, before, after | "in twenty twenty six" → "in 2026"; "since nineteen ninety nine" → "since 1999"; "by two thousand eight" → "by 2008"; "in twenty oh five" → "in 2005" |
-| Money | Number + "dollar(s)"; optional "and" + number + "cent(s)"; a number + "cent(s)" alone; a scale word stays | "five dollars" → "$5"; "twenty dollars and fifty cents" → "$20.50"; "fifty cents" → "50 cents"; "five million dollars" → "$5 million" |
+| Money | Number or decimal + "dollar(s)"; then "and" + 1–99 + "cent(s)", or 1–99 that ends the phrase (punctuation or end of text follows); a number + "cent(s)" alone; a scale word stays | "five dollars" → "$5"; "twenty dollars and fifty cents" → "$20.50"; "five dollars fifty." → "$5.50."; "three point five dollars" → "$3.50"; "fifty cents" → "50 cents"; "five million dollars" → "$5 million"; "a hundred dollars" → "$100" |
 | Percent | Number or decimal + "percent" / "per cent" | "five percent" → "5%"; "twelve point five percent" → "12.5%"; "a hundred percent" → "100%" |
 | Decimal | Number + "point" + one or more single digits (zero–nine, "oh") | "three point five" → "3.5"; "zero point two" → "0.2"; "ten point oh five" → "10.05" |
 | Scale | Number up to 999 or a decimal + million / billion / trillion | "five million" → "5 million"; "two point five billion" → "2.5 billion" |
@@ -41,12 +41,12 @@ came.").
 | Case | Examples |
 |---|---|
 | Counts and ordinals one to nine | "three boxes" =; "the one that" =; "one on one" =; "second place" =; "at first" = |
-| "a hundred" / "a thousand" (often idioms), except before "percent" | "a hundred times" =; "a thousand thanks" = |
+| "a hundred" / "a thousand" (often idioms), except before "percent" or "dollars" | "a hundred times" =; "a thousand thanks" = |
 | Plurals | "hundreds of emails" =; "thousands" = |
 | A bare "point" + digit (no number before it) | "at this point five people left" = |
 | Two number phrases back to back that don't combine and fit no form | "two thirty" (no time word) =; "twenty twenty" (no year context) = |
 | Hyphenated words that aren't numbers | "twenty-something" =; "fifty-fifty" =; "nine-to-five" = |
-| Lowercase "may" as a month | "we may first check" = ("May first" → "May 1") |
+| Lowercase "may" and "march" as months (both are verbs) | "we may first check" =; "we march ten miles" → "we march 10 miles"; "May first" → "May 1" |
 | Hour without minutes, AM/PM or o'clock | "around eight" = (one to nine stay words); "at eleven" → "at 11" (count rule) |
 | Two single digits in a row | "one two" = |
 
