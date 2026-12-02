@@ -10,10 +10,18 @@ private struct EngineFailure: Error {}
 /// The microphone, scripted: `stop()` finishes the stream, like the real one.
 private final class FakeCapture: AudioCapture, Sendable {
     private let continuation = Mutex<AsyncStream<AudioChunk>.Continuation?>(nil)
+    private let reason = Mutex<CaptureInterruption?>(nil)
+    private let prepares = Mutex(0)
+    private let unprepares = Mutex(0)
+
+    var prepareCount: Int { prepares.withLock { $0 } }
+    var unprepareCount: Int { unprepares.withLock { $0 } }
+    var interruption: CaptureInterruption? { reason.withLock { $0 } }
 
     func start() throws -> AsyncStream<AudioChunk> {
         let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
         self.continuation.withLock { $0 = continuation }
+        reason.withLock { $0 = nil }
         return stream
     }
 
@@ -22,6 +30,15 @@ private final class FakeCapture: AudioCapture, Sendable {
             $0?.finish()
             $0 = nil
         }
+    }
+
+    func prepare() { prepares.withLock { $0 += 1 } }
+    func unprepare() { unprepares.withLock { $0 += 1 } }
+
+    /// Ends the stream by itself, like the microphone after the input device changed.
+    func interrupt(_ interruption: CaptureInterruption) {
+        reason.withLock { $0 = interruption }
+        stop()
     }
 }
 
@@ -132,6 +149,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     private let suiteName = "dev.zclack.tests.\(UUID().uuidString)"
     private lazy var store = UserDefaults(suiteName: suiteName)!
     private let panel = FakePanel()
+    private let capture = FakeCapture()
 
     deinit {
         UserDefaults().removePersistentDomain(forName: suiteName)
@@ -152,7 +170,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             // Never the real Apple Intelligence: dictation start re-reads its availability.
             engines: engines ?? EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
             permissions: Permissions(probe: { status }),
-            capture: FakeCapture(),
+            capture: capture,
             inserter: inserter,
             stopDeadline: stopDeadline,
             makeRecognizer: { _ in recognizer },
@@ -437,6 +455,104 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             return
         }
         #expect(model.hasPendingAutoHide)
+    }
+
+    @Test func microphoneChangeInsertsTheTextAndSaysWhy() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        capture.interrupt(.inputChanged)
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(inserter.texts == ["Hello world"])
+        #expect(model.panelState == .notice("The microphone changed; dictation stopped."))
+        #expect(model.hasPendingAutoHide)
+    }
+
+    @Test func microphoneEndingTheDictationShowsFinishingFirst() async {
+        let gate = Gate()
+        let model = makeModel(inserter: FakeInserter(outcome: .pasted, gate: gate))
+        await startAndHear(model)
+        capture.interrupt(.inputChanged)
+        #expect(await eventually { model.panelState == .finishing })
+        gate.open()
+        #expect(await eventually { model.panelState == .notice("The microphone changed; dictation stopped.") })
+    }
+
+    @Test func microphoneLossWhileCopyOnlyKeepsTheTextWithTheReason() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: true)
+        await startAndHear(model)
+        capture.interrupt(.inputLost)
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        // The hotkey may still be held in hold-to-talk mode: no advice to release it sooner.
+        #expect(model.panelState == .kept("The microphone was disconnected; dictation stopped. Copied. Press ⌘V to paste."))
+    }
+
+    @Test func microphoneLossWithSecureInputKeepsTheText() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
+        await startAndHear(model)
+        capture.interrupt(.inputLost)
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(model.panelState == .kept(
+            "The microphone was disconnected; dictation stopped. Not inserted: a password field is active."))
+        #expect(!model.hasPendingAutoHide)
+    }
+
+    @Test func microphoneLossWithoutTextShowsTheReason() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(recognizer: ScriptedRecognizer(events: []), inserter: inserter)
+        model.startDictation()
+        capture.interrupt(.inputLost)
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(inserter.texts.isEmpty)
+        #expect(model.panelState == .notice("The microphone was disconnected; dictation stopped."))
+    }
+
+    @Test func aKnownMicrophoneGrantIsReReadOnlyOnceListening() async {
+        final class Probe {
+            weak var model: AppModel?
+            var microphone = Permissions.Microphone.granted
+            var phasesSeen: [DictationSession.Phase?] = []
+        }
+        let probe = Probe()
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = AppModel(
+            defaults: store,
+            engines: EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
+            permissions: Permissions(probe: {
+                probe.phasesSeen.append(probe.model?.session.phase)
+                return Permissions.Status(microphone: probe.microphone, accessibility: true)
+            }),
+            capture: capture, inserter: inserter,
+            makeRecognizer: { _ in ScriptedRecognizer() }, makePanel: { [panel] _ in panel },
+            makeAICleaner: { EchoCleaner() })
+        probe.model = model
+        model.permissions.refresh() // launch() does this in the app
+        probe.phasesSeen = []
+        model.startDictation()
+        #expect(probe.phasesSeen == [.listening])
+        await model.stopDictation()
+
+        #expect(inserter.texts == ["Hello world"])
+
+        // Turned off in System Settings since: the dictation ends by itself, inserts nothing
+        // (whatever was heard came after access ended), and says why.
+        probe.microphone = .denied
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(inserter.texts == ["Hello world"])
+        #expect(model.panelState == .notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."))
+    }
+
+    @Test func microphoneIsPreparedOnlyWithPermission() {
+        let denied = makeModel(microphone: .denied)
+        denied.permissions.refresh() // launch() does this in the app
+        denied.prepareMicrophone()
+        #expect(capture.prepareCount == 0)
+        #expect(capture.unprepareCount == 1) // releases anything prepared before access was turned off
+        let granted = makeModel(microphone: .granted)
+        granted.permissions.refresh()
+        granted.prepareMicrophone()
+        #expect(capture.prepareCount == 1)
     }
 
     @Test func pressWhileFinishingShowsANotice() async {

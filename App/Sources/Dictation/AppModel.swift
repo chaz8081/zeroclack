@@ -26,6 +26,7 @@ final class AppModel {
     let engines: EngineHub
     let permissions: Permissions
     let session: DictationSession
+    @ObservationIgnored private let capture: any AudioCapture
     let shortcut = HotkeyCenter.Shortcut.defaultDictation
     private(set) var panelState: PanelState = .hidden
     private(set) var hotkeyError: String?
@@ -85,11 +86,14 @@ final class AppModel {
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
         gesture = HotkeyGesture(mode: mode)
+        let capture = capture ?? MicrophoneSource()
+        self.capture = capture
         session = DictationSession(
-            capture: capture ?? MicrophoneSource(), inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
+            capture: capture, inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer() }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
+        session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
     }
 
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
@@ -115,9 +119,13 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.permissions.refresh()
                 self?.engines.checkAICleanup(prewarm: false)
+                self?.prepareMicrophone() // microphone access may have just been granted
             }
         }
         permissions.refresh()
+        prepareMicrophone()
+        // Built now so the first dictation shows it at once.
+        if panel == nil { panel = makePanel(self) }
         checkAICleanup()
         // A missing permission needs the user now; no need to wait for the engines.
         if permissions.microphone != .granted { openSetupIfNeeded() }
@@ -271,8 +279,22 @@ final class AppModel {
         return CleanupPipeline(rules: cleanupRules, model: model)
     }
 
+    /// Readies the microphone engine in the background so a dictation starts quicker, without
+    /// turning the microphone on (ADR-012). Only with microphone access; without it, releases
+    /// anything prepared before.
+    func prepareMicrophone() {
+        if permissions.microphone == .granted {
+            capture.prepare()
+        } else {
+            capture.unprepare()
+        }
+    }
+
     func startDictation() {
-        permissions.refresh()
+        // Audio before the microphone starts is lost, so a grant already known is trusted here
+        // and re-read once the microphone is on (each read takes about 16 ms, ADR-012).
+        let knownGranted = permissions.microphone == .granted
+        if !knownGranted { permissions.refreshMicrophone() }
         guard permissions.microphone == .granted else {
             showSetup()
             return
@@ -304,6 +326,21 @@ final class AppModel {
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
+        if knownGranted { recheckMicrophoneAccess() }
+    }
+
+    /// Microphone access can be turned off in System Settings at any time; macOS then gives
+    /// zclack silence. Ends such a dictation without inserting anything and says why. The next
+    /// hotkey press opens setup.
+    private func recheckMicrophoneAccess() {
+        permissions.refreshMicrophone()
+        guard permissions.microphone != .granted else { return }
+        prepareMicrophone() // releases the prepared engine once this dictation ends
+        Task {
+            _ = await session.stop(inserting: false)
+            present(.notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."),
+                    hideAfter: .seconds(5))
+        }
     }
 
     func stopDictation() async {
@@ -314,32 +351,64 @@ final class AppModel {
             present(.hidden)
             return
         }
+        show(result)
+    }
+
+    /// Panel text for a microphone that ended the dictation (ADR-012).
+    static func message(for interruption: CaptureInterruption) -> String {
+        switch interruption {
+        case .inputChanged: "The microphone changed; dictation stopped."
+        case .inputLost: "The microphone was disconnected; dictation stopped."
+        }
+    }
+
+    /// Shows how a finished dictation went: after a stop, or after the microphone ended it.
+    private func show(_ result: DictationResult) {
+        let reason = result.interruption.map(Self.message(for:))
+        let lead = reason.map { $0 + " " } ?? ""
         switch result.outcome {
         case .pasted:
-            present(.hidden)
+            if let reason {
+                present(.notice(reason), hideAfter: .seconds(4))
+            } else {
+                present(.hidden)
+            }
         case .copiedOnly:
             // PasteInserter copies instead of pasting without Accessibility, or when the
             // hotkey's modifiers were still held.
             permissions.refresh()
-            let message = permissions.accessibility
-                ? "Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."
-                : "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Privacy & Security → "
+            let message: String
+            if !permissions.accessibility {
+                message = "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Privacy & Security → "
                     + "Device Control and Data Access (Accessibility)."
-            present(.kept(message), hideAfter: .seconds(10))
+            } else if reason != nil {
+                // The microphone ended it: the hotkey may well still be held.
+                message = "Copied. Press ⌘V to paste."
+            } else {
+                message = "Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."
+            }
+            present(.kept(lead + message), hideAfter: .seconds(10))
         case .blockedBySecureInput:
             // Not on the clipboard either: keep it until Copy, Dismiss or the next dictation.
-            present(.kept("Not inserted: a password field is active."))
+            present(.kept(lead + "Not inserted: a password field is active."))
         case nil:
             if let failure = result.failure {
                 present(.notice("Dictation stopped: \(failure)"), hideAfter: .seconds(4))
+            } else if let reason {
+                present(.notice(reason), hideAfter: .seconds(4))
             } else {
                 present(.hidden)
             }
         }
     }
 
-    /// The pipeline stopped by itself while listening. Text heard so far was not inserted.
+    /// The dictation ended by itself while listening. After an engine failure the text heard so
+    /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
+        if result.interruption != nil {
+            show(result)
+            return
+        }
         var failure = result.failure ?? "unknown error"
         if failure.hasSuffix(".") { failure.removeLast() }
         if result.text.isEmpty {

@@ -1,10 +1,43 @@
 @preconcurrency import AVFoundation
+import Synchronization
 import ZclackCore
 
 /// Captures the default input device as 16 kHz mono chunks. Audio stays in memory.
+///
+/// When the input device changes mid-dictation (AirPods connected or removed, a new default
+/// input), capture restarts on the new device and the stream goes on with contiguous sample
+/// indices. If it cannot restart, or no input is left, the stream finishes and `interruption`
+/// says why (ADR-012).
+///
+/// Once asked to (`prepare()`), the engine is kept prepared between dictations so a start only
+/// has to turn the microphone on. Preparing starts no audio input: the microphone is on only
+/// between `start()` and `stop()`. A Bluetooth input is never prepared ahead: whether that
+/// changes the headset's audio mode is not verified yet (ADR-012).
 public final class MicrophoneSource: @unchecked Sendable {
-    private let engine = AVAudioEngine()
-    /// Guards every mutable field below: the tap runs on an audio thread, stop() on another.
+    /// More input changes than this in one dictation end it (`.inputChanged`): the device is
+    /// flapping, and each restart loses a little audio.
+    static let maxRestarts = 5
+
+    private let engine: any CaptureEngine
+    /// A Bluetooth input's changes this soon after `start()` are part of its start-up (the
+    /// headset switching audio mode), not flapping: they don't count toward `maxRestarts`.
+    private let startUpGrace: Duration
+    /// Set by the change notification itself, before its queued work runs: the engine's formats
+    /// may be stale, and a tap whose format doesn't match the hardware is fatal. `start()` and
+    /// preparing rebuild the engine first while it is set.
+    private let needsRebuild = Mutex(false)
+    /// Set by `prepare()`, cleared by `unprepare()`: whether to keep the engine prepared.
+    private let wantsPrepared = Mutex(false)
+    /// Serializes every engine call and the fields marked (engine). Never taken by the tap.
+    private let engineLock = NSLock()
+    /// Runs configuration changes and the prepare after stop, off the hotkey and stop paths.
+    private let queue = DispatchQueue(label: "dev.zclack.microphone", qos: .userInitiated)
+    private var prepared = false // (engine)
+    private var restarts = 0     // (engine)
+    private var startedAt = ContinuousClock.now // (engine)
+
+    /// Guards the fields below: the tap runs on an audio thread, the rest elsewhere.
+    /// Lock order: `engineLock`, then `lock`.
     private let lock = NSLock()
     private var continuation: AsyncStream<AudioChunk>.Continuation?
     private var converter: PCMConverter?
@@ -12,77 +45,259 @@ public final class MicrophoneSource: @unchecked Sendable {
     private var nextStartSample = 0
     private var dropped = 0
     private var running = false
+    /// Bumped whenever the tap is replaced, so a late callback from an old tap is ignored.
+    private var tapGeneration = 0
+    private var _interruption: CaptureInterruption?
 
-    public init() {}
+    public convenience init() {
+        self.init(engine: SystemCaptureEngine())
+    }
+
+    init(engine: any CaptureEngine, startUpGrace: Duration = .milliseconds(300)) {
+        self.engine = engine
+        self.startUpGrace = startUpGrace
+        let queue = queue
+        engine.setConfigurationChangeHandler { [weak self] in
+            self?.needsRebuild.withLock { $0 = true }
+            queue.async { [weak self] in self?.configurationChanged() }
+        }
+    }
 
     /// Buffers the tap failed to convert and therefore dropped.
     public var droppedBuffers: Int { lock.withLock { dropped } }
+
+    /// Why the last stream finished by itself, if it did. Cleared by `start()`.
+    public var interruption: CaptureInterruption? { lock.withLock { _interruption } }
 
     public static func requestPermission() async -> Bool {
         await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    public func start() throws -> AsyncStream<AudioChunk> {
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        let converter = try PCMConverter(from: format, to: AudioFormats.pipeline)
-        let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
-        try lock.withLock {
-            guard !running else { throw AudioIOError.alreadyRunning }
-            running = true
-            self.converter = converter
-            self.inputFormat = format
-            self.continuation = continuation
-            self.nextStartSample = 0
-            self.dropped = 0
+    /// Gets the engine ready, in the background, so the next `start()` is quicker (the first
+    /// preparation takes about 0.1–0.2 s), and keeps it ready after each stop and input change.
+    /// Starts no audio input. Call only once microphone access is granted. Cheap when already
+    /// prepared. Does nothing for a Bluetooth input.
+    public func prepare() {
+        wantsPrepared.withLock { $0 = true }
+        queue.async { [weak self] in
+            guard let self else { return }
+            engineLock.withLock { prepareIfIdle() }
         }
+    }
 
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.handleTap(buffer)
+    /// Stops keeping the engine prepared and releases its input (microphone access was turned
+    /// off, say). During a dictation, the input is released when it stops.
+    public func unprepare() {
+        wantsPrepared.withLock { $0 = false }
+        queue.async { [weak self] in
+            guard let self else { return }
+            engineLock.withLock { releaseIfIdle() }
         }
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            lock.withLock {
-                running = false
-                self.converter = nil
-                self.inputFormat = nil
-                self.continuation = nil
+    }
+
+    public func start() throws -> AsyncStream<AudioChunk> {
+        try engineLock.withLock {
+            guard !lock.withLock({ running }) else { throw AudioIOError.alreadyRunning }
+            rebuildIfNeeded()
+            let format = engine.inputFormat
+            guard Self.isUsable(format) else { throw AudioIOError.noInputDevice }
+            let converter = try PCMConverter(from: format, to: AudioFormats.pipeline)
+            let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
+            let generation = lock.withLock {
+                running = true
+                self.converter = converter
+                self.inputFormat = format
+                self.continuation = continuation
+                nextStartSample = 0
+                dropped = 0
+                _interruption = nil
+                tapGeneration += 1
+                return tapGeneration
             }
-            continuation.finish()
-            throw error
+            restarts = 0
+            startedAt = .now
+            prepared = false
+            installTap(format: format, generation: generation)
+            do {
+                try engine.start()
+            } catch {
+                engine.removeTap()
+                lock.withLock { finish(drain: false, interruption: nil) }
+                throw error
+            }
+            return stream
         }
-        return stream
     }
 
     public func stop() {
-        // Remove the tap and stop the engine first so the tap no longer runs concurrently.
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        lock.withLock {
-            if let converter, let inputFormat, let continuation,
-               let empty = try? AVAudioPCMBuffer.make(samples: [], format: inputFormat),
-               let tail = try? converter.convert(empty, isFinal: true) {
-                emit(tail, to: continuation)
+        engineLock.withLock {
+            // Remove the tap and stop the engine first so the tap no longer runs concurrently.
+            engine.removeTap()
+            engine.stop()
+            lock.withLock { finish(drain: true, interruption: nil) }
+        }
+        // Ready for the next dictation if wanted; otherwise (no prepare request, or `unprepare()`
+        // during the dictation) release the engine's input. Off the stop path either way.
+        queue.async { [weak self] in
+            guard let self else { return }
+            engineLock.withLock {
+                if wantsPrepared.withLock({ $0 }) {
+                    prepareIfIdle()
+                } else {
+                    releaseIfIdle()
+                }
             }
-            continuation?.finish()
-            continuation = nil
-            converter = nil
-            inputFormat = nil
-            running = false
         }
     }
 
-    private func handleTap(_ buffer: AVAudioPCMBuffer) {
+    /// For tests: waits until queued configuration changes and prepares have run.
+    func waitForPendingWork() {
+        queue.sync {}
+    }
+
+    /// For tests: holds queued work back, to order it against `start()`.
+    func suspendQueueForTesting() { queue.suspend() }
+    func resumeQueueForTesting() { queue.resume() }
+
+    /// For live tests: what a hardware change does. The engine stops itself, then the
+    /// notification arrives.
+    func simulateConfigurationChange() {
+        engineLock.withLock { engine.stop() }
+        configurationChanged()
+    }
+
+    // MARK: Input changes
+
+    /// `AVAudioEngineConfigurationChange`: the engine stopped itself. While dictating, keep what
+    /// was heard and restart on the current input; when idle, get ready for it.
+    private func configurationChanged() {
+        engineLock.withLock {
+            prepared = false
+            guard lock.withLock({ running }) else {
+                // Rebuilding touches no input; preparing does, and only when wanted.
+                // Cleared first: a notification from the new engine during the rebuild must stick.
+                needsRebuild.withLock { $0 = false }
+                engine.rebuild()
+                prepareIfIdle()
+                return
+            }
+            // Still running: nothing stopped (an output-only change, say), so nothing to restart.
+            guard !engine.isRunning else { return }
+            engine.removeTap()
+            engine.stop()
+            // Emit the resampler's tail for the old input; the stream itself goes on.
+            lock.withLock {
+                drainConverter()
+                converter = nil
+                inputFormat = nil
+                tapGeneration += 1
+            }
+            let startingUp = ContinuousClock.now - startedAt < startUpGrace && engine.inputMayBeBluetooth
+            if !startingUp { restarts += 1 }
+            guard restarts <= Self.maxRestarts else {
+                // The next start or prepare rebuilds first.
+                needsRebuild.withLock { $0 = true }
+                lock.withLock { finish(drain: false, interruption: .inputChanged) }
+                return
+            }
+            // A fresh engine reads the new hardware format; the old one's formats can be stale,
+            // and a tap whose format does not match the hardware is fatal.
+            needsRebuild.withLock { $0 = false }
+            engine.rebuild()
+            let format = engine.inputFormat
+            guard Self.isUsable(format) else {
+                lock.withLock { finish(drain: false, interruption: .inputLost) }
+                return
+            }
+            do {
+                let converter = try PCMConverter(from: format, to: AudioFormats.pipeline)
+                let generation = lock.withLock {
+                    self.converter = converter
+                    inputFormat = format
+                    tapGeneration += 1
+                    return tapGeneration
+                }
+                installTap(format: format, generation: generation)
+                try engine.start()
+            } catch {
+                engine.removeTap()
+                engine.stop()
+                needsRebuild.withLock { $0 = true }
+                lock.withLock { finish(drain: false, interruption: .inputChanged) }
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    static func isUsable(_ format: AVAudioFormat) -> Bool {
+        format.sampleRate > 0 && format.channelCount > 0
+    }
+
+    /// Caller holds `engineLock`.
+    private func rebuildIfNeeded() {
+        // Cleared before rebuilding: a notification from the new engine during the rebuild must
+        // stick.
+        guard needsRebuild.withLock({ let was = $0; $0 = false; return was }) else { return }
+        engine.rebuild()
+        prepared = false
+    }
+
+    /// A fresh engine whose input node was never touched holds no input unit. Caller holds
+    /// `engineLock`.
+    private func releaseIfIdle() {
+        guard !lock.withLock({ running }) else { return }
+        needsRebuild.withLock { $0 = false }
+        engine.rebuild()
+        prepared = false
+    }
+
+    /// Caller holds `engineLock`.
+    private func prepareIfIdle() {
+        guard wantsPrepared.withLock({ $0 }), !lock.withLock({ running }) else { return }
+        rebuildIfNeeded()
+        guard !prepared, !engine.inputMayBeBluetooth, Self.isUsable(engine.inputFormat) else { return }
+        engine.prepare()
+        prepared = true
+    }
+
+    /// Caller holds `engineLock`.
+    private func installTap(format: AVAudioFormat, generation: Int) {
+        engine.installTap(format: format) { [weak self] buffer in
+            self?.handleTap(buffer, generation: generation)
+        }
+    }
+
+    private func handleTap(_ buffer: AVAudioPCMBuffer, generation: Int) {
         lock.withLock {
-            guard let converter, let continuation else { return }
+            guard generation == tapGeneration, let converter, let continuation else { return }
             do {
                 emit(try converter.convert(buffer), to: continuation)
             } catch {
                 dropped += 1
             }
         }
+    }
+
+    /// Ends the stream. Caller holds `lock`.
+    private func finish(drain: Bool, interruption: CaptureInterruption?) {
+        if drain { drainConverter() }
+        if let interruption, continuation != nil { _interruption = interruption }
+        continuation?.finish()
+        continuation = nil
+        converter = nil
+        inputFormat = nil
+        running = false
+        tapGeneration += 1
+    }
+
+    /// Emits what the converter still holds for the current input. Caller holds `lock`.
+    private func drainConverter() {
+        guard let converter, let inputFormat, let continuation,
+              let empty = try? AVAudioPCMBuffer.make(samples: [], format: inputFormat),
+              let tail = try? converter.convert(empty, isFinal: true)
+        else { return }
+        emit(tail, to: continuation)
     }
 
     /// Caller holds `lock`.
