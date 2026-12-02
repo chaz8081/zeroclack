@@ -166,9 +166,15 @@ or times out leaves the segment at its best available text.
   volatile text in gray, cleaned text with a subtle fade-in.
 - Global hotkey via Carbon `RegisterEventHotKey` (press and release events; push-to-talk works
   without Input Monitoring permission). Modes: push-to-talk or toggle.
-  Default ⌃⌥Space, hold to talk (ADR-009); configurable later.
-- Settings: model choice, cleanup rules on/off, cleanup LLM on/off, history on/off, audio
-  retention on/off, hotkey, hotkey mode.
+  Default ⌃⌥Space, hold to talk (ADR-009); configurable in Settings (ADR-014).
+- Settings window (ADR-014, built 2026-12-02), opened from the menu (⌘,):
+  - General: hotkey (recorder: next key-down in zclack's own window, needs ⌃/⌥/⌘ or a
+    function key, Esc cancels, reset to ⌃⌥Space, warns on a macOS shortcut clash) and hotkey mode.
+  - Cleanup: cleanup rules on/off, cleanup LLM on/off (same settings as the menu toggles).
+  - Speech: model choice, for now Parakeet refinement or Apple only (no pass 2). Imported
+    models (§3.6) will join this choice.
+  - Privacy: links to the privacy notice and acknowledgements.
+  - Still to come: history on/off and audio retention on/off (§5.1).
 - Acknowledgements view renders `THIRD_PARTY_LICENSES.md`.
 
 ### 5.1 History
