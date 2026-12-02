@@ -148,7 +148,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
     - Model budget per segment: 800 ms, plus 10 ms per word beyond 40, at most 2 s (`CleanupPipeline.budget(for:)`). Long segments get longer because the user is usually still talking.
     - At stop (when the pipeline finished in time), zclack waits at most 0.8 s for model work still running, then cancels the rest; those segments keep their rules text. It then runs one rules pass over the whole text (pass-1-only words, seams between segments) and strips a trailing comma or semicolon. If the 1.5 s stop deadline passed, model work is cancelled at once.
     - Apple-only dictation (no pass 2) gets the rules only.
-    - The model sees one segment at a time (earlier text is context it must not repeat), and Silero ends a segment at a pause of 0.5 s or more. So a restart said after such a pause ("I want to… [pause] I want to say thanks") falls in two segments and is not removed.
+    - The model sees one segment at a time (earlier text is context it must not repeat), and Silero ends a segment at a pause of about 0.77 s or more (minimum silence 0.5 s, counted in 256 ms windows). So a restart said after such a pause ("I want to… [pause] I want to say thanks") falls in two segments, and the model does not remove it. Since ADR-013 a seam rule does, when the restart is a sentence of its own.
     - A spoken line break at the very end of the dictation is dropped: the final text is trimmed, so a trailing "new line" / "new paragraph" never pastes a newline (in a terminal, that would run the line). Breaks inside the text stay. Keeping a trailing break was considered and not adopted.
   - **Privacy check:** `check-privacy.sh` fails if any source under `App/Sources`, `Packages/ZclackCore/Sources`, `Packages/ZclackEngines/Sources` or `Tools/spike/Sources` names Private Cloud Compute, or if the executable references it (`nm -u` output written to a file and scanned, plus a string scan of the binary, every architecture). It fails closed on tool errors (a missing or unreadable source root, nm failing). The self-test plants a source reference, a symbol reference in a stub whose `nm -u` output (about 79 KB) exceeds the real app's (about 65 KB) and a 64 KB pipe buffer, so a check piping nm into `grep -q` would wrongly pass it, and a string-only reference. The app now links five package products: `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`.
   - **Settings:** menu toggles "Clean Up Text" (rules) and "AI Cleanup (Apple Intelligence)", both on by default. The setup window shows Apple Intelligence availability as an optional row; it is never required.
@@ -184,3 +184,30 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - The model may write a one-to-nine number as digits ("3 boxes"); the guard accepts it and the rules don't undo it.
   - A number split across two pass-2 segments (a pause of 0.5 s or more inside it) is formatted per segment ("20 five").
   - After "PM." the sentence period merges into "p.m.", and the rules never capitalize after "p.m." (an abbreviation), so a following lowercase word stays lowercase.
+
+## ADR-013: Confirmation latency and cross-pause restarts
+- **Date:** 2026-12-02
+- **Status:** Accepted (agent, owner away; backlog items 6 and 7)
+- **Context:** Text turns from gray to confirmed about 0.8–0.9 s after the speaker pauses, because pass 2 starts only when Silero closes the utterance. And a restart split by such a pause lands in two pass-2 segments, which the model cleans one at a time, so it was never removed. Measured in `docs/cleanup/confirmation-latency.md` and `docs/cleanup/2026-11-30-eval.md` ("Restarts across a pause").
+- **Decision (confirmation latency):**
+  - Keep Silero's minimum silence at 0.5 s. FluidAudio's Silero reads 256 ms windows, so the setting acts in steps: 0.257–0.512 s (0.3, 0.35, 0.4, 0.5 alike) waits about 0.77 s of silence, 0.01–0.256 s about 0.51 s, 0 about 0.26 s.
+  - Measured on the 25 recordings (pipeline B), against the criteria WER ≤ +0.2 pp and false sentence breaks ≤ 3 (the seam-fix result):
+    - 0.3 gives the same segments and text as 0.5.
+    - 0.25 confirms about 0.26 s sooner at the same seams (0.93 → 0.74 s p50 from where the speaker stopped, 0.86 s p90), with identical text there. But every 0.51–0.77 s pause becomes a seam: with a 0.8 s pause inserted, 25 of 25 utterances are cut instead of 14, WER goes from 2.65% to 4.20% and false breaks from 3 to 6. Fails both criteria.
+    - 0 splits natural speech at breaths (4 of 25 recordings) and more than doubles WER on the recorded set (1.33% → 2.88%). Fails.
+  - The value is one constant, `SileroUtteranceDetector.defaultMinSilence`, passed through `EngineHub(minSilence:)` and `zclack-spike run --min-silence`. Release → text does not depend on it.
+- **Decision (cross-pause restarts):**
+  - A deterministic seam rule, `RuleCleaner.droppingRestartAtSeam`, applied by `TranscriptMerger` between adjacent segments (no pass-1 word between them) when the cleanup rules are on ("Clean Up Text"). It drops the last sentence of the earlier segment when:
+    - that sentence is 1–4 words and starts a sentence (after ".", "!" or "?" that ends one, after a line break, or at the segment start when the text before ended a sentence); a lone word only if it starts a clause ("I", "we", "the", "and", "to", …), never an answer word ("No.", "Yes.", "Right.");
+    - the segment does not end with "?" or "!", and nothing crosses a line break;
+    - the next segment starts with the same words (punctuation ignored, case only for the first word) and goes on in the same sentence with another word;
+    - the guard's checks (numbers by value, negations, names, line breaks) accept the joined text without it.
+  - Examples: "I want to." / "I want to say thanks." → "I want to say thanks."; "Thanks for the update. We should." / "We should move it." → "Thanks for the update. We should move it."; "I don't." / "I don't want to…" → "I don't want to…". Kept: "No." / "No, I don't think so."; "I saw the dog." / "The dog ran away."; "It costs twenty." / "It costs twenty five dollars."
+  - It runs on whatever text each segment has (pass 2, rules or model) in every snapshot, so the panel and the inserted text agree. A segment that was only the restart disappears, and a seam join it had made with the text before is undone ("closed," goes back to "closed." and joins the next segment instead). Repeats in a row all go, so it is idempotent. Every dropped word is said again right after, so no word that was not repeated is lost.
+  - Not chosen: letting the model see and edit the end of the previous segment. It needs a second prompt shape, a guard over two segments, a way to roll back text already shown and joined, and a model call per seam. Could come later for the cases the rule misses.
+  - Tests: a table of 42 seams, idempotence, a 4,000-seam fuzz (only repeated words dropped, the guard accepts, idempotent), merger and session tests; the rules fuzz vocabulary gained restart starters. `zclack-spike cleanup` takes samples with `segments`; r17–r21 were added.
+- **Evaluation:** cleanup run before/after: r17–r19 restarts removed (negation and number kept), r20 ("No. / No, …") and r21 kept; the other 41 samples unchanged; latency p50 418 ms, p90 510 ms. The pause-set punctuation is unchanged (3 false breaks).
+- **Consequences:**
+  - Text still confirms about 0.8–0.9 s after a pause. A faster setting (0.25) is a one-line change once non-conjunction seams are handled better (for example by letting the model see both sides of a seam).
+  - A restart that ends a longer sentence ("…failing because the. / Because the linter…") is not removed; the seam join makes it "because the, because the linter…".
+  - The panel can change at a seam when the next segment arrives (the restart disappears from the confirmed text).
