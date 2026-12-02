@@ -198,8 +198,10 @@ Built 2026-12-02 (ADR-015):
   `History.store` (SwiftData, `ModelConfiguration(cloudKitDatabase: .none)`, no app group) plus
   `Audio/<id>.wav`. The folder is `isExcludedFromBackup = true` and kept out of Spotlight (the
   `.noindex` name and a `.metadata_never_index` file). The store is opened only when history is on
-  or a folder exists. `check-privacy.sh` fails on a `ModelConfiguration` without CloudKit off or
-  an `import CloudKit`.
+  or a folder exists. Versioned schema (`HistorySchemaV1`) with a migration plan.
+  `check-privacy.sh` (comments and strings ignored) fails on a `ModelConfiguration` without
+  CloudKit off, a `ModelContainer` without `configurations:`, `.modelContainer(`, a CloudKit
+  import or CloudKit sync classes.
 - **Per dictation that produced text:** date, final text, outcome (pasted, copied, or kept after
   an engine failure), duration (microphone on), whether Parakeet refined it and whether AI cleanup
   was on. Not the target app or window. Text blocked by secure input is never saved.
@@ -207,7 +209,9 @@ Built 2026-12-02 (ADR-015):
   recognizer already receives (no extra capture); written as 16-bit 16 kHz mono WAV.
 - **History window** (menu **History…**, shown while history is on or entries exist): newest
   first, search, Copy (`writeLocal`), Play/Stop (`AVAudioPlayer`), Delete Audio, Delete, Delete
-  All…. Deletes are immediate (no trash); Delete All and "turn off + Delete" remove the folder.
+  All…. Deletes are immediate (no trash); Delete All, "turn off + Delete", the last delete and
+  turning off with nothing saved remove the folder. Delete All is available whenever the folder
+  exists, even if the store can't be opened.
 
 ### 5.2 Error handling
 
