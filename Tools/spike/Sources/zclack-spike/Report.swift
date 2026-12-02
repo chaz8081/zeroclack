@@ -38,6 +38,7 @@ func generateReport(includePartial: Bool) throws {
         var label = run.pipeline
         if let limit = run.effectiveLimit { label += " (limit \(limit))" }
         if !run.realtime { label += " (fast)" }
+        if let pause = run.pauseInserted { label += String(format: " (%.1f s pause inserted)", pause) }
         if lagging { label += " (not real-time)" }
 
         let cells: [String] = [

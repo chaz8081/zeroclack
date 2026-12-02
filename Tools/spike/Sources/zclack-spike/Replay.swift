@@ -18,7 +18,11 @@ struct ReplayInput {
 }
 
 /// Loads fixtures and their reference speech spans before measuring, so neither counts toward the pipeline.
-func loadInputs(_ set: FixtureSet, limit: Int?) async throws -> [ReplayInput] {
+///
+/// `pause`: seconds of silence inserted at the quietest 80 ms of the middle third of the
+/// speech span, so the detector cuts the utterance there, as at a thinking pause mid-sentence.
+/// Measures how pass 2 punctuates the seam between the two segments.
+func loadInputs(_ set: FixtureSet, limit: Int?, pause: TimeInterval? = nil) async throws -> [ReplayInput] {
     let detector = SpeechOnsetDetector(modelRoot: Paths.modelsRoot)
     var inputs: [ReplayInput] = []
     for item in set.items.prefix(limit ?? Int.max) {
@@ -28,15 +32,26 @@ func loadInputs(_ set: FixtureSet, limit: Int?) async throws -> [ReplayInput] {
             continue
         }
         let cut = min(samples.count, Int(((span.end + releaseTail) * Double(AudioChunk.sampleRate)).rounded()))
-        inputs.append(ReplayInput(item: item, samples: Array(samples.prefix(cut)), span: span))
+        var kept = Array(samples.prefix(cut))
+        var keptSpan = span
+        if let pause {
+            var buffer = SampleBuffer()
+            buffer.append(AudioChunk(samples: kept, startSample: 0))
+            let third = (span.end - span.start) / 3
+            let at = buffer.quietestTime(from: span.start + third, to: span.end - third, frame: 0.08)
+            let index = Int((at * Double(AudioChunk.sampleRate)).rounded())
+            kept.insert(contentsOf: [Float](repeating: 0, count: Int(pause * Double(AudioChunk.sampleRate))), at: index)
+            keptSpan = TimeSpan(start: span.start, end: span.end + pause)
+        }
+        inputs.append(ReplayInput(item: item, samples: kept, span: keptSpan))
     }
     return inputs
 }
 
-func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watch: [String]) async throws {
+func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watch: [String], pause: TimeInterval? = nil) async throws {
     print("\n=== Pipeline \(id.rawValue) on \(set.name) (\(realtime ? "real-time" : "fast")) ===")
     let commit = gitCommit()
-    let inputs = try await loadInputs(set, limit: limit)
+    let inputs = try await loadInputs(set, limit: limit, pause: pause)
 
     let monitor = ResourceMonitor(watch: watch)
     monitor.start()
@@ -71,7 +86,7 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         externalLoadCPUSeconds: resources.external.loadCPU, externalRunCPUSeconds: resources.external.runCPU,
         externalPeakMB: resources.external.peakFootprintMB,
         watchedProcesses: watch, externalProcesses: resources.external.processes,
-        audioSeconds: audioSeconds, modelSize: modelSize(id), rows: rows
+        audioSeconds: audioSeconds, modelSize: modelSize(id), rows: rows, pauseInserted: pause
     )
     try ResultsWriter.write(run)
     for process in resources.external.processes { print("  external: \(process)") }
@@ -124,8 +139,22 @@ func runUtterance(_ pipeline: any StreamingRecognizer, input: ReplayInput, span:
         confirmWordLatencies: confirmWordLatencies(recorder.timedEvents, speechEnd: span.end),
         stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
         firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag,
-        referenceWords: wer.referenceWords, errors: wer.errors, reference: input.item.reference, hypothesis: text
+        referenceWords: wer.referenceWords, errors: wer.errors, reference: input.item.reference, hypothesis: text,
+        segments: confirmedSegments(recorder.events)
     )
+}
+
+/// The confirmed (pass-2) texts in audio order, as `Transcript.final` joins them; nil if none.
+func confirmedSegments(_ events: [RecognitionEvent]) -> [String]? {
+    let texts = events.enumerated()
+        .compactMap { offset, event -> (TimeInterval, Int, String)? in
+            guard case .confirmed(let text, let span) = event else { return nil }
+            return (span.start, offset, text.trimmingCharacters(in: .whitespaces))
+        }
+        .sorted { ($0.0, $0.1) < ($1.0, $1.1) }
+        .map(\.2)
+        .filter { !$0.isEmpty }
+    return texts.isEmpty ? nil : texts
 }
 
 func seconds(_ duration: Duration) -> Double {
