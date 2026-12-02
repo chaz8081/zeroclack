@@ -55,4 +55,4 @@ How the order was set: problems that make daily dictation unreliable come first.
 ## P5: Distribution (only if zclack will be shared)
 
 12. **Developer ID signing and notarization.** Needs a paid Apple Developer account (owner decision). Replaces the local self-signed identity for anything shared.
-13. **Apple Foundation Models terms.** Review Apple's acceptable-use requirements for the on-device model before distributing (ADR-010).
+13. **Apple Foundation Models terms.** Review Apple's acceptable-use requirements for the on-device model before distributing (ADR-010). **Done 2026-12-01:** `docs/legal/foundation-models-terms.md`. No action needed for personal use; zclack's use (on-device rewrite of the user's own dictation, with guard) fits the acceptable-use requirements. Before distribution, re-read the Apple pages that could not be fetched (documentation, rest of the PLA).
