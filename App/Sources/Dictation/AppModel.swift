@@ -24,6 +24,8 @@ final class AppModel {
     }
 
     let engines: EngineHub
+    /// Bundled and imported models, and which copy each engine loads (ADR-016).
+    let models: ModelLibrary
     let permissions: Permissions
     let session: DictationSession
     @ObservationIgnored private let capture: any AudioCapture
@@ -109,6 +111,7 @@ final class AppModel {
     init(
         defaults: UserDefaults = .standard,
         engines: EngineHub? = nil,
+        models: ModelLibrary? = nil,
         permissions: Permissions? = nil,
         capture: (any AudioCapture)? = nil,
         inserter: (any TextInserter)? = nil,
@@ -120,7 +123,9 @@ final class AppModel {
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil
     ) {
         self.defaults = defaults
-        self.engines = engines ?? EngineHub()
+        let models = models ?? ModelLibrary(defaults: defaults)
+        self.models = models
+        self.engines = engines ?? EngineHub(modelRoots: models.activeRoots)
         self.permissions = permissions ?? Permissions()
         let mode = HotkeyMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .holdToTalk
         hotkeyMode = mode
@@ -143,6 +148,7 @@ final class AppModel {
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
+        models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
     }
 
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
@@ -180,8 +186,19 @@ final class AppModel {
             if speechModelNeedsSetup { openSetupIfNeeded() }
         }
         // Parakeet's first load takes up to 20 s; dictation works without it meanwhile. Not
-        // loaded at all while Settings says Apple only.
-        if speechMode == .parakeet { Task { await engines.prepareRefinement() } }
+        // loaded at all while Settings says Apple only. An imported model whose files changed
+        // since it was checked is re-checked first (ADR-016); usually there is none.
+        Task {
+            await models.checkChangedCopies()
+            if speechMode == .parakeet { await engines.prepareRefinement() }
+        }
+    }
+
+    /// An imported model was chosen, imported, removed or re-checked: load from the new place
+    /// (ADR-016). A dictation already running keeps its models.
+    func modelRootsChanged(_ roots: EngineHub.ModelRoots) {
+        guard engines.useModelRoots(roots), launched, speechMode == .parakeet else { return }
+        Task { await engines.prepareRefinement() }
     }
 
     var isDictating: Bool { session.phase == .listening }

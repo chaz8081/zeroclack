@@ -114,6 +114,7 @@ private struct SpeechSettings: View {
                 }
                 Note("Applies from the next dictation. Both run on this Mac.")
             }
+            ModelsSection(models: model.models)
         }
         .formStyle(.grouped)
     }

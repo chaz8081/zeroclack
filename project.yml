@@ -26,6 +26,11 @@ targets:
         buildPhase: resources
       - path: PRIVACY.md
         buildPhase: resources
+      # The import manifest (ADR-016): the same files as Tools/models, checked by check-privacy.sh.
+      - path: Tools/models/models.sha256
+        buildPhase: resources
+      - path: Tools/models/models.json
+        buildPhase: resources
       - path: build/ModelsStaging/Models
         type: folder
         buildPhase: resources
