@@ -286,8 +286,10 @@ final class AppModel {
     }
 
     func startDictation() {
-        // Only what starting needs, until the microphone is on: audio before that is lost.
-        permissions.refreshMicrophone()
+        // Audio before the microphone starts is lost, so a grant already known is trusted here
+        // and re-read once the microphone is on (each read takes about 16 ms, ADR-012).
+        let knownGranted = permissions.microphone == .granted
+        if !knownGranted { permissions.refreshMicrophone() }
         guard permissions.microphone == .granted else {
             showSetup()
             return
@@ -319,6 +321,20 @@ final class AppModel {
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
+        if knownGranted { recheckMicrophoneAccess() }
+    }
+
+    /// Microphone access can be turned off in System Settings at any time; macOS then gives
+    /// zclack silence. Ends such a dictation (there is nothing to insert) and says why. The next
+    /// hotkey press opens setup.
+    private func recheckMicrophoneAccess() {
+        permissions.refreshMicrophone()
+        guard permissions.microphone != .granted else { return }
+        Task {
+            _ = await session.stop()
+            present(.notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."),
+                    hideAfter: .seconds(5))
+        }
     }
 
     func stopDictation() async {
