@@ -184,6 +184,14 @@ expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard writ
 expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
   env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
 
+for dir in synced-history cloudkit-import; do cp -R "$ROOT/App/Sources" "$WORK/$dir"; done
+sed -i '' 's|cloudKitDatabase: \.none|cloudKitDatabase: .automatic|' "$WORK/synced-history/History/HistoryStore.swift"
+printf '\nimport CloudKit\n' >>"$WORK/cloudkit-import/History/HistoryStore.swift"
+expect_fail "history store without CloudKit off" "ModelConfiguration without cloudKitDatabase: .none: History/HistoryStore.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/synced-history" "$PRIVACY" "$APP"
+expect_fail "a source imports CloudKit" "CloudKit imported: History/HistoryStore.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/cloudkit-import" "$PRIVACY" "$APP"
+
 sed 's/productName = AppleIntelligenceEngine;/productName = ZclackCore;/' "$PBXPROJ" >"$WORK/missing-ai.pbxproj"
 expect_fail "Apple Intelligence product missing from the project" "expected package product: AppleIntelligenceEngine" \
   env ZCLACK_PBXPROJ="$WORK/missing-ai.pbxproj" "$PRIVACY" "$APP"

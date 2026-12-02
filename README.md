@@ -2,7 +2,7 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey). History and model import are next.
+Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey, opt-in local history). Model import is next.
 
 ## How it works
 
@@ -56,7 +56,8 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
    - **General:** click the hotkey, then press the new shortcut. It needs ⌃, ⌥ or ⌘ (or is a function key on its own), and ⌘ alone with V, C, X, Z, A, Q or W is refused (zclack pastes with ⌘V); Esc cancels and **Reset to ⌃⌥Space** goes back to the default. If another app already uses the shortcut, zclack keeps the old one and says so. Also hold-to-talk or press-to-toggle.
    - **Cleanup:** the same two toggles as the menu, with whether Apple Intelligence is available.
    - **Speech:** **Parakeet (best accuracy)**, the default, or **Apple only (fastest)**: Apple's recognizer alone, with no Parakeet refinement and no AI cleanup. Applies from the next dictation.
-   - **Privacy:** opens the privacy notice and the acknowledgements. History is off; it doesn't exist yet.
+   - **Privacy:** **Save history** and **Also save audio**, both off by default, and **Delete All History…**; also opens the privacy notice and the acknowledgements. Turning history off asks whether to keep or delete what was saved.
+6. With history on, **History…** in the menu lists your dictations, newest first, with search, Copy and Delete (and Play and Delete Audio for entries with audio). History stays on this Mac, is never synced or backed up, and never records which app you dictated into. See `PRIVACY.md`.
 
 ## Stable local signing
 

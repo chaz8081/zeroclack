@@ -44,12 +44,14 @@ How the order was set: problems that make daily dictation unreliable come first.
 
 ## P3: Features
 
-8. **History (opt-in).** Spec §5.1:
-   - off by default;
-   - local SwiftData store, CloudKit off, excluded from backup;
-   - per-entry delete and delete-all;
-   - audio kept only behind a separate switch.
-   - PRIVACY.md describes this as planned.
+8. ~~**History (opt-in).**~~ Done 2026-12-02 (ADR-015): Settings → Privacy has **Save history** and **Also save audio** (both off) and **Delete All History…**; the menu's **History…** window lists, searches, copies, plays and deletes. SwiftData store in `Application Support/History.noindex` (CloudKit off, excluded from backup and Spotlight); PRIVACY.md describes exactly what is kept. Still to try by hand:
+   - Fresh install (or history never turned on): no **History…** in the menu, and no `History.noindex` folder in `~/Library/Containers/dev.zclack.app/Data/Library/Application Support`.
+   - Turn on **Save history**, dictate twice (once pasted, once with Accessibility off so it is copied): **History…** appears and lists both, newest first, with "pasted" and "copied". Search narrows the list. Copy puts the text on the clipboard.
+   - `tmutil isexcluded <that folder>` prints `[Excluded]`; `mdfind -onlyin <that folder> <a dictated word>` finds nothing.
+   - Turn on **Also save audio**, dictate: the entry has Play; it plays the dictation; **Delete Audio** removes Play and the `.wav` file in `Audio/`. The microphone indicator behaves exactly as with audio off.
+   - Delete one entry: it and its `.wav` disappear at once. **Delete All…** (window or Settings): the folder is gone.
+   - With entries saved, turn off **Save history**: the Keep/Delete question appears. Keep: entries stay, **History…** stays in the menu, new dictations are not saved, **Also save audio** is off. Turn it on and off again and choose Delete: the folder is gone and **History…** leaves the menu.
+   - Quit and relaunch with history on: entries are still there.
 9. **Model import.** Spec §3.6: imported model files are copied into Application Support and checked against a shipped SHA-256 manifest; unknown or mismatched files are refused. Needs a decision on which models are worth offering.
 
 ## P4: Measurement
