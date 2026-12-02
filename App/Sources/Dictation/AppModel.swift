@@ -54,8 +54,8 @@ final class AppModel {
     var aiCleanup: Bool {
         didSet {
             defaults.set(aiCleanup, forKey: Self.aiCleanupKey)
-            // Turned on: load Apple Intelligence's model now, if it is available.
-            if aiCleanup, !oldValue { engines.checkAICleanup(prewarm: true) }
+            // Turned on: load Apple Intelligence's model now, if it is available and will be used.
+            if aiCleanup, !oldValue, speechMode == .parakeet { engines.checkAICleanup(prewarm: true) }
         }
     }
 
@@ -69,8 +69,11 @@ final class AppModel {
     var speechMode: SpeechMode {
         didSet {
             defaults.set(speechMode.rawValue, forKey: Self.speechModeKey)
-            // Switched back to Parakeet after launching without it: load it now.
-            if speechMode == .parakeet, launched { Task { await engines.prepareRefinement() } }
+            guard speechMode == .parakeet, oldValue != .parakeet else { return }
+            // Switched back to Parakeet: load it now (after launch), and Apple Intelligence's
+            // model if AI cleanup is on. Apple only uses neither (ADR-014).
+            if launched { Task { await engines.prepareRefinement() } }
+            if aiCleanup { engines.checkAICleanup(prewarm: true) }
         }
     }
 
@@ -90,6 +93,7 @@ final class AppModel {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var inputSourceObserver: (any NSObjectProtocol)?
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -149,8 +153,14 @@ final class AppModel {
                 self?.permissions.refresh()
                 self?.engines.checkAICleanup(prewarm: false)
                 self?.prepareMicrophone() // microphone access may have just been granted
-                self?.refreshShortcutDisplay() // the keyboard layout may have changed
+                self?.retryHotkeyIfNeeded() // the app that held it may have let go
             }
+        }
+        // The shortcut's name follows the keyboard layout (ADR-014).
+        inputSourceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.inputSourceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshShortcutDisplay() }
         }
         permissions.refresh()
         prepareMicrophone()
@@ -272,11 +282,17 @@ final class AppModel {
 
     /// Makes `new` the hotkey: registers it (if the hotkey is active), stores it, and re-checks
     /// macOS's own shortcuts. A shortcut that can't be used, or that another app holds, is
-    /// refused with `shortcutMessage`, and the working hotkey stays.
+    /// refused with `shortcutMessage`, and the working hotkey stays. Refused while dictating:
+    /// the dictation's hotkey release would be lost.
     @discardableResult
     func changeShortcut(_ new: HotkeyCenter.Shortcut) -> Bool {
         isRecordingShortcut = false
-        if let problem = new.problem {
+        guard session.phase == .idle else {
+            shortcutMessage = "Finish the dictation first, then change the hotkey."
+            registerCurrentShortcut()
+            return false
+        }
+        if let problem = new.problem(reserved: .current()) {
             shortcutMessage = problem.message
             registerCurrentShortcut()
             return false
@@ -285,8 +301,10 @@ final class AppModel {
             do {
                 try hotkeys.register(new)
             } catch {
-                shortcutMessage = "\(Self.display(new)): \(error) Still using \(shortcutDisplay)."
                 registerCurrentShortcut() // turned off while recording
+                let current = hotkeys.isRegistered
+                    ? "Still using \(shortcutDisplay)." : "No hotkey is active; choose another shortcut."
+                shortcutMessage = "\(Self.display(new)): \(error) \(current)"
                 return false
             }
             hotkeyError = nil
@@ -331,6 +349,14 @@ final class AppModel {
         }
     }
 
+    /// Registers the hotkey again if it failed before (zclack became active): the app that held
+    /// it may have let go.
+    func retryHotkeyIfNeeded() {
+        guard hotkeyActive, hotkeyError != nil, !isRecordingShortcut else { return }
+        registerCurrentShortcut()
+        if hotkeyError == nil { checkSystemShortcutConflict() }
+    }
+
     private func registerCurrentShortcut() {
         guard hotkeyActive else { return }
         do {
@@ -372,8 +398,11 @@ final class AppModel {
               let code = UInt32(exactly: keyCode), let mask = UInt32(exactly: modifiers)
         else { return .defaultDictation }
         let shortcut = HotkeyCenter.Shortcut(keyCode: code, modifiers: mask & HotkeyCenter.relevantModifiers)
-        return shortcut.problem == nil ? shortcut : .defaultDictation
+        return shortcut.problem(reserved: .current()) == nil ? shortcut : .defaultDictation
     }
+
+    /// Posted by macOS when the keyboard input source changes.
+    private static let inputSourceChanged = Notification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged")
 
     func showSetup() {
         if setupWindow == nil { setupWindow = SetupWindowController(model: self) }
@@ -383,7 +412,12 @@ final class AppModel {
     func recheck() {
         permissions.refresh()
         checkAICleanup()
-        Task { await engines.prepare() }
+        // Apple only: Parakeet is not loaded (ADR-014).
+        if speechMode == .parakeet {
+            Task { await engines.prepare() }
+        } else {
+            Task { await engines.prepareSpeechModel() }
+        }
     }
 
     /// Launch argument that makes the new instance reopen the setup window.
@@ -420,9 +454,9 @@ final class AppModel {
     }
 
     /// Re-reads Apple Intelligence's availability (launch, Check Again). Loads its model only
-    /// when AI cleanup is on.
+    /// when AI cleanup is on and Parakeet refines (Apple only never uses it).
     func checkAICleanup() {
-        engines.checkAICleanup(prewarm: aiCleanup)
+        engines.checkAICleanup(prewarm: aiCleanup && speechMode == .parakeet)
     }
 
     /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010). Re-reads
@@ -449,6 +483,9 @@ final class AppModel {
     }
 
     func startDictation() {
+        // Started from the menu while Settings records a shortcut: the hotkey must work again,
+        // or it couldn't stop this dictation.
+        cancelRecordingShortcut()
         // Audio before the microphone starts is lost, so a grant already known is trusted here
         // and re-read once the microphone is on (each read takes about 16 ms, ADR-012).
         let knownGranted = permissions.microphone == .granted

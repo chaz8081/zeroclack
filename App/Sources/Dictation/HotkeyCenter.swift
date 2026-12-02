@@ -59,6 +59,9 @@ final class HotkeyCenter {
         registered = shortcut
     }
 
+    /// A hotkey is registered now.
+    var isRegistered: Bool { hotKeyRef != nil }
+
     func unregister() {
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)

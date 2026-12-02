@@ -6,11 +6,58 @@ extension HotkeyCenter.Shortcut {
     enum Problem: Equatable {
         /// No ⌃, ⌥ or ⌘ on a key that types something: the hotkey would take that key from every app.
         case needsModifier
+        /// ⌘ and the key that types "v": zclack's own paste would press the hotkey.
+        case pasteKey
+        /// ⌘ alone with the key for c, x, z, a, q or w: every app's editing and window shortcuts.
+        case standardCommand
 
         var message: String {
             switch self {
             case .needsModifier: "Use at least one of ⌃, ⌥ or ⌘, or a function key (F1–F20)."
+            case .pasteKey: "zclack pastes with ⌘V, so ⌘V can't be its hotkey. Add ⌃, ⌥ or ⇧, or choose another key."
+            case .standardCommand:
+                "⌘C, ⌘X, ⌘Z, ⌘A, ⌘Q and ⌘W are every app's shortcuts. Add ⌃, ⌥ or ⇧, or choose another key."
             }
+        }
+    }
+
+    /// The keys that ⌘ alone must not take, as key codes under a keyboard layout.
+    struct ReservedKeys: Equatable, Sendable {
+        /// The key that types "v": the one `PasteKey` presses with ⌘.
+        var paste: UInt32
+        /// The keys that type c, x, z, a, q and w.
+        var standard: Set<UInt32>
+
+        static let us = ReservedKeys(
+            paste: UInt32(kVK_ANSI_V),
+            standard: Set([kVK_ANSI_C, kVK_ANSI_X, kVK_ANSI_Z, kVK_ANSI_A, kVK_ANSI_Q, kVK_ANSI_W].map { UInt32($0) }))
+
+        /// The reserved keys under `layoutData` (`UCKeyboardLayout` bytes), found the way
+        /// `PasteKey` finds ⌘V's key; US keys for characters the layout doesn't type, or without one.
+        init(layoutData: Data?) {
+            let us = Self.us
+            guard let layoutData else {
+                self = us
+                return
+            }
+            func key(_ character: Character, _ fallback: Int) -> UInt32 {
+                PasteKey.virtualKey(forCharacter: character, layoutData: layoutData).map { UInt32($0) } ?? UInt32(fallback)
+            }
+            self.init(
+                paste: key("v", kVK_ANSI_V),
+                standard: [key("c", kVK_ANSI_C), key("x", kVK_ANSI_X), key("z", kVK_ANSI_Z),
+                           key("a", kVK_ANSI_A), key("q", kVK_ANSI_Q), key("w", kVK_ANSI_W)])
+        }
+
+        init(paste: UInt32, standard: Set<UInt32>) {
+            self.paste = paste
+            self.standard = standard
+        }
+
+        /// Under the current keyboard layout. TIS calls belong on the main thread.
+        @MainActor
+        static func current() -> ReservedKeys {
+            ReservedKeys(layoutData: PasteKey.currentLayoutData())
         }
     }
 
@@ -25,10 +72,18 @@ extension HotkeyCenter.Shortcut {
         return modifiers
     }
 
+    /// Why this can't be zclack's hotkey on a US layout, or nil if it can. The app passes the
+    /// current layout's keys to `problem(reserved:)`.
+    var problem: Problem? { problem(reserved: .us) }
+
     /// Why this can't be zclack's hotkey, or nil if it can.
-    var problem: Problem? {
+    func problem(reserved: ReservedKeys) -> Problem? {
         let required = UInt32(controlKey | optionKey | cmdKey)
         if modifiers & required == 0, !Self.functionKeys.contains(Int(keyCode)) { return .needsModifier }
+        if modifiers == UInt32(cmdKey) {
+            if keyCode == reserved.paste { return .pasteKey }
+            if reserved.standard.contains(keyCode) { return .standardCommand }
+        }
         return nil
     }
 
@@ -124,11 +179,13 @@ enum ShortcutRecording {
         case rejected(String)
     }
 
-    static func outcome(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Outcome {
+    static func outcome(
+        keyCode: UInt16, flags: NSEvent.ModifierFlags, reserved: HotkeyCenter.Shortcut.ReservedKeys = .us
+    ) -> Outcome {
         let shortcut = HotkeyCenter.Shortcut(
             keyCode: UInt32(keyCode), modifiers: HotkeyCenter.Shortcut.carbonModifiers(from: flags))
         if Int(keyCode) == kVK_Escape, shortcut.modifiers == 0 { return .cancel }
-        if let problem = shortcut.problem { return .rejected(problem.message) }
+        if let problem = shortcut.problem(reserved: reserved) { return .rejected(problem.message) }
         return .record(shortcut)
     }
 
