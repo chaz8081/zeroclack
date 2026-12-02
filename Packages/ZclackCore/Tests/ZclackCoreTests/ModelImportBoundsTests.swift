@@ -124,8 +124,12 @@ import Testing
     }
 }
 
-/// Hashing a large file keeps memory at about one chunk (ADR-016 review).
-@Suite struct ModelFilesMemoryTests {
+/// Hashing a large file keeps memory at about one chunk (ADR-016 review). The footprint is
+/// process-wide, so other tests running in parallel skew it, and 200 MiB of reading slows the
+/// timing tests: run it alone with `ZCLACK_MEMORY_TEST=1 xcrun swift test --filter ModelFilesMemoryTests`.
+/// Measured 2026-12-02: about 1 MiB of growth with the pool per chunk, 200 MiB without it.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["ZCLACK_MEMORY_TEST"] == "1"))
+struct ModelFilesMemoryTests {
     private static func footprint() -> Int64 {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -152,5 +156,6 @@ import Testing
         #expect(hash.count == 64)
         // Without a pool per chunk, each 1 MiB chunk stays alive until the thread's pool drains.
         #expect(growth < 64 << 20, "footprint grew by \(growth >> 20) MiB while hashing 200 MiB")
+        print("ModelFilesMemoryTests: footprint grew by \(growth >> 10) KiB while hashing 200 MiB")
     }
 }
