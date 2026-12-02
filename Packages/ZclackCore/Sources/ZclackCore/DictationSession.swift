@@ -66,8 +66,16 @@ public struct DictationResult: Sendable, Equatable {
     /// engine ending the dictation).
     public var duration: Duration
     /// The dictation's 16 kHz mono samples, only when the session was started with
-    /// `keepingAudio` (opt-in history audio, ADR-015); nil otherwise.
+    /// `keepingAudio` (opt-in history audio, ADR-015); nil otherwise. Only the result handed out
+    /// by `stop()` or `onUnexpectedEnd` carries it; the session's `lastResult` never does.
     public var audio: [Float]?
+
+    /// The same result without its audio, for anything kept after the dictation.
+    public var withoutAudio: DictationResult {
+        var copy = self
+        copy.audio = nil
+        return copy
+    }
 
     public init(
         text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?,
@@ -305,7 +313,7 @@ public final class DictationSession {
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil,
             interruption: interruption, duration: listened, audio: keeper?.value)
-        lastResult = result
+        lastResult = result.withoutAudio
         phase = runFinished ? .idle : .draining
         return result
     }
@@ -381,7 +389,7 @@ public final class DictationSession {
                 duration: listened,
                 audio: audio
             )
-            lastResult = result
+            lastResult = result.withoutAudio
             phase = .idle
             onUnexpectedEnd?(result)
         case .draining:

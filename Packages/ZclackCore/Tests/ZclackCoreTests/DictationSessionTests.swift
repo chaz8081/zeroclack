@@ -468,14 +468,15 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
     }
 
     @Test func rulesApplyAtOnceAndTheModelRefinesLater() async throws {
-        let model = ScriptedCleaner(delay: .milliseconds(400)) { $0.replacingOccurrences(of: "go.", with: "go now.") }
+        // The model takes 1 s; the rules text must show well before that, even on a loaded machine.
+        let model = ScriptedCleaner(delay: .seconds(1)) { $0.replacingOccurrences(of: "go.", with: "go now.") }
         let session = session()
         session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we should go.", 0, 1)]),
-                      cleanup: CleanupPipeline(rules: true, model: model))
+                      cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(2)))
         let sent = ContinuousClock.now
         capture.send()
         #expect(await eventually { session.snapshot.text == "So we should go." })
-        #expect(ContinuousClock.now - sent < .milliseconds(300)) // did not wait for the model
+        #expect(ContinuousClock.now - sent < .milliseconds(800)) // did not wait for the model
         #expect(await eventually { session.snapshot.text == "So we should go now." })
         let result = try #require(await session.stop())
         #expect(result.text == "So we should go now.")
@@ -760,6 +761,9 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.audio?.count == 4800)
         #expect(result.text == "Hello.")
         #expect(capture.starts == 1) // no extra capture
+        // Only the returned result carries the audio: the session doesn't hold on to it.
+        #expect(session.lastResult?.audio == nil)
+        #expect(session.lastResult?.text == "Hello.")
     }
 
     @Test func eachDictationKeepsOnlyItsOwnAudio() async throws {
@@ -784,6 +788,17 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         capture.interrupt(.inputLost)
         #expect(await eventually { ended != nil })
         #expect(ended?.audio?.count == 3200)
+        #expect(session.lastResult?.audio == nil)
+    }
+
+    @Test func anEngineFailureHandsOverTheAudioWithoutKeepingIt() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("Hello", 0, 1)], failAfterAtEnd: true), keepingAudio: true)
+        #expect(await eventually { ended != nil })
+        #expect(ended?.audio != nil)
+        #expect(session.lastResult?.audio == nil)
     }
 
     @Test func durationIsTheListeningTime() async throws {
