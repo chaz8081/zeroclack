@@ -164,7 +164,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         microphone: Permissions.Microphone = .granted,
         accessibility: Bool = true,
         stopDeadline: Duration = .milliseconds(1500),
-        systemConflict: @escaping @MainActor (HotkeyCenter.Shortcut) -> Bool = { _ in false }
+        systemConflict: @escaping @MainActor (HotkeyCenter.Shortcut) -> Bool = { _ in false },
+        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
@@ -179,7 +180,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             makeRecognizer: { _, _ in recognizer },
             makePanel: { _ in panel },
             makeAICleaner: { EchoCleaner() },
-            systemShortcutConflict: systemConflict
+            systemShortcutConflict: systemConflict,
+            reservedKeys: reservedKeys
         )
     }
 
@@ -869,6 +871,28 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.retryHotkeyIfNeeded() // zclack became active
         #expect(model.hotkeyError == nil)
         #expect(!isFree(held))
+    }
+}
+
+extension AppModelTests {
+    @Test func aLayoutChangeThatMakesTheHotkeyReservedWarns() {
+        let dvorak = HotkeyCenter.Shortcut.ReservedKeys(paste: UInt32(kVK_ANSI_Period), standard: [])
+        /// The current layout's reserved keys, switched by the test.
+        @MainActor final class Layout { var keys = HotkeyCenter.Shortcut.ReservedKeys.us }
+        let layout = Layout()
+        let model = makeModel(reservedKeys: { layout.keys })
+        let commandPeriod = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey))
+        #expect(model.changeShortcut(commandPeriod)) // ⌘. on a US layout
+        #expect(model.hotkeyWarning == nil)
+
+        layout.keys = dvorak // that key now types "v": the hotkey is ⌘V
+        model.inputSourceChanged()
+        #expect(model.shortcut == commandPeriod) // never changed behind the user's back
+        #expect(model.hotkeyWarning?.contains("pick another in Settings") == true)
+
+        layout.keys = .us
+        model.inputSourceChanged()
+        #expect(model.hotkeyWarning == nil)
     }
 }
 
