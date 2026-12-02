@@ -14,17 +14,19 @@
 #
 # Usage: check-licenses.sh [licenses-file]
 # Test overrides: ZCLACK_RESOLVED_FILES (colon-separated list of Package.resolved files; set to
-# an empty string for none) and ZCLACK_WORKSPACE_STATE (path to workspace-state.json).
+# an empty string for none), ZCLACK_WORKSPACE_STATE (path to workspace-state.json) and
+# ZCLACK_MODELS_IDENTITIES (models.json, the importable models; each needs a register row).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LICENSES="${1:-$ROOT/THIRD_PARTY_LICENSES.md}"
 WORKSPACE_STATE="${ZCLACK_WORKSPACE_STATE:-$ROOT/build/DerivedData/SourcePackages/workspace-state.json}"
+IDENTITIES="${ZCLACK_MODELS_IDENTITIES:-$ROOT/Tools/models/models.json}"
 if [[ -n "${ZCLACK_RESOLVED_FILES+set}" ]]; then RESOLVED_OVERRIDE=1; else RESOLVED_OVERRIDE=0; fi
 
-python3 -I - "$ROOT" "$LICENSES" "$WORKSPACE_STATE" "$RESOLVED_OVERRIDE" "${ZCLACK_RESOLVED_FILES:-}" <<'PY'
+python3 -I - "$ROOT" "$LICENSES" "$WORKSPACE_STATE" "$RESOLVED_OVERRIDE" "${ZCLACK_RESOLVED_FILES:-}" "$IDENTITIES" <<'PY'
 import json, os, re, sys
 
-root, licenses_path, workspace_state, override, override_list = sys.argv[1:6]
+root, licenses_path, workspace_state, override, override_list, identities_path = sys.argv[1:7]
 failed = False
 
 def fail(msg):
@@ -137,6 +139,29 @@ for url in sorted(packages):
         print(f"PASS  {url} (from {origins})")
     else:
         fail(f"{url} has no row in {os.path.basename(licenses_path)} (from {origins})")
+
+# Importable models (ADR-016): every model in models.json needs a register row whose Component
+# starts with its display name and whose License column names its license. Adding a model to the
+# import manifest therefore needs a register row too (and, per ADR-016, the owner's approval).
+rows = [[c.strip() for c in line.strip().strip("|").split("|")]
+        for line in lines if line.lstrip().startswith("|")]
+try:
+    models = json.load(open(identities_path, encoding="utf-8"))["models"]
+    assert isinstance(models, list) and models
+except Exception as e:
+    fail(f"cannot read the model list {identities_path}: {e}"); models = []
+for model in models:
+    name, lic = str(model.get("displayName", "")).strip(), str(model.get("license", "")).strip()
+    if not name or not lic:
+        fail(f"model {model.get('id')!r} in models.json has no displayName or license"); continue
+    matches = [r for r in rows if len(r) >= 4 and r[0].startswith(name)]
+    if not matches:
+        fail(f"importable model {name} has no row in {os.path.basename(licenses_path)}"); continue
+    pattern = r"(?<![\w.-])" + re.escape(lic) + r"(?![\w.-])"
+    if any(re.search(pattern, r[3]) for r in matches):
+        print(f"PASS  importable model {name} is registered under {lic}")
+    else:
+        fail(f"importable model {name}: register row does not name its license {lic}")
 
 sys.exit(1 if failed else 0)
 PY

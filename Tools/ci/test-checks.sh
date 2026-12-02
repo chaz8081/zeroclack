@@ -75,6 +75,19 @@ expect_fail "non-allowlisted key (disable-library-validation)" "not allowed: com
 resign_with GetTaskAllow "Add :com.apple.security.get-task-allow bool true"
 expect_fail "get-task-allow entitlement" "not allowed: com.apple.security.get-task-allow" "$PRIVACY" "$WORK/GetTaskAllow.app"
 
+# Model import may read the folder the user picks, nothing more (ADR-016).
+resign_with UserSelectedRW "Add :com.apple.security.files.user-selected.read-write bool true"
+expect_fail "user-selected read-write file access" "not allowed: com.apple.security.files.user-selected.read-write" "$PRIVACY" "$WORK/UserSelectedRW.app"
+
+resign_with Bookmarks "Add :com.apple.security.files.bookmarks.app-scope bool true"
+expect_fail "security-scoped bookmarks" "not allowed: com.apple.security.files.bookmarks.app-scope" "$PRIVACY" "$WORK/Bookmarks.app"
+
+resign_with Downloads "Add :com.apple.security.files.downloads.read-only bool true"
+expect_fail "Downloads folder access" "not allowed: com.apple.security.files.downloads.read-only" "$PRIVACY" "$WORK/Downloads.app"
+
+resign_with UserSelectedFalse "Set :com.apple.security.files.user-selected.read-only false"
+expect_fail "user-selected read-only set to false" "com.apple.security.files.user-selected.read-only must be true" "$PRIVACY" "$WORK/UserSelectedFalse.app"
+
 resign_with NoSandbox "Delete :com.apple.security.app-sandbox"
 expect_fail "sandbox removed" "com.apple.security.app-sandbox must be true" "$PRIVACY" "$WORK/NoSandbox.app"
 
@@ -300,6 +313,42 @@ expect_fail "bundled models removed" "bundled models missing" "$PRIVACY" "$WORK/
 printf '' >"$WORK/empty.sha256"
 expect_fail "empty model manifest" "model manifest missing or empty" env ZCLACK_MODELS_MANIFEST="$WORK/empty.sha256" "$PRIVACY" "$APP"
 
+echo "--- privacy: import manifest"
+copy_app ImportManifestAltered
+echo "0000000000000000000000000000000000000000000000000000000000000000  Models/other-model/weights.bin" \
+  >>"$WORK/ImportManifestAltered.app/Contents/Resources/models.sha256"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ImportManifestAltered.app"
+expect_fail "import checksums in the app differ from Tools/models" "import manifest in the app differs from Tools/models/models.sha256" \
+  "$PRIVACY" "$WORK/ImportManifestAltered.app"
+copy_app ImportIdentitiesMissing
+rm "$WORK/ImportIdentitiesMissing.app/Contents/Resources/models.json"
+sign --options runtime --entitlements "$WORK/base.entitlements" "$WORK/ImportIdentitiesMissing.app"
+expect_fail "model identities missing from the app" "import manifest missing from the app: Contents/Resources/models.json" \
+  "$PRIVACY" "$WORK/ImportIdentitiesMissing.app"
+sed 's/"Silero VAD"/"Silero VAD 2"/' "$ROOT/Tools/models/models.json" >"$WORK/renamed-models.json"
+expect_fail "published model identities differ from the app's" "import manifest in the app differs from .*models.json" \
+  env ZCLACK_MODELS_IDENTITIES="$WORK/renamed-models.json" "$PRIVACY" "$APP"
+
+echo "--- licenses: importable models"
+grep -v "Silero VAD weights" "$REGISTER" >"$WORK/no-silero.md"
+expect_fail "importable model without a register row" "importable model Silero VAD has no row" "$LICENSES" "$WORK/no-silero.md"
+python3 -I - "$ROOT/Tools/models/models.json" "$WORK/extra-model.json" "$WORK/wrong-license.json" <<'PY'
+import json, sys
+models = json.load(open(sys.argv[1]))
+extra = json.loads(json.dumps(models))
+extra["models"].append({"id": "whisper-large-v3", "displayName": "Whisper Large v3", "role": "speech", "license": "MIT"})
+json.dump(extra, open(sys.argv[2], "w"))
+wrong = json.loads(json.dumps(models))
+for m in wrong["models"]:
+    if m["id"] == "silero-vad":
+        m["license"] = "Apache-2.0"
+json.dump(wrong, open(sys.argv[3], "w"))
+PY
+expect_fail "unregistered model added to the import manifest" "importable model Whisper Large v3 has no row" \
+  env ZCLACK_MODELS_IDENTITIES="$WORK/extra-model.json" "$LICENSES"
+expect_fail "importable model registered under another license" "register row does not name its license Apache-2.0" \
+  env ZCLACK_MODELS_IDENTITIES="$WORK/wrong-license.json" "$LICENSES"
+
 echo "--- model staging"
 STAGE="$ROOT/Tools/models/stage-models.sh"
 MODEL_SRC="${ZCLACK_MODELS:-$HOME/Library/Application Support/zclack-spike}"
@@ -332,5 +381,7 @@ expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVA
 expect_pass "clean app does not reference Private Cloud Compute" "does not reference Private Cloud Compute" "$PRIVACY" "$APP"
 expect_pass "clean app's bundled models match the manifest" "bundled models match" "$PRIVACY" "$APP"
 expect_pass "real inputs pass the license check" "github.com/fluidinference/fluidaudio" "$LICENSES"
+expect_pass "importable models are registered" "importable model Parakeet TDT 0.6B v3 is registered under CC-BY-4.0" "$LICENSES"
+expect_pass "clean app's import manifest matches Tools/models" "import manifest in the app matches Tools/models" "$PRIVACY" "$APP"
 
 exit $FAIL

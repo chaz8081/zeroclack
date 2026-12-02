@@ -5,6 +5,7 @@
 # build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
 # Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256),
+# ZCLACK_MODELS_IDENTITIES (models.json),
 # ZCLACK_CLOUD_SCAN_ROOTS (space-separated source directories scanned for Private Cloud Compute;
 # each must exist and be readable).
 set -euo pipefail
@@ -35,8 +36,10 @@ if codesign --verify --strict "$APP" 2>"$WORK/verify.err"; then pass "code signa
 else cat "$WORK/verify.err"; fail "code signature invalid"; fi
 
 # Entitlements are an allowlist: exactly these keys, each true. Any other key fails,
-# including network.client/server, temporary exceptions and get-task-allow.
-ALLOWED_ENTITLEMENTS="com.apple.security.app-sandbox com.apple.security.device.audio-input"
+# including network.client/server, temporary exceptions, get-task-allow, read-write file access
+# and security-scoped bookmarks. user-selected.read-only lets zclack read the one folder the user
+# picks in Settings › Speech › Import Model… (ADR-016); it grants no network or write access.
+ALLOWED_ENTITLEMENTS="com.apple.security.app-sandbox com.apple.security.device.audio-input com.apple.security.files.user-selected.read-only"
 for arch in $ARCHS; do
   ENT="$WORK/entitlements-$arch.plist"
   if ! codesign -d --arch "$arch" --entitlements - --xml "$APP" >"$ENT" 2>"$WORK/codesign.err"; then
@@ -243,6 +246,23 @@ else
     fail "bundled model hash mismatch"
   fi
 fi
+
+# Import manifest (ADR-016): the app checks imported models against Contents/Resources/models.sha256
+# and models.json, which must be the published Tools/models files byte for byte, so the app can
+# import only the models listed there.
+IDENTITIES="${ZCLACK_MODELS_IDENTITIES:-$ROOT/Tools/models/models.json}"
+IMPORT_OK=1
+for pair in "models.sha256|$MODELS_MANIFEST" "models.json|$IDENTITIES"; do
+  name="${pair%%|*}"; published="${pair#*|}"
+  if [[ ! -f "$RES/$name" ]]; then
+    fail "import manifest missing from the app: Contents/Resources/$name"; IMPORT_OK=0
+  elif [[ ! -f "$published" ]]; then
+    fail "published import manifest missing: $published"; IMPORT_OK=0
+  elif ! cmp -s "$RES/$name" "$published"; then
+    fail "import manifest in the app differs from ${published#"$ROOT"/}: Contents/Resources/$name"; IMPORT_OK=0
+  fi
+done
+[[ $IMPORT_OK == 1 ]] && pass "import manifest in the app matches Tools/models (models.sha256, models.json)"
 
 # Offline mode at launch: ZclackApp.init calls AppBootstrap.run(), which calls
 # FluidOffline.enforce(). Each must be a real statement, not inside a comment. The app test
