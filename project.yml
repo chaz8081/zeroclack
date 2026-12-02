@@ -50,6 +50,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.audio-input: true
+        # Read-only access to the folder chosen in Settings › Speech › Import Model… (ADR-016).
+        com.apple.security.files.user-selected.read-only: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.zclack.app
