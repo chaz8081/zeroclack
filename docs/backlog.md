@@ -21,12 +21,16 @@ How the order was set: problems that make daily dictation unreliable come first.
 
 ## P2: Usability
 
-5. **Settings window plus a configurable hotkey.** Spec §5 settings:
-   - model choice;
-   - the cleanup rules and AI switches, which are in the menu today;
-   - hotkey and hotkey mode;
-   - later, history and audio retention.
-   - A shortcut recorder replaces the fixed ⌃⌥Space and warns when the shortcut clashes with a system one (detection exists: `HotkeyCenter.systemShortcutConflict`).
+5. ~~**Settings window plus a configurable hotkey.**~~ Done 2026-12-02 (ADR-014): **Settings…** (⌘,) with General (hotkey recorder, hotkey mode), Cleanup (the menu's two toggles), Speech (Parakeet or Apple only) and Privacy tabs. History and audio retention settings come with item 8. Still to try by hand:
+   - Open Settings from the menu while another app is in front: the window must come to the front. Close it and open it again.
+   - Click the hotkey, press ⌃⌥D: the menu, status line and panel hint show ⌃⌥D, and holding ⌃⌥D dictates. ⌃⌥Space no longer does.
+   - Record the current shortcut again: no dictation starts while recording. Press Esc while recording, and switch to another app while recording: the old hotkey still works afterwards.
+   - Try ⇧A or a bare letter: refused with a message. Try F13 alone: accepted.
+   - Try a shortcut another app holds (if one is at hand): refused, and the old hotkey still works.
+   - Enable a macOS shortcut (System Settings → Keyboard → Keyboard Shortcuts) and record it: the warning appears in Settings and the menu.
+   - Quit and relaunch: the new hotkey is kept. **Reset to ⌃⌥Space** restores the default.
+   - Speech → Apple only: the panel says "Apple only (chosen in Settings)" and text is never refined; relaunch: Parakeet is not loaded (setup window row says it is not used). Back to Parakeet: it loads and refines the next dictation once ready.
+   - Privacy tab: both buttons open their windows.
 6. **Faster confirmation.** Text turns from gray to confirmed about 0.77 s after a pause, because Silero's minimum silence is 0.5 s.
    - Tune it with `zclack-spike run` on the owner recordings, checking word error rate, confirm latency and false splits.
    - Keep the seam fix's gains: false sentence breaks went from 10 to 3.

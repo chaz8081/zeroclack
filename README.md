@@ -2,7 +2,7 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste). History and model import are next.
+Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey). History and model import are next.
 
 ## How it works
 
@@ -48,10 +48,15 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
 ## Using zclack
 
 1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself. On macOS 27 the Accessibility list is System Settings → Privacy & Security → **Device Control and Data Access** (called **Accessibility** on older macOS). **Allow…** adds zclack to that list and shows macOS's prompt; turn zclack on there. If zclack is not listed, click **+** below the list, choose the `Zclack.app` you run (`Tools/ci/build-app.sh` prints its path; Xcode builds are under `build/DerivedData/Build/Products/Debug` or Xcode's own DerivedData folder), and turn it on.
-2. Hold ⌃⌥Space and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS's input-source shortcut also uses ⌃⌥Space, zclack's menu tells you how to turn it off.
+2. Hold the hotkey (⌃⌥Space unless you change it) and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS also uses the hotkey (⌃⌥Space is its "Select next source in Input menu" shortcut), zclack's menu and Settings tell you how to turn that off.
 3. Release to paste the text into the app you were typing in. The menu-bar icon switches between hold-to-talk and press-to-toggle.
    If you switch microphones mid-dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If no microphone is left, or it can't switch, the dictation ends there: the text heard so far is pasted (or copied) and the panel says why.
 4. The menu has two cleanup toggles, both on by default: **Clean Up Text** (the rules) and **AI Cleanup (Apple Intelligence)** (the on-device model; disabled when Apple Intelligence is unavailable on this Mac). After you release and the speech models finish, zclack waits at most 0.8 s for AI cleanup still running; anything later keeps the rules' text.
+5. **Settings…** in the menu (⌘, while the menu is open) has four tabs:
+   - **General:** click the hotkey, then press the new shortcut. It needs ⌃, ⌥ or ⌘ (or is a function key on its own); Esc cancels and **Reset to ⌃⌥Space** goes back to the default. If another app already uses the shortcut, zclack keeps the old one and says so. Also hold-to-talk or press-to-toggle.
+   - **Cleanup:** the same two toggles as the menu, with whether Apple Intelligence is available.
+   - **Speech:** **Parakeet (best accuracy)**, the default, or **Apple only (fastest)**: Apple's recognizer alone, with no Parakeet refinement and no AI cleanup. Applies from the next dictation.
+   - **Privacy:** opens the privacy notice and the acknowledgements. History is off; it doesn't exist yet.
 
 ## Stable local signing
 
