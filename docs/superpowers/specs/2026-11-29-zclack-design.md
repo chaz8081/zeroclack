@@ -179,8 +179,8 @@ or times out leaves the segment at its best available text.
   - Cleanup: cleanup rules on/off, cleanup LLM on/off (same settings as the menu toggles).
   - Speech: model choice, for now Parakeet refinement or Apple only (no pass 2). Imported
     models (§3.6) will join this choice.
-  - Privacy: links to the privacy notice and acknowledgements.
-  - Still to come: history on/off and audio retention on/off (§5.1).
+  - Privacy: history on/off, audio on/off, delete all history (§5.1), and links to the
+    privacy notice and acknowledgements.
 - Acknowledgements view renders `THIRD_PARTY_LICENSES.md`.
 
 ### 5.1 History
@@ -188,6 +188,26 @@ or times out leaves the segment at its best available text.
 Off by default. SwiftData store in Application Support, CloudKit disabled,
 `isExcludedFromBackup = true`. Audio stored only if a separate toggle is on. Per-entry and
 delete-all actions.
+
+Built 2026-12-02 (ADR-015):
+
+- **Switches** (Settings → Privacy): **Save history** (off) and **Also save audio** (off, only
+  available while history is on; turning history off turns it off too). Turning history off with
+  entries saved asks **Keep History** or **Delete History**. **Delete All History…** asks first.
+- **Storage:** one folder, `Application Support/History.noindex` in the sandbox container:
+  `History.store` (SwiftData, `ModelConfiguration(cloudKitDatabase: .none)`, no app group) plus
+  `Audio/<id>.wav`. The folder is `isExcludedFromBackup = true` and kept out of Spotlight (the
+  `.noindex` name and a `.metadata_never_index` file). The store is opened only when history is on
+  or a folder exists. `check-privacy.sh` fails on a `ModelConfiguration` without CloudKit off or
+  an `import CloudKit`.
+- **Per dictation that produced text:** date, final text, outcome (pasted, copied, or kept after
+  an engine failure), duration (microphone on), whether Parakeet refined it and whether AI cleanup
+  was on. Not the target app or window. Text blocked by secure input is never saved.
+- **Audio** (both switches on): `DictationSession.start(keepingAudio:)` copies the chunks the
+  recognizer already receives (no extra capture); written as 16-bit 16 kHz mono WAV.
+- **History window** (menu **History…**, shown while history is on or entries exist): newest
+  first, search, Copy (`writeLocal`), Play/Stop (`AVAudioPlayer`), Delete Audio, Delete, Delete
+  All…. Deletes are immediate (no trash); Delete All and "turn off + Delete" remove the folder.
 
 ### 5.2 Error handling
 

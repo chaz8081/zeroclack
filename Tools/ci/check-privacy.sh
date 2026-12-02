@@ -298,4 +298,37 @@ if ok:
 sys.exit(0 if ok else 1)
 PY
 
+# Saved history never syncs (PRIVACY.md, ADR-015): every SwiftData ModelConfiguration in
+# App/Sources turns CloudKit off explicitly, and no source imports CloudKit.
+python3 -I - "$APP_SOURCES" <<'PY' || FAIL=1
+import os, re, sys
+root = sys.argv[1]
+def code(path):
+    text = open(path, encoding="utf-8").read()
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+ok, configs = True, 0
+for dirpath, _, files in os.walk(root):
+    for name in sorted(files):
+        if not name.endswith(".swift"):
+            continue
+        path = os.path.join(dirpath, name)
+        rel = os.path.relpath(path, root)
+        text = code(path)
+        if re.search(r"^\s*(@preconcurrency\s+)?import\s+CloudKit\b", text, re.M):
+            print(f"FAIL  CloudKit imported: {rel}"); ok = False
+        for m in re.finditer(r"\bModelConfiguration\s*\(", text):
+            depth, i = 1, m.end()
+            while i < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            configs += 1
+            if not re.search(r"\bcloudKitDatabase\s*:\s*\.none\b", text[m.end():i]):
+                line = text.count("\n", 0, m.start()) + 1
+                print(f"FAIL  ModelConfiguration without cloudKitDatabase: .none: {rel}:{line}"); ok = False
+if ok:
+    print(f"PASS  local stores never sync (CloudKit off in {configs} ModelConfiguration, no CloudKit import)")
+sys.exit(0 if ok else 1)
+PY
+
 exit $FAIL

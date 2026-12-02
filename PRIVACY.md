@@ -2,18 +2,18 @@
 
 zclack turns your speech into text on your Mac. Privacy is the point of the app, not a setting.
 
-**Current status (early development):** dictation works. Hold the hotkey (⌃⌥Space unless you change it in Settings), speak, and release to insert the text into the app you are using. History and model import do not exist yet; items marked *(planned)* describe them. This document is updated as each feature is built.
+**Current status (early development):** dictation works. Hold the hotkey (⌃⌥Space unless you change it in Settings), speak, and release to insert the text into the app you are using. History exists and is off unless you turn it on. Model import does not exist yet; items marked *(planned)* describe it. This document is updated as each feature is built.
 
 ## What zclack promises
 
 - **Your audio and text never leave your Mac.** Speech recognition and text cleanup run entirely on this computer.
 - **zclack cannot connect to the internet.** It runs in Apple's App Sandbox without the network permission, so macOS blocks every network connection zclack itself makes. zclack's own code never downloads, uploads, or checks for updates: the model downloader zclack's developers use lives only in the developer tools, and the app you run contains no download routine of zclack's own. One library zclack uses (FluidAudio) contains its own model downloader. zclack switches it off at launch, and the sandbox would block it anyway.
 - **AI cleanup stays on your Mac.** When AI cleanup is on, zclack asks Apple Intelligence's on-device model to tidy each stretch of text. zclack never uses Apple's Private Cloud Compute, so the text isn't sent to Apple's servers, and the privacy check fails the build if any of zclack's code or the app itself references it. Turn it off in the menu or in Settings → Cleanup (**AI Cleanup (Apple Intelligence)**); **Clean Up Text** turns off the rule-based tidy-up too.
-- **zclack only hears the hotkey, not your typing.** The hotkey is registered with macOS, which tells zclack only when that key combination is pressed and released; zclack needs no Input Monitoring permission. The hotkey recorder in Settings reads the keys you press only while zclack's Settings window is in front and you are recording a shortcut. Your settings (hotkey, cleanup switches, speech choice) are kept in zclack's own preferences on this Mac.
+- **zclack only hears the hotkey, not your typing.** The hotkey is registered with macOS, which tells zclack only when that key combination is pressed and released; zclack needs no Input Monitoring permission. The hotkey recorder in Settings reads the keys you press only while zclack's Settings window is in front and you are recording a shortcut. Your settings (hotkey, cleanup switches, speech choice, history switches) are kept in zclack's own preferences on this Mac.
 - **No tracking.** No analytics, telemetry, crash-reporting services, or advertising identifiers.
 - **Models stay local.** zclack never fetches models itself. The Parakeet speech model and the Silero voice-activity model ship inside the app, and the project's privacy check confirms the bundled files match a published list of fingerprints (`Tools/models/models.sha256`). *(planned)* Models you import will be copied into the app's own folder and checked against known fingerprints.
 - **Apple's speech model is downloaded by macOS, and only if you agree.** zclack uses Apple's on-device speech recognizer. If macOS doesn't have the English model yet, zclack's setup window asks first. macOS (not zclack) then downloads it from Apple once and keeps it for zclack's use. After that, everything works offline.
-- **History is off by default.** *(planned)* When the history feature arrives, transcripts (and, separately, audio) will be saved only if you turn it on. They will stay on this Mac, excluded from backups and sync, and you will be able to delete one entry or everything.
+- **History is off by default.** zclack saves your dictations only if you turn on **Save history** in Settings → Privacy, and their audio only if you also turn on **Also save audio**. History stays on this Mac, is excluded from backups, never syncs, and you can delete one entry or everything at any time. See [History](#history-off-by-default) below.
 
 ## What zclack does while you dictate
 
@@ -22,20 +22,50 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 3. If cleanup is on, zclack's rules tidy each refined sentence, and the whole text once more when you finish (filler words like "um", spacing, capitals, spoken "new line" and "new paragraph"). Then, if AI cleanup is on, Apple Intelligence on this Mac removes false starts and repeated words. Its result is used only if it keeps your numbers, names and negations and changes little; otherwise the rules' text is used.
 4. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
 5. If a password field is active (macOS secure input), zclack never pastes. The text stays in the panel for you to copy or dismiss.
-6. The audio is discarded. Your audio and text are never written to disk.
+6. The audio is discarded. With history off (the default), your audio and text are never written to disk. With history on, the text is saved as described under [History](#history-off-by-default); the audio only if you also turned on **Also save audio**.
+
+## History (off by default)
+
+History is off until you turn on **Save history** in Settings → Privacy.
+
+**What is saved**, for each dictation that produced text, only while history is on:
+
+- the date and time;
+- the final text (what was pasted, copied, or left in the panel after an error);
+- whether it was pasted, copied, or not inserted;
+- how long the microphone was on;
+- whether Parakeet refined it and whether AI cleanup was on.
+
+zclack does not save which app or window you dictated into. Text that macOS blocked because a password field was active is never saved.
+
+**Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history.
+
+**Where:** one folder in zclack's own sandbox container, `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/History.noindex`. It holds the history database (`History.store`, Apple's SwiftData, plus its companion files) and an `Audio` folder.
+
+- **Never synced:** iCloud (CloudKit) sync is switched off explicitly for the database, and zclack has no network access. The privacy check fails the build if the database configuration doesn't switch CloudKit off, or if any source uses CloudKit.
+- **Not backed up:** the folder is marked "exclude from backup", so Time Machine skips it and everything in it.
+- **Not indexed:** the folder's `.noindex` name and a `.metadata_never_index` file keep Spotlight from indexing it.
+- zclack does not encrypt the files itself; macOS protects them like other app data (and FileVault encrypts the disk, if it is on).
+
+**Deleting:**
+
+- In **History…** (in the menu while history is on or entries are saved): **Delete** removes an entry and its recording; **Delete Audio** removes only the recording; **Delete All…** removes everything. Deleting happens at once; nothing goes to the Trash.
+- In Settings → Privacy: **Delete All History…**. Turning off **Save history** asks whether to keep or delete what was saved.
+- **Delete All** (and turning history off with **Delete**) removes the whole folder, database files included. When you delete a single entry, its recording is removed at once, but, as with most databases, the deleted text can remain in unused space inside the database file until that space is reused. Use **Delete All** to be sure nothing remains.
 
 ## Permissions
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.
 - **Device Control and Data Access (Accessibility on older macOS):** to paste the text into the app you are using (zclack sends ⌘V; this is the right to post keyboard events). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
 
-In copy-only mode, and when you press Copy in the panel, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
+In copy-only mode, and when you press Copy in the panel or in History, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
 
 ## Check it yourself
 
 - See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, confirming that the history database has iCloud sync switched off and no source uses CloudKit, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
 - Watch network activity with any network monitor. zclack opens no connections.
+- See the history folder (it exists only after you turned history on): `ls -la ~/Library/Containers/dev.zclack.app/Data/Library/Application\ Support/History.noindex`. Check that Time Machine skips it: `tmutil isexcluded ~/Library/Containers/dev.zclack.app/Data/Library/Application\ Support/History.noindex` should print `[Excluded]`.
 
 Third-party code and models used by zclack, and their licenses, are listed in the app under **Acknowledgements** and in `THIRD_PARTY_LICENSES.md`.
