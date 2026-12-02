@@ -3,6 +3,17 @@ import Testing
 
 @MainActor
 @Suite struct PermissionsTests {
+    @Test func refreshMicrophoneReadsOnlyTheMicrophone() {
+        var status = Permissions.Status(microphone: .notDetermined, accessibility: false)
+        let permissions = Permissions(probe: { status }, requestPostEventAccess: {}, showManualGrant: {})
+        status = Permissions.Status(microphone: .granted, accessibility: true)
+        permissions.refreshMicrophone()
+        #expect(permissions.microphone == .granted)
+        #expect(!permissions.accessibility) // read later, off the hotkey path
+        permissions.refresh()
+        #expect(permissions.accessibility)
+    }
+
     @Test func allowAccessibilityRequestsPostEventAccessThenRereadsTheStatus() {
         var granted = false
         var requests = 0
