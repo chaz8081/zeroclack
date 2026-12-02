@@ -40,18 +40,19 @@ zclack does not save which app or window you dictated into. Text that macOS bloc
 
 **Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history.
 
-**Where:** one folder in zclack's own sandbox container, `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/History.noindex`. It holds the history database (`History.store`, Apple's SwiftData, plus its companion files) and an `Audio` folder.
+**Where:** one folder in zclack's own sandbox container, `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/History.noindex`. It holds the history database files (`History.store`, Apple's SwiftData, with its `History.store-wal` and `History.store-shm` companions) and an `Audio` folder. Besides your entries, the database keeps SwiftData's own change-tracking records: which entries were added, changed or deleted, and when, but not their text.
 
-- **Never synced:** iCloud (CloudKit) sync is switched off explicitly for the database, and zclack has no network access. The privacy check fails the build if the database configuration doesn't switch CloudKit off, or if any source uses CloudKit.
+- **Never synced:** iCloud (CloudKit) sync is switched off explicitly for the database, and zclack has no network access. The privacy check reads zclack's source code, with comments and text in quotes ignored. It fails if any database configuration doesn't switch CloudKit off, if a database is created without such a configuration (SwiftData's default configuration could sync), or if the source imports CloudKit or uses Apple's iCloud sync classes.
 - **Not backed up:** the folder is marked "exclude from backup", so Time Machine skips it and everything in it.
 - **Not indexed:** the folder's `.noindex` name and a `.metadata_never_index` file keep Spotlight from indexing it.
 - zclack does not encrypt the files itself; macOS protects them like other app data (and FileVault encrypts the disk, if it is on).
 
 **Deleting:**
 
-- In **History…** (in the menu while history is on or entries are saved): **Delete** removes an entry and its recording; **Delete Audio** removes only the recording; **Delete All…** removes everything. Deleting happens at once; nothing goes to the Trash.
+- In **History…** (in the menu while history is on or any history is stored): **Delete** removes an entry and its recording; **Delete Audio** removes only the recording; **Delete All…** removes everything. Deleting happens at once; nothing goes to the Trash. Copying an entry uses its **Copy** button, which keeps the text to this Mac like every zclack clipboard write.
 - In Settings → Privacy: **Delete All History…**. Turning off **Save history** asks whether to keep or delete what was saved.
-- **Delete All** (and turning history off with **Delete**) removes the whole folder, database files included. When you delete a single entry, its recording is removed at once, but, as with most databases, the deleted text can remain in unused space inside the database file until that space is reused. Use **Delete All** to be sure nothing remains.
+- **Delete All**, turning history off with **Delete**, deleting the last entry, and turning history off with nothing saved all remove the whole folder: every database file (including `-wal` and `-shm`), the change-tracking records and every recording. **Delete All** stays available whenever the folder exists, even if the database can't be opened.
+- When you delete a single entry (and others remain), its row and recording are removed at once, but the database does not overwrite the space the text used: SQLite's `secure_delete` is off, and SwiftData offers no way to turn it on or to compact (`VACUUM`) the file. So the deleted text can remain in unused pages of `History.store`, or in `History.store-wal`, until SQLite reuses that space. Use **Delete All** to be sure nothing remains.
 
 ## Permissions
 
@@ -64,7 +65,7 @@ In copy-only mode, and when you press Copy in the panel or in History, the text 
 
 - See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, confirming that the history database has iCloud sync switched off and no source uses CloudKit, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, confirming in the source that every history database configuration switches iCloud sync off and that no source imports CloudKit or uses its sync classes, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
 - Watch network activity with any network monitor. zclack opens no connections.
 - See the history folder (it exists only after you turned history on): `ls -la ~/Library/Containers/dev.zclack.app/Data/Library/Application\ Support/History.noindex`. Check that Time Machine skips it: `tmutil isexcluded ~/Library/Containers/dev.zclack.app/Data/Library/Application\ Support/History.noindex` should print `[Excluded]`.
 
