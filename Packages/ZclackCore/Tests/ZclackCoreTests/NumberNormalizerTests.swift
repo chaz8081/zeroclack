@@ -64,15 +64,49 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         "  \n",
     ])
 
+    static let amounts = cases([
+        ("It is three point five.", "It is 3.5."),
+        ("Use zero point two.", "Use 0.2."),
+        ("Version ten point oh five.", "Version 10.05."),
+        ("We have five million users.", "We have 5 million users."),
+        ("It sold two point five billion.", "It sold 2.5 billion."),
+        ("Five million two hundred thousand rows.", "5,200,000 rows."),
+        ("It went up five percent.", "It went up 5%."),
+        ("It is twelve point five percent.", "It is 12.5%."),
+        ("I'm a hundred percent sure.", "I'm 100% sure."),
+        ("I'm one hundred percent sure.", "I'm 100% sure."),
+        ("Fifty per cent off.", "50% off."),
+        ("It costs five dollars.", "It costs $5."),
+        ("It costs one dollar.", "It costs $1."),
+        ("Pay twenty dollars and fifty cents.", "Pay $20.50."),
+        ("Pay five dollars and five cents.", "Pay $5.05."),
+        ("It was five dollars fifty.", "It was $5.50."),
+        ("It costs three point five dollars.", "It costs $3.50."),
+        ("It costs fifty cents.", "It costs 50 cents."),
+        ("It costs five cents.", "It costs 5 cents."),
+        ("They raised five million dollars.", "They raised $5 million."),
+        ("It costs a hundred dollars.", "It costs $100."),
+    ])
+
+    static let amountsLeftAsWords = unchanged([
+        "At this point five people left.",
+        "I told you a hundred times.",
+        "A hundred and fifty people came.",
+    ])
+
     static let values = cases([
         ("I have two cats.", "I have 2 cats."),
         ("It's the one that works.", "It's the 1 that works."),
         ("First, we go.", "1st, we go."),
         ("zero", "0"),
         ("It was two thirty.", "It was two thirty."),
+        ("a hundred times", "100 times"),
+        ("a thousand thanks", "1,000 thanks"),
     ])
 
-    @Test(arguments: counts + ordinals + leftAsWords)
+    static let proseCases = counts + ordinals + leftAsWords + amounts + amountsLeftAsWords
+
+    @Test(arguments: proseCases)
     func prose(_ number: NumberCase) {
         #expect(NumberNormalizer.normalize(number.input, style: .prose) == number.expected)
     }
@@ -82,7 +116,7 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         #expect(NumberNormalizer.normalize(number.input, style: .values) == number.expected)
     }
 
-    @Test(arguments: counts + ordinals + leftAsWords)
+    @Test(arguments: proseCases)
     func proseIsIdempotent(_ number: NumberCase) {
         let once = NumberNormalizer.normalize(number.input, style: .prose)
         #expect(NumberNormalizer.normalize(once, style: .prose) == once)

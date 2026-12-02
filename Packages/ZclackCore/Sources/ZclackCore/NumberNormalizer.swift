@@ -213,7 +213,7 @@ public enum NumberNormalizer {
         }
 
         func match(at index: Int) -> Match? {
-            amount(at: index)
+            aHundred(at: index) ?? amount(at: index)
         }
 
         // MARK: Token access
@@ -350,16 +350,91 @@ public enum NumberNormalizer {
             return finish(index, number, idiom: false)
         }
 
-        /// Writes a parsed number. `idiom`: it began with "a" ("a hundred"), which prose keeps as
-        /// words. Two number phrases back to back that don't combine stay as words.
+        /// "a hundred" / "a thousand": words in prose unless "percent" or "dollars" follows.
+        func aHundred(at index: Int) -> Match? {
+            guard lower(index) == "a", joins(index), let number = number(at: index + 1, implicitOne: true)
+            else { return nil }
+            return finish(index, number, idiom: true)
+        }
+
+        /// Writes a parsed number, with a decimal part, "percent", "dollars" or "cents" after it.
+        /// `idiom`: it began with "a" ("a hundred"), which prose keeps as words unless a unit
+        /// follows. Two number phrases back to back that don't combine stay as words.
         func finish(_ start: Int, _ number: NumberParse, idiom: Bool) -> Match? {
-            let end = number.end
+            var end = number.end
+            var fraction: String?
+            var scaleName = number.scale?.name
+            let integer = number.scale.map { String($0.mantissa) } ?? NumberNormalizer.grouped(number.value)
+            if !number.ordinal, number.scale == nil, let point = decimal(at: end) {
+                fraction = point.fraction
+                end = point.end
+                if joins(end - 1), case .scale(let scale)? = word(end), let name = NumberNormalizer.scaleNames[scale] {
+                    scaleName = name
+                    end += 1
+                }
+            }
+            let plain = integer + (fraction.map { "." + $0 } ?? "") + (scaleName.map { " " + $0 } ?? "")
+            if !number.ordinal, joins(end - 1) {
+                if lower(end) == "percent" { return Match(end: end + 1, text: plain + "%") }
+                if lower(end) == "per", joins(end), lower(end + 1) == "cent" { return Match(end: end + 2, text: plain + "%") }
+                if lower(end) == "dollar" || lower(end) == "dollars" {
+                    var amount = plain
+                    var after = end + 1
+                    if scaleName == nil, let fraction, fraction.count == 1 { amount += "0" }
+                    if fraction == nil, scaleName == nil, let cents = cents(after: end) {
+                        amount += "." + cents.text
+                        after = cents.end
+                    }
+                    return Match(end: after, text: "$" + amount)
+                }
+                if fraction == nil, scaleName == nil, lower(end) == "cent" || lower(end) == "cents" {
+                    return Match(end: end + 1, text: plain + " " + tokens[end].core)
+                }
+            }
             if joins(end - 1), isNumberStart(end) { return keepWords(after: end) }
+            if fraction != nil || scaleName != nil { return Match(end: end, text: plain) }
             if idiom, style == .prose { return Match(end: end, text: nil) }
-            if let scale = number.scale { return Match(end: end, text: "\(scale.mantissa) \(scale.name)") }
             guard number.value >= (style == .prose ? 10 : 0) else { return nil }
-            let digits = NumberNormalizer.grouped(number.value)
-            return Match(end: end, text: number.ordinal ? digits + NumberNormalizer.ordinalSuffix(number.value) : digits)
+            return Match(end: end, text: number.ordinal ? integer + NumberNormalizer.ordinalSuffix(number.value) : plain)
+        }
+
+        /// "point" and single digits after a number at `index`: "point oh five" → "05".
+        func decimal(at index: Int) -> (fraction: String, end: Int)? {
+            guard joins(index - 1), lower(index) == "point", joins(index) else { return nil }
+            var fraction = ""
+            var end = index + 1
+            while let digit = digitValue(end) {
+                fraction += String(digit)
+                end += 1
+                if !joins(end - 1) { break }
+            }
+            return fraction.isEmpty ? nil : (fraction, end)
+        }
+
+        func digitValue(_ index: Int) -> Int? {
+            switch word(index) {
+            case .digit(let value)?: return value
+            case .oh?: return 0
+            default: return nil
+            }
+        }
+
+        /// After "dollars" at `index`: "and fifty cents", or a 1–99 that ends the phrase
+        /// ("five dollars fifty.").
+        func cents(after index: Int) -> (text: String, end: Int)? {
+            guard joins(index) else { return nil }
+            var next = index + 1
+            let saidAnd = lower(next) == "and"
+            if saidAnd {
+                guard joins(next) else { return nil }
+                next += 1
+            }
+            guard let cents = sub99(at: next), !cents.ordinal, cents.value > 0 else { return nil }
+            let text = cents.value < 10 ? "0\(cents.value)" : "\(cents.value)"
+            if joins(cents.end - 1), lower(cents.end) == "cent" || lower(cents.end) == "cents" {
+                return (text, cents.end + 1)
+            }
+            return !saidAnd && !joins(cents.end - 1) ? (text, cents.end) : nil
         }
     }
 }
