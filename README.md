@@ -2,7 +2,7 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey, verified model import). History is next.
+Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey, opt-in local history, verified model import).
 
 ## How it works
 
@@ -57,7 +57,8 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
    - **Cleanup:** the same two toggles as the menu, with whether Apple Intelligence is available.
    - **Speech:** **Parakeet (best accuracy)**, the default, or **Apple only (fastest)**: Apple's recognizer alone, with no Parakeet refinement and no AI cleanup. Applies from the next dictation.
      Below it, **Models** lists each model's copies (inside the app, imported) and the one in use. **Import Model…** asks for a model folder (for example `~/Library/Application Support/zclack-spike/Models/parakeet-tdt-0.6b-v3`, from `fetch-models`), copies it into zclack's container and checks every file against the fingerprints shipped in the app (ADR-016); a folder with an unknown, missing or different file is refused with the reason. Only the models zclack ships (Parakeet TDT 0.6B v3, Silero VAD) can be imported. A successful import becomes the copy in use; **Use** switches between copies and **Remove** deletes an imported one. This also lets a build made without staged models get them.
-   - **Privacy:** opens the privacy notice and the acknowledgements. History is off; it doesn't exist yet.
+   - **Privacy:** **Save history** and **Also save audio**, both off by default, and **Delete All History…**; also opens the privacy notice and the acknowledgements. Turning history off asks whether to keep or delete what was saved.
+6. With history on, **History…** in the menu lists your dictations, newest first, with search, Copy and Delete (and Play and Delete Audio for entries with audio). History stays on this Mac, is never synced or backed up, and never records which app you dictated into. See `PRIVACY.md`.
 
 ## Stable local signing
 

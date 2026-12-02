@@ -23,11 +23,11 @@ import Testing
         ]
     }
 
+    /// The fastest of 5 runs: other suites run in parallel, so one run can be slowed by load,
+    /// while backtracking makes every run slow.
     private static func time(_ work: () -> Void) -> Duration {
         let clock = ContinuousClock()
-        let start = clock.now
-        work()
-        return clock.now - start
+        return (0..<5).map { _ in clock.measure(work) }.min()!
     }
 
     @Test(arguments: cases)

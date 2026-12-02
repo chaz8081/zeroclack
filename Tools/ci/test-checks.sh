@@ -197,6 +197,52 @@ expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard writ
 expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
   env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
 
+echo "--- privacy: history never syncs"
+expect_pass "the real sources keep every store local" "local stores never sync" \
+  env ZCLACK_APP_SOURCES="$ROOT/App/Sources" "$PRIVACY" "$APP"
+SYNC_CASES="synced-history string-none comment-none container-default container-inferred modifier exported-import ck-container no-config"
+for dir in $SYNC_CASES; do cp -R "$ROOT/App/Sources" "$WORK/$dir"; done
+# The history store's configuration syncing to a private database, split over two lines.
+perl -0pi -e 's/cloudKitDatabase: \.none\)/cloudKitDatabase: .private(\n                "iCloud.x"))/' \
+  "$WORK/synced-history/History/HistoryStore.swift"
+grep -q 'iCloud.x' "$WORK/synced-history/History/HistoryStore.swift" \
+  || { echo "FAIL  could not plant .private in HistoryStore.swift"; exit 1; }
+printf 'import SwiftData\nlet c = ModelConfiguration("cloudKitDatabase: .none", url: URL(filePath: "/tmp/x"))\n' \
+  >"$WORK/string-none/Planted.swift"
+printf 'import SwiftData\nlet c = ModelConfiguration(url: URL(filePath: "/tmp/x")) // cloudKitDatabase: .none\n' \
+  >"$WORK/comment-none/Planted.swift"
+printf 'import SwiftData\nlet c = try! ModelContainer(for: HistoryEntry.self)\n' >"$WORK/container-default/Planted.swift"
+printf 'import SwiftData\nlet c = try! ModelContainer(\n    for: Schema([HistoryEntry.self]),\n    configurations: .init(url: URL(filePath: "/tmp/x")))\n' \
+  >"$WORK/container-inferred/Planted.swift"
+printf 'import SwiftUI\nimport SwiftData\nstruct V: View { var body: some View { Text("x").modelContainer(for: HistoryEntry.self) } }\n' \
+  >"$WORK/modifier/Planted.swift"
+printf '@_exported import CloudKit\n' >"$WORK/exported-import/Planted.swift"
+printf 'import CoreData\nlet c = NSPersistentCloudKitContainer(name: "x")\n' >"$WORK/ck-container/Planted.swift"
+# SwiftData imported, but the store's configuration is gone (renamed type, say).
+perl -0pi -e 's/ModelConfiguration\(\n/makeConfiguration(\n/' "$WORK/no-config/History/HistoryStore.swift"
+grep -q 'makeConfiguration(' "$WORK/no-config/History/HistoryStore.swift" \
+  || { echo "FAIL  could not remove the configuration from HistoryStore.swift"; exit 1; }
+expect_fail "store configuration syncing to iCloud (multi-line .private)" \
+  "ModelConfiguration without cloudKitDatabase: .none: History/HistoryStore.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/synced-history" "$PRIVACY" "$APP"
+expect_fail "cloudKitDatabase: .none only inside a string" "ModelConfiguration without cloudKitDatabase: .none: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/string-none" "$PRIVACY" "$APP"
+expect_fail "cloudKitDatabase: .none only in a comment" "ModelConfiguration without cloudKitDatabase: .none: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/comment-none" "$PRIVACY" "$APP"
+expect_fail "ModelContainer(for:) with its default configuration" "ModelContainer without configurations: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/container-default" "$PRIVACY" "$APP"
+expect_fail "ModelContainer with an inferred .init configuration" \
+  "ModelContainer configuration without cloudKitDatabase: .none: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/container-inferred" "$PRIVACY" "$APP"
+expect_fail "SwiftUI .modelContainer(for:)" "modelContainer modifier" \
+  env ZCLACK_APP_SOURCES="$WORK/modifier" "$PRIVACY" "$APP"
+expect_fail "@_exported import CloudKit" "CloudKit imported: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/exported-import" "$PRIVACY" "$APP"
+expect_fail "NSPersistentCloudKitContainer" "CloudKit API used: Planted.swift" \
+  env ZCLACK_APP_SOURCES="$WORK/ck-container" "$PRIVACY" "$APP"
+expect_fail "SwiftData without any ModelConfiguration" "imports SwiftData but no ModelConfiguration" \
+  env ZCLACK_APP_SOURCES="$WORK/no-config" "$PRIVACY" "$APP"
+
 sed 's/productName = AppleIntelligenceEngine;/productName = ZclackCore;/' "$PBXPROJ" >"$WORK/missing-ai.pbxproj"
 expect_fail "Apple Intelligence product missing from the project" "expected package product: AppleIntelligenceEngine" \
   env ZCLACK_PBXPROJ="$WORK/missing-ai.pbxproj" "$PRIVACY" "$APP"

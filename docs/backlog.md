@@ -44,18 +44,20 @@ How the order was set: problems that make daily dictation unreliable come first.
 
 ## P3: Features
 
-8. **History (opt-in).** Spec §5.1:
-   - off by default;
-   - local SwiftData store, CloudKit off, excluded from backup;
-   - per-entry delete and delete-all;
-   - audio kept only behind a separate switch.
-   - PRIVACY.md describes this as planned.
+8. ~~**History (opt-in).**~~ Done 2026-12-02 (ADR-015): Settings → Privacy has **Save history** and **Also save audio** (both off) and **Delete All History…**; the menu's **History…** window lists, searches, copies, plays and deletes. SwiftData store in `Application Support/History.noindex` (CloudKit off, excluded from backup and Spotlight); PRIVACY.md describes exactly what is kept. Still to try by hand:
+   - Fresh install (or history never turned on): no **History…** in the menu, and no `History.noindex` folder in `~/Library/Containers/dev.zclack.app/Data/Library/Application Support`.
+   - Turn on **Save history**, dictate twice (once pasted, once with Accessibility off so it is copied): **History…** appears and lists both, newest first, with "pasted" and "copied". Search narrows the list. Copy puts the text on the clipboard.
+   - `tmutil isexcluded <that folder>` prints `[Excluded]`; `mdfind -onlyin <that folder> <a dictated word>` finds nothing.
+   - Turn on **Also save audio**, dictate: the entry has Play; it plays the dictation; **Delete Audio** removes Play and the `.wav` file in `Audio/`. The microphone indicator behaves exactly as with audio off.
+   - Delete one entry: it and its `.wav` disappear at once. **Delete All…** (window or Settings): the folder is gone.
+   - With entries saved, turn off **Save history**: the Keep/Delete question appears. Keep: entries stay, **History…** stays in the menu, new dictations are not saved, **Also save audio** is off. Turn it on and off again and choose Delete: the folder is gone and **History…** leaves the menu.
+   - Quit and relaunch with history on: entries are still there.
 9. ~~**Model import.**~~ Done 2026-12-02 (ADR-016): Settings → Speech → Models, **Import Model…** copies a chosen folder into the container's Application Support and checks it file by file against the manifest shipped in the app (`models.sha256` + `models.json`); unknown, missing or mismatched files are refused, nothing half-copied stays. Offers only the two approved models zclack ships (Parakeet TDT 0.6B v3, Silero VAD). **Adds the `com.apple.security.files.user-selected.read-only` entitlement: owner sign-off needed before shipping.** Still to try by hand:
    - Settings → Speech: the list shows Parakeet TDT 0.6B v3 and Silero VAD "Inside the app", both in use.
    - **Import Model…**, choose `~/Library/Application Support/zclack-spike/Models/parakeet-tdt-0.6b-v3`: progress shows, then "Imported Parakeet TDT 0.6B v3: all 23 files match…"; the imported row is in use; the status line says Parakeet is loading, then ready; dictation is refined.
    - Quit and relaunch: the imported copy is still in use and Parakeet loads without a long pause (no re-hash).
    - Choose the parent `Models` folder: refused, "contains parakeet-tdt-0.6b-v3. Choose that folder." Choose any other folder: refused with the list of models.
-   - Copy the model folder to the Desktop, append a byte to `config.json` (`printf x >> config.json`), import it: refused, "did not match the fingerprint… (config.json)". Add an extra file instead: refused, "1 unknown file".
+   - Copy the model folder to the Desktop, append a byte to `config.json` (`printf x >> config.json`), import it: refused, "did not match the fingerprint… (config.json)". Add an extra file instead: refused, "… not part of Parakeet TDT 0.6B v3 (…). Remove the extra files and import again."
    - With the imported copy in use, edit a file inside `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models/parakeet-tdt-0.6b-v3` and relaunch: the row says its files changed and zclack uses the copy inside the app.
    - **Use** on the bundled row switches back (Parakeet reloads); **Remove** on the imported row asks first, then deletes it.
 

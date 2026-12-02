@@ -28,6 +28,8 @@ final class AppModel {
     let models: ModelLibrary
     let permissions: Permissions
     let session: DictationSession
+    /// Opt-in local history (ADR-015): off by default.
+    let history: HistoryStore
     @ObservationIgnored private let capture: any AudioCapture
     /// The dictation hotkey, set in Settings (ADR-014). Change it with `changeShortcut(_:)`.
     private(set) var shortcut: HotkeyCenter.Shortcut
@@ -100,6 +102,8 @@ final class AppModel {
     @ObservationIgnored private let reservedKeys: @MainActor () -> HotkeyCenter.Shortcut.ReservedKeys
     /// `hotkeyWarning` says the layout made the hotkey a reserved ⌘ shortcut (not a macOS clash).
     @ObservationIgnored private var hotkeyWarningIsReserved = false
+    /// How the current dictation was made, for its history entry.
+    @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -120,11 +124,18 @@ final class AppModel {
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
         systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
-        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil
+        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
+        history: HistoryStore? = nil
     ) {
         self.defaults = defaults
         let models = models ?? ModelLibrary(defaults: defaults)
         self.models = models
+        // Never the real history folder while hosting tests.
+        self.history = history ?? HistoryStore(
+            defaults: defaults,
+            folder: Self.isHostingTests
+                ? FileManager.default.temporaryDirectory.appending(path: "zclack-history-\(UUID().uuidString)")
+                : HistoryStore.defaultFolder)
         self.engines = engines ?? EngineHub(modelRoots: models.activeRoots)
         self.permissions = permissions ?? Permissions()
         let mode = HotkeyMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .holdToTalk
@@ -174,6 +185,8 @@ final class AppModel {
         inputSourceObserver = InputSourceObserver { [weak self] in self?.inputSourceChanged() }
         permissions.refresh()
         prepareMicrophone()
+        // Opens the history store only if history is on or entries were kept (for the menu).
+        history.load()
         // Built now so the first dictation shows it at once.
         if panel == nil { panel = makePanel(self) }
         checkAICleanup()
@@ -256,6 +269,9 @@ final class AppModel {
 
     /// True while a panel message is waiting to hide itself.
     var hasPendingAutoHide: Bool { hideTask != nil }
+
+    /// The menu offers History… while history is on or a history folder remains (to delete it).
+    var showsHistory: Bool { history.isEnabled || history.hasData }
 
     // MARK: Actions
 
@@ -538,7 +554,9 @@ final class AppModel {
             return
         }
         let cleanup = makeCleanup(refines: recognizer.refines)
-        guard session.start(with: recognizer, cleanup: cleanup) else {
+        // History audio is a copy of what the recognizer hears; asked for only when it will be saved.
+        let keepAudio = history.isEnabled && history.savesAudio
+        guard session.start(with: recognizer, cleanup: cleanup, keepingAudio: keepAudio) else {
             switch session.phase {
             case .finishing, .draining:
                 // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
@@ -551,6 +569,7 @@ final class AppModel {
             }
             return
         }
+        dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
@@ -580,6 +599,30 @@ final class AppModel {
             return
         }
         show(result)
+        saveToHistory(result)
+    }
+
+    /// Saves a finished dictation to history, if history is on and it produced text (ADR-015).
+    /// Text a password field blocked is never saved, and neither is a dictation ended without
+    /// inserting because microphone access was turned off (it never comes here).
+    private func saveToHistory(_ result: DictationResult) {
+        guard history.isEnabled, !result.text.isEmpty else { return }
+        let outcome: HistoryStore.Outcome
+        switch result.outcome {
+        case .pasted: outcome = .pasted
+        case .copiedOnly: outcome = .copied
+        case .blockedBySecureInput: return
+        case nil:
+            guard result.failure != nil else { return }
+            outcome = .kept
+        }
+        let seconds = Double(result.duration.components.seconds)
+            + Double(result.duration.components.attoseconds) / 1e18
+        history.record(
+            HistoryStore.Record(
+                text: result.text, outcome: outcome, duration: seconds, refined: dictationFlags.refined,
+                aiCleanup: dictationFlags.aiCleanup),
+            audio: result.audio)
     }
 
     /// Panel text for a microphone that ended the dictation (ADR-012).
@@ -633,6 +676,7 @@ final class AppModel {
     /// The dictation ended by itself while listening. After an engine failure the text heard so
     /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
+        saveToHistory(result)
         if result.interruption != nil {
             show(result)
             return

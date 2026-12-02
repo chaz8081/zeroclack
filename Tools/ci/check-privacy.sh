@@ -318,4 +318,123 @@ if ok:
 sys.exit(0 if ok else 1)
 PY
 
+# Saved history never syncs (PRIVACY.md, ADR-015). In App/Sources, with comments and string
+# literals removed first (so text inside them proves nothing):
+# - every ModelConfiguration(...) / ModelConfiguration.init(...) / `: ModelConfiguration = .init(...)`
+#   passes cloudKitDatabase: .none;
+# - every ModelContainer(...) passes configurations: (the convenience initializers without it use
+#   a default configuration, which syncs when CloudKit is available), and any `.init(` inside its
+#   arguments passes cloudKitDatabase: .none too;
+# - no SwiftUI `.modelContainer(` modifier (it builds a default configuration);
+# - no CloudKit import (any attributes or import kind) and no CloudKit sync classes;
+# - if any source imports SwiftData, at least one ModelConfiguration exists.
+# Fails closed: an unreadable file, a missing root or no Swift files at all is a failure.
+python3 -I - "$APP_SOURCES" <<'PY' || FAIL=1
+import os, re, sys
+root = sys.argv[1]
+STRING_START = re.compile(r'(#*)("""|")')
+
+def strip(text):
+    """Swift source with comments and string literals blanked; newlines kept for line numbers."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if text.startswith("/*", i):  # Swift block comments nest
+            depth = 0
+            while i < n:
+                if text.startswith("/*", i):
+                    depth += 1; i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1; i += 2
+                    if depth == 0:
+                        break
+                else:
+                    if text[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            continue
+        m = STRING_START.match(text, i)
+        if m and (m.group(1) or text[i] == '"'):
+            hashes, quote = m.group(1), m.group(2)
+            close, raw = quote + hashes, bool(hashes)
+            j = m.end()
+            while j < n and not text.startswith(close, j):
+                if not raw and text[j] == "\\":
+                    j += 1
+                j += 1
+            out.append('""' + "\n" * text.count("\n", i, j))
+            i = min(n, j + len(close))
+            continue
+        out.append(text[i]); i += 1
+    return "".join(out)
+
+def args(text, start):
+    """The text between the "(" just before `start` and its matching ")"."""
+    depth, i = 1, start
+    while i < len(text) and depth:
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        i += 1
+    return text[start:i - 1] if depth == 0 else text[start:]
+
+NONE = re.compile(r"\bcloudKitDatabase\s*:\s*\.none\b")
+CONFIG = re.compile(r"\bModelConfiguration\s*(?:\.init)?\s*\(|:\s*ModelConfiguration\s*=\s*\.init\s*\(")
+CONTAINER = re.compile(r"\bModelContainer\s*(?:\.init)?\s*\(")
+INFERRED_INIT = re.compile(r"(?<![\w.])\.init\s*\(")
+CLOUDKIT_IMPORT = re.compile(r"^\s*(@\w+(\([^)]*\))?\s+)*import\s+(\w+\s+)?CloudKit\b", re.M)
+SWIFTDATA_IMPORT = re.compile(r"^\s*(@\w+(\([^)]*\))?\s+)*import\s+(\w+\s+)?SwiftData\b", re.M)
+CLOUDKIT_API = re.compile(r"\b(NSPersistentCloudKitContainer\w*|CKContainer|CKDatabase)\b")
+MODIFIER = re.compile(r"\.modelContainer\s*\(")
+
+ok, configs, files, swiftdata = True, 0, 0, False
+def fail(message):
+    global ok
+    print(f"FAIL  {message}"); ok = False
+def line_of(text, pos):
+    return text.count("\n", 0, pos) + 1
+
+if not os.path.isdir(root):
+    fail(f"CloudKit check: source directory not found: {root}")
+for dirpath, _, names in os.walk(root):
+    for name in sorted(names):
+        if not name.endswith(".swift"):
+            continue
+        path = os.path.join(dirpath, name)
+        rel = os.path.relpath(path, root)
+        try:
+            text = strip(open(path, encoding="utf-8").read())
+        except (OSError, UnicodeDecodeError) as e:
+            fail(f"CloudKit check cannot read {rel}: {e}"); continue
+        files += 1
+        if CLOUDKIT_IMPORT.search(text):
+            fail(f"CloudKit imported: {rel}")
+        if SWIFTDATA_IMPORT.search(text):
+            swiftdata = True
+        for m in CLOUDKIT_API.finditer(text):
+            fail(f"CloudKit API used: {rel}:{line_of(text, m.start())}: {m.group(1)}")
+        for m in MODIFIER.finditer(text):
+            fail(f"modelContainer modifier (default, syncable configuration): {rel}:{line_of(text, m.start())}")
+        for m in CONFIG.finditer(text):
+            configs += 1
+            if not NONE.search(args(text, m.end())):
+                fail(f"ModelConfiguration without cloudKitDatabase: .none: {rel}:{line_of(text, m.start())}")
+        for m in CONTAINER.finditer(text):
+            body = args(text, m.end())
+            if not re.search(r"\bconfigurations\s*:", body):
+                fail(f"ModelContainer without configurations: {rel}:{line_of(text, m.start())}")
+            for inner in INFERRED_INIT.finditer(body):
+                if not NONE.search(args(body, inner.end())):
+                    fail(f"ModelContainer configuration without cloudKitDatabase: .none: {rel}:{line_of(text, m.start())}")
+if files == 0:
+    fail(f"CloudKit check: no Swift sources under {root}")
+if swiftdata and configs == 0:
+    fail("a source imports SwiftData but no ModelConfiguration (with cloudKitDatabase: .none) exists")
+if ok:
+    print(f"PASS  local stores never sync (CloudKit off in {configs} ModelConfiguration, "
+          f"no default containers, no CloudKit import or classes; {files} files)")
+sys.exit(0 if ok else 1)
+PY
+
 exit $FAIL

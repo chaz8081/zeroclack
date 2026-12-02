@@ -62,16 +62,62 @@ public struct DictationResult: Sendable, Equatable {
     /// Set when the microphone ended the dictation (ADR-012). The text heard until then was
     /// still inserted, as on a normal stop.
     public var interruption: CaptureInterruption?
+    /// How long the microphone was on: from the start to the stop (or to the microphone or the
+    /// engine ending the dictation).
+    public var duration: Duration
+    /// The dictation's 16 kHz mono samples, only when the session was started with
+    /// `keepingAudio` (opt-in history audio, ADR-015); nil otherwise. Only the result handed out
+    /// by `stop()` or `onUnexpectedEnd` carries it; the session's `lastResult` never does.
+    public var audio: [Float]?
+
+    /// The same result without its audio, for anything kept after the dictation.
+    public var withoutAudio: DictationResult {
+        var copy = self
+        copy.audio = nil
+        return copy
+    }
 
     public init(
         text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?,
-        interruption: CaptureInterruption? = nil
+        interruption: CaptureInterruption? = nil, duration: Duration = .zero, audio: [Float]? = nil
     ) {
         self.text = text
         self.outcome = outcome
         self.hitDeadline = hitDeadline
         self.failure = failure
         self.interruption = interruption
+        self.duration = duration
+        self.audio = audio
+    }
+}
+
+/// Keeps a copy of the samples passing from the capture to the recognizer (ADR-015). It adds no
+/// capture of its own: it sees exactly the chunks the recognizer gets, while the microphone is on.
+private final class AudioKeeper: Sendable {
+    private let samples = Mutex<[Float]>([])
+    private let forwarding = Mutex<Task<Void, Never>?>(nil)
+
+    var value: [Float] { samples.withLock { $0 } }
+
+    /// `source`, passed through unchanged, with each chunk's samples kept.
+    func tee(_ source: AsyncStream<AudioChunk>) -> AsyncStream<AudioChunk> {
+        let (stream, sink) = AsyncStream<AudioChunk>.makeStream()
+        // Holds the keeper until the capture's stream ends.
+        let task = Task.detached(priority: .userInitiated) { [self] in
+            for await chunk in source {
+                self.samples.withLock { $0.append(contentsOf: chunk.samples) }
+                sink.yield(chunk)
+            }
+            sink.finish()
+        }
+        forwarding.withLock { $0 = task }
+        sink.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Waits until every chunk the capture delivered is kept. Call after the capture stopped.
+    func drained() async {
+        await forwarding.withLock { $0 }?.value
     }
 }
 
@@ -117,6 +163,9 @@ public final class DictationSession {
     @ObservationIgnored private var cleanup: CleanupPipeline?
     @ObservationIgnored private var cleanupInput: AsyncStream<CleanupJob>.Continuation?
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
+    @ObservationIgnored private var audioKeeper: AudioKeeper?
+    @ObservationIgnored private var startedAt = ContinuousClock.now
+    @ObservationIgnored private var listened: Duration = .zero
 
     public init(
         capture: any AudioCapture, inserter: any TextInserter, stopDeadline: Duration = .milliseconds(1500),
@@ -129,16 +178,28 @@ public final class DictationSession {
     }
 
     /// Starts listening. Returns false while a session is active or still draining, or if the
-    /// microphone fails to start.
+    /// microphone fails to start. With `keepingAudio`, the result carries the dictation's samples
+    /// (history audio, ADR-015): a copy of what the recognizer hears, no extra capture.
     @discardableResult
-    public func start(with recognizer: any DictationRecognizer, cleanup: CleanupPipeline? = nil) -> Bool {
+    public func start(
+        with recognizer: any DictationRecognizer, cleanup: CleanupPipeline? = nil, keepingAudio: Bool = false
+    ) -> Bool {
         guard phase == .idle, runFinished else { return false }
-        let audio: AsyncStream<AudioChunk>
+        var audio: AsyncStream<AudioChunk>
         do {
             audio = try capture.start()
         } catch {
             lastResult = DictationResult(text: "", outcome: nil, hitDeadline: false, failure: "Microphone: \(error)")
             return false
+        }
+        startedAt = ContinuousClock.now
+        listened = .zero
+        if keepingAudio {
+            let keeper = AudioKeeper()
+            audio = keeper.tee(audio)
+            audioKeeper = keeper
+        } else {
+            audioKeeper = nil
         }
         generation += 1
         let current = generation
@@ -210,6 +271,7 @@ public final class DictationSession {
     public func stop(inserting: Bool = true) async -> DictationResult? {
         guard phase == .listening, let runTask, let consumeTask else { return nil }
         phase = .finishing
+        listened = startedAt.duration(to: .now)
         capture.stop()
         // The microphone may have ended the audio just before this stop: keep its reason.
         let interruption = capture.interruption
@@ -244,11 +306,14 @@ public final class DictationSession {
         }
         acceptingEvents = false
         let text = finalText()
+        let keeper = audioKeeper
+        audioKeeper = nil
+        await keeper?.drained()
         let outcome: InsertionOutcome? = text.isEmpty || !inserting ? nil : await inserter.insert(text)
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil,
-            interruption: interruption)
-        lastResult = result
+            interruption: interruption, duration: listened, audio: keeper?.value)
+        lastResult = result.withoutAudio
         phase = runFinished ? .idle : .draining
         return result
     }
@@ -295,6 +360,7 @@ public final class DictationSession {
         consumeTask = nil
         switch phase {
         case .listening:
+            listened = startedAt.duration(to: .now)
             capture.stop()
             if failure.value == nil, let interruption = capture.interruption {
                 // The microphone ended the audio and the run drained all of it: end as on a
@@ -311,13 +377,19 @@ public final class DictationSession {
             acceptingEvents = false
             cleanupInput?.finish()
             cleanupTask?.cancel()
+            // The capture was just stopped: its last chunk may still be on its way to the keeper,
+            // so this audio can miss up to ~100 ms at the end.
+            let audio = audioKeeper?.value
+            audioKeeper = nil
             let result = DictationResult(
                 text: finalText(),
                 outcome: nil,
                 hitDeadline: false,
-                failure: failure.value ?? "Speech recognition stopped unexpectedly."
+                failure: failure.value ?? "Speech recognition stopped unexpectedly.",
+                duration: listened,
+                audio: audio
             )
-            lastResult = result
+            lastResult = result.withoutAudio
             phase = .idle
             onUnexpectedEnd?(result)
         case .draining:

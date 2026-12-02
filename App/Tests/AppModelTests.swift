@@ -4,6 +4,7 @@ import Foundation
 @preconcurrency import Speech
 import Synchronization
 import Testing
+import ZclackAudio
 import ZclackCore
 @testable import Zclack
 
@@ -15,6 +16,7 @@ private final class FakeCapture: AudioCapture, Sendable {
     private let reason = Mutex<CaptureInterruption?>(nil)
     private let prepares = Mutex(0)
     private let unprepares = Mutex(0)
+    private let nextSample = Mutex(0)
 
     var prepareCount: Int { prepares.withLock { $0 } }
     var unprepareCount: Int { unprepares.withLock { $0 } }
@@ -24,7 +26,17 @@ private final class FakeCapture: AudioCapture, Sendable {
         let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
         self.continuation.withLock { $0 = continuation }
         reason.withLock { $0 = nil }
+        nextSample.withLock { $0 = 0 }
         return stream
+    }
+
+    /// Sends 100 ms of quiet audio.
+    func send() {
+        let start = nextSample.withLock { next in
+            defer { next += 1600 }
+            return next
+        }
+        _ = continuation.withLock { $0?.yield(AudioChunk(samples: Array(repeating: 0.01, count: 1600), startSample: start)) }
     }
 
     func stop() {
@@ -152,9 +164,13 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     private lazy var store = UserDefaults(suiteName: suiteName)!
     private let panel = FakePanel()
     private let capture = FakeCapture()
+    /// Each test's own history folder (ADR-015): never the app's real one.
+    let historyFolder = FileManager.default.temporaryDirectory
+        .appending(path: "zclack-model-history-\(UUID().uuidString)/History.noindex")
 
     deinit {
         UserDefaults().removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: historyFolder.deletingLastPathComponent())
     }
 
     private func makeModel(
@@ -181,7 +197,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             makePanel: { _ in panel },
             makeAICleaner: { EchoCleaner() },
             systemShortcutConflict: systemConflict,
-            reservedKeys: reservedKeys
+            reservedKeys: reservedKeys,
+            history: HistoryStore(defaults: store, folder: historyFolder)
         )
     }
 
@@ -893,6 +910,146 @@ extension AppModelTests {
         layout.keys = .us
         model.inputSourceChanged()
         #expect(model.hotkeyWarning == nil)
+    }
+}
+
+/// Opt-in history (ADR-015): what the model saves, and when.
+extension AppModelTests {
+    private func dictate(_ model: AppModel, chunks: Int = 0) async {
+        await startAndHear(model)
+        for _ in 0..<chunks { capture.send() }
+        await model.stopDictation()
+    }
+
+    @Test func historyIsOffByDefaultAndNothingIsSaved() async {
+        let model = makeModel()
+        #expect(!model.history.isEnabled)
+        #expect(!model.showsHistory)
+        await dictate(model, chunks: 2)
+        #expect(model.history.items.isEmpty)
+        #expect(model.session.lastResult?.audio == nil)
+        #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
+    }
+
+    @Test func aDictationIsSavedWhenHistoryIsOn() async throws {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        #expect(model.showsHistory)
+        await dictate(model, chunks: 1)
+        let item = try #require(model.history.items.first)
+        #expect(model.history.items.count == 1)
+        #expect(item.text == "Hello world")
+        #expect(item.outcome == .pasted)
+        #expect(!item.refined)
+        #expect(!item.aiCleanup)
+        #expect(!item.hasAudio)
+        #expect(model.session.lastResult?.audio == nil) // audio is not even kept in memory
+    }
+
+    @Test func refinementAndAICleanupAreNoted() async throws {
+        let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
+                            aiAvailability: { .available }, prewarmAI: {})
+        hub.checkAICleanup(prewarm: false)
+        let model = makeModel(engines: hub, recognizer: ScriptedRecognizer(refines: true))
+        model.history.setEnabled(true)
+        await dictate(model)
+        let item = try #require(model.history.items.first)
+        #expect(item.refined)
+        #expect(item.aiCleanup)
+    }
+
+    @Test func audioIsSavedOnlyWithBothSwitchesOn() async throws {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        model.history.setSavesAudio(true)
+        await dictate(model, chunks: 2)
+        let item = try #require(model.history.items.first)
+        #expect(item.hasAudio)
+        let url = try #require(model.history.audioURL(for: item))
+        #expect(try AudioFileLoader.loadPipelineSamples(url: url).count == 3200)
+        #expect(capture.prepareCount == 0) // no extra capture or preparing for history
+    }
+
+    @Test func copiedTextIsSavedAsCopied() async throws {
+        let model = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: false)
+        model.history.setEnabled(true)
+        await dictate(model)
+        #expect(model.history.items.map(\.outcome) == [.copied])
+    }
+
+    @Test func textBlockedByAPasswordFieldIsNeverSaved() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
+        model.history.setEnabled(true)
+        model.history.setSavesAudio(true)
+        await dictate(model, chunks: 1)
+        #expect(model.history.items.isEmpty)
+    }
+
+    @Test func textKeptAfterAnEngineFailureIsSavedAsKept() async {
+        let model = makeModel(recognizer: ScriptedRecognizer(failsAfterEvents: true))
+        model.history.setEnabled(true)
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        #expect(model.history.items.map(\.outcome) == [.kept])
+        #expect(model.history.items.first?.text == "Hello world")
+    }
+
+    @Test func aDictationWithoutTextIsNotSaved() async {
+        let model = makeModel(recognizer: ScriptedRecognizer(events: []))
+        model.history.setEnabled(true)
+        model.startDictation()
+        await model.stopDictation()
+        #expect(model.history.items.isEmpty)
+    }
+
+    @Test func turningHistoryOffAndDeletingClearsEverything() async {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        model.history.setSavesAudio(true)
+        await dictate(model, chunks: 1)
+        #expect(model.history.hasEntries)
+        model.history.setEnabled(false, deletingExisting: true)
+        #expect(model.history.items.isEmpty)
+        #expect(!model.showsHistory)
+        #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
+        await dictate(model, chunks: 1)
+        #expect(model.history.items.isEmpty)
+        #expect(model.session.lastResult?.audio == nil)
+        #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
+    }
+
+    @Test func historyKeptAfterTurningOffStillShowsInTheMenu() async {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        await dictate(model)
+        model.history.setEnabled(false)
+        #expect(model.showsHistory)
+        let relaunched = makeModel()
+        relaunched.history.load() // launch
+        #expect(relaunched.showsHistory)
+    }
+
+    @Test func anUnreadableHistoryFolderStillShowsInTheMenuSoItCanBeDeleted() throws {
+        try FileManager.default.createDirectory(
+            at: historyFolder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("damaged".utf8).write(to: historyFolder)
+        let model = makeModel()
+        model.history.load() // launch
+        #expect(model.history.lastError != nil)
+        #expect(model.showsHistory)
+        model.history.deleteAll()
+        #expect(!model.showsHistory)
+    }
+
+    @Test func deletingTheLastEntryRemovesHistoryFromTheMenuOnceHistoryIsOff() async throws {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        await dictate(model)
+        model.history.setEnabled(false) // Keep
+        #expect(model.showsHistory)
+        model.history.delete(try #require(model.history.items.first).id)
+        #expect(!model.showsHistory)
+        #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
     }
 }
 
