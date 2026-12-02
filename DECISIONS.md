@@ -163,7 +163,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - Release → paste can take up to about 0.8 s longer when the last segment is still being cleaned.
   - Rejected or late AI output costs only the tidy-up, never words.
   - Long dictated paragraphs may get the rules output only.
-  - Review Apple's acceptable-use requirements for Foundation Models before distributing zclack.
+  - Apple's acceptable-use requirements for Foundation Models were reviewed on 2026-12-01 (`docs/legal/foundation-models-terms.md`): zclack's use is compliant, no attribution is required, and a re-check of the unfetched Apple pages is due before distribution. Features beyond rewriting the user's own dictation need a new review.
 
 ## ADR-011: Spoken numbers as digits
 - **Date:** 2026-12-01
