@@ -29,18 +29,24 @@ struct SplitMix64: RandomNumberGenerator {
                           "so um", "So uh", "yeah so", "Alright so", "basically,", "Basically,", "so like,",
                           "Okay, so", "ok, so", "OK so", "So, um,", "so, uh,", "Yeah, so", "alright, so"]
 
+    static let numbers = ["one", "five", "nine", "ten", "twelve", "twenty", "twenty-five", "forty", "hundred",
+                          "thousand", "million", "a", "and", "point", "oh", "zero", "percent", "per cent", "dollars",
+                          "cents", "PM", "pm", "a.m.", "o'clock", "at", "in", "December", "december", "May", "march",
+                          "the", "of", "eighteenth", "first", "twenty first", "six forty five", "5:30", "6pm"]
+
     static func randomText(_ rng: inout SplitMix64) -> String {
         let count = Int.random(in: 1...14, using: &rng)
         var text = ""
         for _ in 0..<count {
             let token: String
-            switch Int.random(in: 0..<11, using: &rng) {
+            switch Int.random(in: 0..<13, using: &rng) {
             case 0...2: token = words.randomElement(using: &rng)!
             case 3...4: token = fillers.randomElement(using: &rng)!
             case 5: token = commands.randomElement(using: &rng)!
             case 6...7: token = punctuation.randomElement(using: &rng)!
             case 8: token = openers.randomElement(using: &rng)!
-            default: token = others.randomElement(using: &rng)!
+            case 9...10: token = others.randomElement(using: &rng)!
+            default: token = numbers.randomElement(using: &rng)!
             }
             // Punctuation is usually attached, sometimes spaced; words always spaced.
             let attach = punctuation.contains(token) && Bool.random(using: &rng)
