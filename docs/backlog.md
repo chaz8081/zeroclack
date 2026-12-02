@@ -14,7 +14,7 @@ How the order was set: problems that make daily dictation unreliable come first.
 ## P1: Daily reliability (small, high value)
 
 2. ~~**Audio device changes mid-dictation.**~~ Done 2026-12-01 (ADR-012): capture restarts on the new input and the stream continues; if it can't, the dictation ends like a stop (text inserted) and the panel says why. Still to try by hand: AirPods in/out and a default-input switch mid-dictation.
-3. ~~**Clipped first words.**~~ Done 2026-12-01 (ADR-012): audio lost at the start went from about 130 ms (170 ms on the first dictation) to about 60 ms, by preparing the engine ahead (microphone stays off) and skipping TCC reads on the hotkey path.
+3. ~~**Clipped first words.**~~ Done 2026-12-01 (ADR-012): audio lost at the start went from about 130 ms (170 ms on the first dictation) to about 60 ms, by preparing the engine ahead (microphone stays off; not for Bluetooth inputs until the owner checks AirPods, see ADR-012) and skipping TCC reads on the hotkey path.
 4. **Housekeeping.**
    - Delete the merged branches and worktrees: `cleanup/pass3`, `claude/charming-darwin-b27419`, `claude/dazzling-leakey-40b27f`.
    - Decide on a private remote for backup. The repo has none. Pushing would publish the code to that host, so the owner decides where.
