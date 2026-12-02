@@ -31,10 +31,10 @@ private final class FakeEngine: CaptureEngine, @unchecked Sendable {
     init(format: AVAudioFormat) { self.format = format }
 
     var counts: Counts { lock.withLock { _counts } }
-    var isRunning: Bool { lock.withLock { _running } }
     var isPrepared: Bool { lock.withLock { _prepared } }
 
     var inputFormat: AVAudioFormat { lock.withLock { format } }
+    var isRunning: Bool { lock.withLock { _running } }
     func installTap(format: AVAudioFormat, _ block: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
         lock.withLock {
             precondition(format == self.format, "tap format must match the input")
@@ -88,6 +88,12 @@ private final class FakeEngine: CaptureEngine, @unchecked Sendable {
             _prepared = false
             return self.handler
         }
+        handler?()
+    }
+
+    /// A change that leaves the engine running (an output-only change, say).
+    func changeOutputOnly() {
+        let handler = lock.withLock { self.handler }
         handler?()
     }
 
@@ -206,6 +212,22 @@ private func isContiguous(_ chunks: [AudioChunk]) -> Bool {
         await collector.waitUntilFinished()
         #expect(source.interruption == .inputChanged)
         #expect(engine.counts.starts == MicrophoneSource.maxRestarts + 1)
+    }
+
+    @Test func aChangeThatLeavesTheEngineRunningIsIgnored() async throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        let collector = Collector(try source.start())
+        engine.push(4_800)
+        engine.changeOutputOnly()
+        source.waitForPendingWork()
+        #expect(engine.counts.rebuilds == 0)
+        #expect(engine.counts.starts == 1)
+        engine.push(4_800)
+        source.stop()
+        await collector.waitUntilFinished()
+        #expect(isContiguous(collector.all))
+        #expect(abs(collector.sampleCount - 3_200) <= 160)
     }
 
     @Test func aLateBufferFromTheOldInputIsIgnored() async throws {
