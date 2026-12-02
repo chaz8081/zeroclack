@@ -187,6 +187,7 @@ delete-all actions.
 | Accessibility permission denied | Clipboard-paste fallback |
 | Secure input active | Never insert; text stays in panel with Copy button |
 | Pass 2 / pass 3 timeout | Use best available text (see §3.3) |
+| Input device changes mid-dictation | Restart capture on the new input, same audio stream; if impossible or no input left, end as a stop (insert text so far) and say why (ADR-012) |
 
 ## 6. Testing
 

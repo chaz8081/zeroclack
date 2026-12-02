@@ -16,7 +16,7 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 
 ## What zclack does while you dictate
 
-1. Audio from your microphone is held in memory only while you are dictating. macOS shows its microphone indicator during that time.
+1. Audio from your microphone is held in memory only while you are dictating. macOS shows its microphone indicator during that time. Between dictations zclack keeps its audio engine prepared so the next dictation starts sooner, but the microphone stays off: nothing is captured and macOS shows no indicator.
 2. Apple's on-device recognizer shows live text in a small panel. The Parakeet model then refines each sentence.
 3. If cleanup is on, zclack's rules tidy each refined sentence, and the whole text once more when you finish (filler words like "um", spacing, capitals, spoken "new line" and "new paragraph"). Then, if AI cleanup is on, Apple Intelligence on this Mac removes false starts and repeated words. Its result is used only if it keeps your numbers, names and negations and changes little; otherwise the rules' text is used.
 4. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
