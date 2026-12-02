@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Synchronization
 import ZclackCore
 
 /// Captures the default input device as 16 kHz mono chunks. Audio stays in memory.
@@ -8,21 +9,32 @@ import ZclackCore
 /// indices. If it cannot restart, or no input is left, the stream finishes and `interruption`
 /// says why (ADR-012).
 ///
-/// The engine is prepared ahead of time (`prepare()`, and again after each stop) so a start
-/// only has to turn the microphone on. Preparing starts no audio input: the microphone is on
-/// only between `start()` and `stop()`.
+/// Once asked to (`prepare()`), the engine is kept prepared between dictations so a start only
+/// has to turn the microphone on. Preparing starts no audio input: the microphone is on only
+/// between `start()` and `stop()`. A Bluetooth input is never prepared ahead: whether that
+/// changes the headset's audio mode is not verified yet (ADR-012).
 public final class MicrophoneSource: @unchecked Sendable {
     /// More input changes than this in one dictation end it (`.inputChanged`): the device is
     /// flapping, and each restart loses a little audio.
     static let maxRestarts = 5
 
     private let engine: any CaptureEngine
+    /// A Bluetooth input's changes this soon after `start()` are part of its start-up (the
+    /// headset switching audio mode), not flapping: they don't count toward `maxRestarts`.
+    private let startUpGrace: Duration
+    /// Set by the change notification itself, before its queued work runs: the engine's formats
+    /// may be stale, and a tap whose format doesn't match the hardware is fatal. `start()` and
+    /// preparing rebuild the engine first while it is set.
+    private let needsRebuild = Mutex(false)
+    /// Set by `prepare()`, cleared by `unprepare()`: whether to keep the engine prepared.
+    private let wantsPrepared = Mutex(false)
     /// Serializes every engine call and the fields marked (engine). Never taken by the tap.
     private let engineLock = NSLock()
     /// Runs configuration changes and the prepare after stop, off the hotkey and stop paths.
     private let queue = DispatchQueue(label: "dev.zclack.microphone", qos: .userInitiated)
     private var prepared = false // (engine)
     private var restarts = 0     // (engine)
+    private var startedAt = ContinuousClock.now // (engine)
 
     /// Guards the fields below: the tap runs on an audio thread, the rest elsewhere.
     /// Lock order: `engineLock`, then `lock`.
@@ -41,10 +53,12 @@ public final class MicrophoneSource: @unchecked Sendable {
         self.init(engine: SystemCaptureEngine())
     }
 
-    init(engine: any CaptureEngine) {
+    init(engine: any CaptureEngine, startUpGrace: Duration = .milliseconds(300)) {
         self.engine = engine
+        self.startUpGrace = startUpGrace
         let queue = queue
         engine.setConfigurationChangeHandler { [weak self] in
+            self?.needsRebuild.withLock { $0 = true }
             queue.async { [weak self] in self?.configurationChanged() }
         }
     }
@@ -60,18 +74,37 @@ public final class MicrophoneSource: @unchecked Sendable {
     }
 
     /// Gets the engine ready, in the background, so the next `start()` is quicker (the first
-    /// preparation takes about 0.1–0.2 s). Starts no audio input. Call only once microphone
-    /// access is granted. Cheap when already prepared.
+    /// preparation takes about 0.1–0.2 s), and keeps it ready after each stop and input change.
+    /// Starts no audio input. Call only once microphone access is granted. Cheap when already
+    /// prepared. Does nothing for a Bluetooth input.
     public func prepare() {
+        wantsPrepared.withLock { $0 = true }
         queue.async { [weak self] in
             guard let self else { return }
             engineLock.withLock { prepareIfIdle() }
         }
     }
 
+    /// Stops keeping the engine prepared and releases its input (microphone access was turned
+    /// off, say). Takes effect after any dictation in progress.
+    public func unprepare() {
+        wantsPrepared.withLock { $0 = false }
+        queue.async { [weak self] in
+            guard let self else { return }
+            engineLock.withLock {
+                guard !lock.withLock({ running }) else { return }
+                // A fresh engine whose input node was never touched holds no input unit.
+                engine.rebuild()
+                needsRebuild.withLock { $0 = false }
+                prepared = false
+            }
+        }
+    }
+
     public func start() throws -> AsyncStream<AudioChunk> {
         try engineLock.withLock {
             guard !lock.withLock({ running }) else { throw AudioIOError.alreadyRunning }
+            rebuildIfNeeded()
             let format = engine.inputFormat
             guard Self.isUsable(format) else { throw AudioIOError.noInputDevice }
             let converter = try PCMConverter(from: format, to: AudioFormats.pipeline)
@@ -88,6 +121,7 @@ public final class MicrophoneSource: @unchecked Sendable {
                 return tapGeneration
             }
             restarts = 0
+            startedAt = .now
             prepared = false
             installTap(format: format, generation: generation)
             do {
@@ -108,14 +142,21 @@ public final class MicrophoneSource: @unchecked Sendable {
             engine.stop()
             lock.withLock { finish(drain: true, interruption: nil) }
         }
-        // Ready for the next dictation, without delaying this one's text.
-        prepare()
+        // Ready for the next dictation (if wanted), without delaying this one's text.
+        queue.async { [weak self] in
+            guard let self else { return }
+            engineLock.withLock { prepareIfIdle() }
+        }
     }
 
     /// For tests: waits until queued configuration changes and prepares have run.
     func waitForPendingWork() {
         queue.sync {}
     }
+
+    /// For tests: holds queued work back, to order it against `start()`.
+    func suspendQueueForTesting() { queue.suspend() }
+    func resumeQueueForTesting() { queue.resume() }
 
     /// For live tests: what a hardware change does. The engine stops itself, then the
     /// notification arrives.
@@ -132,7 +173,9 @@ public final class MicrophoneSource: @unchecked Sendable {
         engineLock.withLock {
             prepared = false
             guard lock.withLock({ running }) else {
+                // Rebuilding touches no input; preparing does, and only when wanted.
                 engine.rebuild()
+                needsRebuild.withLock { $0 = false }
                 prepareIfIdle()
                 return
             }
@@ -147,14 +190,18 @@ public final class MicrophoneSource: @unchecked Sendable {
                 inputFormat = nil
                 tapGeneration += 1
             }
-            restarts += 1
+            let startingUp = ContinuousClock.now - startedAt < startUpGrace && engine.inputMayBeBluetooth
+            if !startingUp { restarts += 1 }
             guard restarts <= Self.maxRestarts else {
+                // The next start or prepare rebuilds first.
+                needsRebuild.withLock { $0 = true }
                 lock.withLock { finish(drain: false, interruption: .inputChanged) }
                 return
             }
             // A fresh engine reads the new hardware format; the old one's formats can be stale,
             // and a tap whose format does not match the hardware is fatal.
             engine.rebuild()
+            needsRebuild.withLock { $0 = false }
             let format = engine.inputFormat
             guard Self.isUsable(format) else {
                 lock.withLock { finish(drain: false, interruption: .inputLost) }
@@ -173,6 +220,7 @@ public final class MicrophoneSource: @unchecked Sendable {
             } catch {
                 engine.removeTap()
                 engine.stop()
+                needsRebuild.withLock { $0 = true }
                 lock.withLock { finish(drain: false, interruption: .inputChanged) }
             }
         }
@@ -185,8 +233,18 @@ public final class MicrophoneSource: @unchecked Sendable {
     }
 
     /// Caller holds `engineLock`.
+    private func rebuildIfNeeded() {
+        guard needsRebuild.withLock({ $0 }) else { return }
+        engine.rebuild()
+        needsRebuild.withLock { $0 = false }
+        prepared = false
+    }
+
+    /// Caller holds `engineLock`.
     private func prepareIfIdle() {
-        guard !prepared, !lock.withLock({ running }), Self.isUsable(engine.inputFormat) else { return }
+        guard wantsPrepared.withLock({ $0 }), !lock.withLock({ running }) else { return }
+        rebuildIfNeeded()
+        guard !prepared, !engine.inputMayBeBluetooth, Self.isUsable(engine.inputFormat) else { return }
         engine.prepare()
         prepared = true
     }
