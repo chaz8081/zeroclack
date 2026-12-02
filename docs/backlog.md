@@ -13,11 +13,8 @@ How the order was set: problems that make daily dictation unreliable come first.
 
 ## P1: Daily reliability (small, high value)
 
-2. **Audio device changes mid-dictation.** Plugging in or removing AirPods, or switching the default input, stops `AVAudioEngine`. Text after that point is silently lost.
-   - Done when zclack notices the configuration change (`AVAudioEngineConfigurationChange`), keeps the text heard so far, and either restarts capture on the new device or ends the dictation with a clear panel message.
-3. **Clipped first words.** About 0.1–0.2 s at the start can be lost, because the microphone only starts on the hotkey.
-   - Measure the time from hotkey to first audio buffer.
-   - Shorten it without keeping the microphone open between dictations (privacy): prepare the engine ahead of time, start the tap first, and show the panel at once.
+2. ~~**Audio device changes mid-dictation.**~~ Done 2026-12-01 (ADR-012): capture restarts on the new input and the stream continues; if it can't, the dictation ends like a stop (text inserted) and the panel says why. Still to try by hand: AirPods in/out and a default-input switch mid-dictation.
+3. ~~**Clipped first words.**~~ Done 2026-12-01 (ADR-012): audio lost at the start went from about 130 ms (170 ms on the first dictation) to about 60 ms, by preparing the engine ahead (microphone stays off) and skipping TCC reads on the hotkey path.
 4. **Housekeeping.**
    - Delete the merged branches and worktrees: `cleanup/pass3`, `claude/charming-darwin-b27419`, `claude/dazzling-leakey-40b27f`.
    - Decide on a private remote for backup. The repo has none. Pushing would publish the code to that host, so the owner decides where.
