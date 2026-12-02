@@ -17,14 +17,16 @@ enum PipelineID: String, CaseIterable {
     }
 }
 
-func makePipeline(_ id: PipelineID) throws -> any StreamingRecognizer {
+/// `minSilence`: Silero's minimum silence for pipeline B (nil: `SileroUtteranceDetector.defaultMinSilence`).
+func makePipeline(_ id: PipelineID, minSilence: TimeInterval? = nil) throws -> any StreamingRecognizer {
     switch id {
     case .A:
         return AppleStreamingRecognizer()
     case .B:
         return TwoPassPipeline(
             pass1: AppleStreamingRecognizer(),
-            detector: SileroUtteranceDetector(modelRoot: Paths.modelsRoot),
+            detector: SileroUtteranceDetector(
+                modelRoot: Paths.modelsRoot, minSilence: minSilence ?? SileroUtteranceDetector.defaultMinSilence),
             pass2: ParakeetSegmentRecognizer(modelRoot: Paths.modelsRoot)
         )
     case .C, .cSmall:

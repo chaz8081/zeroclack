@@ -138,6 +138,12 @@ or times out leaves the segment at its best available text.
   pass-2 text. Words straddling a boundary are assigned by time midpoint.
 - Pass-2 input is padded by 200 ms on each side; duplicate tokens at segment seams are removed
   by edit-distance alignment of boundary tokens.
+- Silero closes a segment after a pause of about 0.77 s (minimum silence 0.5 s, in 256 ms
+  windows; ADR-013).
+- With the cleanup rules on, two seam rules run between adjacent segments: a sentence split at a
+  pause before "and", "but", "or", "so" or "because" is joined (ADR-010), and a restart that the
+  pause split (the earlier segment's last sentence, 1–4 words, repeated at the start of the next
+  one) is dropped (ADR-013).
 - Segments are force-cut at 20 s at the lowest-energy frame.
 - Pass-2 results may arrive out of order; the store orders by segment index.
 

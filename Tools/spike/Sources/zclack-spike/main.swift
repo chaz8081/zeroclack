@@ -6,9 +6,12 @@ usage: zclack-spike <command> [options]
   install-apple-assets               ask macOS to install Apple speech assets (asks first)
   record [--set dictation]           guided recording of fixture prompts
   run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]... [--pause S]
+      [--min-silence S]
                                      more than one pipeline: one fresh process per pipeline
                                      --watch default: localspeechrecognition (exact process name)
                                      --pause: insert S seconds of silence mid-utterance (seam test)
+                                     --min-silence: Silero minimum silence for pipeline B (default: the app's)
+  confirm-latency FILE...            per run: WER, segments, pause→confirm and speech-end→final (Markdown)
   live [--pipeline B]                live mic transcription in the terminal
   cleanup [--limit N] [--rules-only]       pass-3 cleanup report over dictation transcripts + rambling samples
   punctuation [--results FILE] [--rules-only]
@@ -47,12 +50,14 @@ do {
             let watch = options("--watch")
             try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
                              realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch,
-                             pause: option("--pause").flatMap(Double.init))
+                             pause: option("--pause").flatMap(Double.init),
+                             minSilence: option("--min-silence").flatMap(Double.init))
         }
     case "live": try await live(try PipelineID.parse(option("--pipeline") ?? "B")[0])
     case "cleanup": try await cleanupEval(limit: option("--limit").flatMap(Int.init), useModel: !args.contains("--rules-only"))
     case "punctuation":
         try await punctuationEval(results: option("--results") ?? "B__dictation.json", useModel: !args.contains("--rules-only"))
+    case "confirm-latency": try confirmLatencyTable(Array(args.dropFirst()))
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
     }

@@ -145,7 +145,8 @@ public final class DictationSession {
         let failure = RunFailure()
         self.failure = failure
         merger = TranscriptMerger(
-            pass1FinalIsConfirmed: !recognizer.refines, joinsSentencesAtSeams: cleanup?.rules == true)
+            pass1FinalIsConfirmed: !recognizer.refines, joinsSentencesAtSeams: cleanup?.rules == true,
+            dropsRestartsAtSeams: cleanup?.rules == true)
         isRefining = recognizer.refines
         snapshot = .empty
         lastResult = nil

@@ -10,7 +10,13 @@ public actor SileroUtteranceDetector: UtteranceDetector {
     private var state = VadStreamState.initial()
     private var pending: [Float] = []
 
-    public init(modelRoot: URL, minSilence: TimeInterval = 0.5) {
+    /// Silence that ends an utterance, in seconds (ADR-013). Silero reads 4096-sample windows
+    /// (256 ms), so the value acts in whole windows: an utterance ends once ⌈minSilence / 0.256⌉
+    /// windows after the first silent one are silent too. 0.3, 0.4 and 0.5 all mean two (about
+    /// 0.77 s of silence); 0.01–0.256 mean one (about 0.51 s); 0 ends at the first silent window.
+    public static let defaultMinSilence: TimeInterval = 0.5
+
+    public init(modelRoot: URL, minSilence: TimeInterval = SileroUtteranceDetector.defaultMinSilence) {
         self.modelRoot = modelRoot
         var config = VadSegmentationConfig.default
         config.minSilenceDuration = minSilence

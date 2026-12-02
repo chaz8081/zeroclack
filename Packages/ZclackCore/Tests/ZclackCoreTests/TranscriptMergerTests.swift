@@ -12,8 +12,11 @@ import Testing
     private func seg(_ index: Int, _ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
         .pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: end)))
     }
-    private func merged(_ events: [TranscriptEvent], fallback: Bool = false, joinsSeams: Bool = false) -> TranscriptSnapshot {
-        var merger = TranscriptMerger(pass1FinalIsConfirmed: fallback, joinsSentencesAtSeams: joinsSeams)
+    private func merged(
+        _ events: [TranscriptEvent], fallback: Bool = false, joinsSeams: Bool = false, dropsRestarts: Bool = false
+    ) -> TranscriptSnapshot {
+        var merger = TranscriptMerger(
+            pass1FinalIsConfirmed: fallback, joinsSentencesAtSeams: joinsSeams, dropsRestartsAtSeams: dropsRestarts)
         events.forEach { merger.apply($0) }
         return merger.snapshot
     }
@@ -249,6 +252,76 @@ import Testing
     }
 }
 
+extension TranscriptMergerTests {
+    @Test func restartSplitAtAPauseIsDroppedWhenEnabled() {
+        let events = [seg(0, "Thanks for coming. I want to.", 0, 1), seg(1, "I want to say thanks.", 2, 3)]
+        #expect(merged(events, dropsRestarts: true).text == "Thanks for coming. I want to say thanks.")
+        #expect(merged(events).text == "Thanks for coming. I want to. I want to say thanks.")
+    }
+
+    @Test func aSegmentThatIsOnlyTheRestartGoesAndTheSeamBeforeItStillJoins() {
+        let events = [seg(0, "It is closed.", 0, 1), seg(1, "And the.", 2, 3), seg(2, "And the garage reopens.", 4, 5)]
+        let snapshot = merged(events, joinsSeams: true, dropsRestarts: true)
+        #expect(snapshot.text == "It is closed, and the garage reopens.")
+        #expect(snapshot.runs.count == 1)
+        #expect(merged([seg(0, "I want to.", 0, 1), seg(1, "I want to go.", 2, 3)], dropsRestarts: true).text == "I want to go.")
+    }
+
+    @Test func restartDropThenSeamJoin() {
+        let events = [seg(0, "We met. And.", 0, 1), seg(1, "And then we left.", 2, 3)]
+        #expect(merged(events, joinsSeams: true, dropsRestarts: true).text == "We met, and then we left.")
+    }
+
+    @Test func restartDropNeedsAdjacentSegmentsAndASentenceStart() {
+        // A pass-1 word between the segments.
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, dropsRestartsAtSeams: true)
+        merger.apply(seg(0, "I want to.", 0, 1))
+        merger.apply(pass1([w("well", 1.2, 1.5)], final: true))
+        merger.apply(seg(1, "I want to go.", 2, 3))
+        #expect(merger.snapshot.text == "I want to. well I want to go.")
+        // The previous segment continues a sentence begun before it: "the dog" is no restart.
+        let continued = [seg(0, "I saw", 0, 1), seg(1, "the dog.", 2, 3), seg(2, "The dog ran away.", 4, 5)]
+        #expect(merged(continued, dropsRestarts: true).text == "I saw the dog. The dog ran away.")
+    }
+
+    @Test func restartDropUsesCleanedTextAndSkipsAnEmptySegment() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, dropsRestartsAtSeams: true)
+        merger.apply(seg(0, "Um, we should.", 0, 1))
+        merger.apply(seg(1, "Um.", 1.5, 2))
+        merger.apply(seg(2, "We should go.", 2.5, 3))
+        #expect(merger.snapshot.text == "Um, we should. Um. We should go.")
+        merger.applyCleaned(index: 0, text: "We should.")
+        merger.applyCleaned(index: 1, text: "")
+        #expect(merger.snapshot.text == "We should go.")
+    }
+
+    @Test func restartChainsAcrossSegmentsAllGo() {
+        let events = [seg(0, "I want to.", 0, 1), seg(1, "I want to.", 2, 3), seg(2, "I want to go.", 4, 5)]
+        #expect(merged(events, dropsRestarts: true).text == "I want to go.")
+        let longer = [seg(0, "Hi. We should.", 0, 1), seg(1, "We should.", 2, 3), seg(2, "We should go.", 4, 5)]
+        #expect(merged(longer, dropsRestarts: true).text == "Hi. We should go.")
+    }
+
+    @Test func aShortAnswerToAQuestionIsKept() {
+        let events = [seg(0, "Do we need tests?", 0, 1), seg(1, "We should.", 2, 3), seg(2, "We should also add docs.", 4, 5)]
+        #expect(merged(events, dropsRestarts: true).text == "Do we need tests? We should. We should also add docs.")
+        let inOne = [seg(0, "Can we ship? We can.", 0, 1), seg(1, "We can ship tomorrow.", 2, 3)]
+        #expect(merged(inOne, dropsRestarts: true).text == "Can we ship? We can. We can ship tomorrow.")
+    }
+
+    @Test func theSegmentAfterADropStartsASentence() {
+        let events = [seg(0, "Done. we should", 0, 1), seg(1, "we should go now.", 2, 3)]
+        #expect(merged(events, dropsRestarts: true).text == "Done. We should go now.")
+        #expect(merged([seg(0, "we should,", 0, 1), seg(1, "we should go.", 2, 3)], dropsRestarts: true).text
+            == "We should go.")
+    }
+
+    @Test func restartDropKeepsALineBreakBeforeIt() {
+        let events = [seg(0, "Thanks.\nWe need to.", 0, 1), seg(1, "We need to go.", 2, 3)]
+        #expect(merged(events, dropsRestarts: true).text == "Thanks.\nWe need to go.")
+    }
+}
+
 /// The seam join runs on every snapshot, over text that grows with the dictation.
 @Suite struct TranscriptMergerPerformanceTests {
     @Test func snapshotWithManyJoinedSeamsIsQuick() {
@@ -265,5 +338,22 @@ import Testing
         let elapsed = clock.now - start
         #expect(elapsed < .milliseconds(100), "took \(elapsed)")
         #expect(text.components(separatedBy: "today, and the tests").count == 151)
+    }
+    @Test func snapshotWithManyDroppedRestartsIsQuick() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true, dropsRestartsAtSeams: true)
+        for index in 0..<600 {
+            let text = index.isMultiple(of: 2) ? "We checked the build today. We should." : "We should ship it on Friday."
+            let start = Double(index) * 2
+            merger.apply(.pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: start + 1))))
+        }
+        #expect(merger.snapshot.text.components(separatedBy: "today. We should ship").count == 301)
+        // Later snapshots (one per transcript event) reuse the drop decisions.
+        let clock = ContinuousClock()
+        let start = clock.now
+        let text = merger.snapshot.text
+        let elapsed = clock.now - start
+        // About 7 ms in a debug build and 3 ms in release on an M4 Max.
+        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(!text.contains("We should. We should"))
     }
 }

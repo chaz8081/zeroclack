@@ -15,6 +15,8 @@ struct ReplayInput {
     let samples: [Float]
     /// Reference speech span, or nil when the fixture has no detectable speech.
     let span: TimeSpan?
+    /// Where `--pause` inserted its silence (seconds into `samples`); nil without `--pause`.
+    var pauseAt: TimeInterval? = nil
 }
 
 /// Loads fixtures and their reference speech spans before measuring, so neither counts toward the pipeline.
@@ -34,6 +36,7 @@ func loadInputs(_ set: FixtureSet, limit: Int?, pause: TimeInterval? = nil) asyn
         let cut = min(samples.count, Int(((span.end + releaseTail) * Double(AudioChunk.sampleRate)).rounded()))
         var kept = Array(samples.prefix(cut))
         var keptSpan = span
+        var pauseAt: TimeInterval?
         if let pause {
             var buffer = SampleBuffer()
             buffer.append(AudioChunk(samples: kept, startSample: 0))
@@ -42,13 +45,17 @@ func loadInputs(_ set: FixtureSet, limit: Int?, pause: TimeInterval? = nil) asyn
             let index = Int((at * Double(AudioChunk.sampleRate)).rounded())
             kept.insert(contentsOf: [Float](repeating: 0, count: Int(pause * Double(AudioChunk.sampleRate))), at: index)
             keptSpan = TimeSpan(start: span.start, end: span.end + pause)
+            pauseAt = Double(index) / Double(AudioChunk.sampleRate)
         }
-        inputs.append(ReplayInput(item: item, samples: kept, span: keptSpan))
+        inputs.append(ReplayInput(item: item, samples: kept, span: keptSpan, pauseAt: pauseAt))
     }
     return inputs
 }
 
-func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watch: [String], pause: TimeInterval? = nil) async throws {
+func runSet(
+    _ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watch: [String], pause: TimeInterval? = nil,
+    minSilence: TimeInterval? = nil
+) async throws {
     print("\n=== Pipeline \(id.rawValue) on \(set.name) (\(realtime ? "real-time" : "fast")) ===")
     let commit = gitCommit()
     let inputs = try await loadInputs(set, limit: limit, pause: pause)
@@ -56,7 +63,7 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
     let monitor = ResourceMonitor(watch: watch)
     monitor.start()
     let loadStart = ContinuousClock.now
-    let pipeline = try makePipeline(id)
+    let pipeline = try makePipeline(id, minSilence: minSilence)
     try await pipeline.prepare()
     let load = seconds(loadStart.duration(to: .now))
     monitor.markRunStart()
@@ -71,7 +78,7 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
             ))
             continue
         }
-        rows.append(await runUtterance(pipeline, input: input, span: span, realtime: realtime))
+        rows.append(await runUtterance(pipeline, input: input, span: span, realtime: realtime, pause: pause))
     }
     let total = rows.filter { $0.skipped == nil }
         .reduce(WERResult()) { $0 + WERResult(substitutions: $1.errors, referenceWords: $1.referenceWords) }
@@ -86,7 +93,8 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
         externalLoadCPUSeconds: resources.external.loadCPU, externalRunCPUSeconds: resources.external.runCPU,
         externalPeakMB: resources.external.peakFootprintMB,
         watchedProcesses: watch, externalProcesses: resources.external.processes,
-        audioSeconds: audioSeconds, modelSize: modelSize(id), rows: rows, pauseInserted: pause
+        audioSeconds: audioSeconds, modelSize: modelSize(id), rows: rows, pauseInserted: pause,
+        minSilence: minSilence
     )
     try ResultsWriter.write(run)
     for process in resources.external.processes { print("  external: \(process)") }
@@ -97,7 +105,9 @@ func runSet(_ id: PipelineID, set: FixtureSet, limit: Int?, realtime: Bool, watc
 
 /// Replays one fixture. A pipeline error is recorded in the row (empty hypothesis, so every
 /// reference word counts as a deletion) instead of aborting the whole set.
-func runUtterance(_ pipeline: any StreamingRecognizer, input: ReplayInput, span: TimeSpan, realtime: Bool) async -> UtteranceRow {
+func runUtterance(
+    _ pipeline: any StreamingRecognizer, input: ReplayInput, span: TimeSpan, realtime: Bool, pause: TimeInterval? = nil
+) async -> UtteranceRow {
     let duration = Double(input.samples.count) / Double(AudioChunk.sampleRate)
     let start = ContinuousClock.now
     let recorder = EventRecorder(start: start)
@@ -140,8 +150,26 @@ func runUtterance(_ pipeline: any StreamingRecognizer, input: ReplayInput, span:
         stopToFinal: latency.stopToFinal, speechEndToFinal: speechEndToFinal,
         firstPull: probe.firstPull, maxConsumerLag: probe.maxConsumerLag,
         referenceWords: wer.referenceWords, errors: wer.errors, reference: input.item.reference, hypothesis: text,
-        segments: confirmedSegments(recorder.events)
+        segments: confirmedSegments(recorder.events), pauseAt: input.pauseAt,
+        pauseConfirm: realtime ? input.pauseAt.flatMap { at in
+            pause.flatMap { pauseConfirmLatency(recorder.timedEvents, pauseAt: at, pause: $0) }
+        } : nil
     )
+}
+
+/// Seconds from the start of the inserted pause (where the speaker stopped) to the confirm of the
+/// segment that ends there: how long the text before a pause stays gray. nil when the detector did
+/// not cut at the pause (that segment then ends later, with the speech after the pause). The
+/// segment is the confirm whose detector span starts before the pause and ends latest within it
+/// (plus 0.3 s for padding); an earlier segment cut at a natural pause ends before it.
+func pauseConfirmLatency(_ events: [TimedEvent], pauseAt: TimeInterval, pause: TimeInterval) -> TimeInterval? {
+    let closing = events.compactMap { timed -> (end: TimeInterval, wall: TimeInterval)? in
+        guard case .confirmed(_, let span) = timed.event, span.start < pauseAt, span.end <= pauseAt + pause + 0.3
+        else { return nil }
+        return (span.end, timed.wallClock)
+    }
+    guard let last = closing.max(by: { $0.end < $1.end }), last.end > pauseAt - 0.5 else { return nil }
+    return max(0, last.wall - pauseAt)
 }
 
 /// The confirmed (pass-2) texts in audio order, as `Transcript.final` joins them; nil if none.

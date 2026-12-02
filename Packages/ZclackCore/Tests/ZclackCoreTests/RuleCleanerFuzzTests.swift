@@ -20,7 +20,9 @@ struct SplitMix64: RandomNumberGenerator {
 
 @Suite struct RuleCleanerFuzzTests {
     static let words = ["so", "we", "go", "the", "plan", "is", "fine", "okay", "line", "new", "paragraph",
-                        "know", "you", "it", "works", "and", "or", "red", "blue", "no", "two"]
+                        "know", "you", "it", "works", "and", "or", "red", "blue", "no", "two",
+                        // Restart starters (`seamRestartStarters`) and their capitals, for the seam fuzz.
+                        "I", "We", "The", "want", "to", "don't", "It's"]
     static let fillers = ["um", "Um", "uh", "Uh", "hmm", "Hmm", "erm", "you know", "You know"]
     static let commands = ["new line", "New line", "new paragraph", "New paragraph"]
     static let punctuation = [",", ".", "?", "!", ":", ";", "...", "\n"]

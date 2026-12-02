@@ -33,10 +33,12 @@ How the order was set: problems that make daily dictation unreliable come first.
    - Quit and relaunch: the new hotkey is kept. **Reset to ⌃⌥Space** restores the default.
    - Speech → Apple only: the panel says "Apple only (chosen in Settings)" and text is never refined; relaunch: Parakeet is not loaded (setup window row says it is not used). Back to Parakeet: it loads and refines the next dictation once ready.
    - Privacy tab: both buttons open their windows.
-6. **Faster confirmation.** Text turns from gray to confirmed about 0.77 s after a pause, because Silero's minimum silence is 0.5 s.
+6. **Done (2026-12-02, ADR-013): faster confirmation.** Measured; no faster setting met the WER and false-break limits, so Silero's 0.5 s stays (now one constant, configurable through `EngineHub`). See `docs/cleanup/confirmation-latency.md`.
+   Original item: **Faster confirmation.** Text turns from gray to confirmed about 0.77 s after a pause, because Silero's minimum silence is 0.5 s.
    - Tune it with `zclack-spike run` on the owner recordings, checking word error rate, confirm latency and false splits.
    - Keep the seam fix's gains: false sentence breaks went from 10 to 3.
-7. **Restarts across a pause.** A restart split by a pause of 0.5 s or more lands in two segments, so cleanup never removes it.
+7. **Done (2026-12-02, ADR-013): restarts across a pause.** A seam rule drops the earlier segment's last sentence when the next segment repeats it and goes on. See `docs/cleanup/2026-11-30-eval.md`, "Restarts across a pause".
+   Original item: **Restarts across a pause.** A restart split by a pause of 0.5 s or more lands in two segments, so cleanup never removes it.
    - Let the model see, and edit, the end of the previous segment.
    - The guard rules and the cleanup evaluation (`zclack-spike cleanup`) must still pass.
 
