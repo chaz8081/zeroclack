@@ -8,8 +8,9 @@ import ZclackAudio
 /// Everything lives in one folder in the app's Application Support (inside the sandbox
 /// container): the SwiftData store (CloudKit off) and an Audio folder of WAV files. The folder is
 /// excluded from backups and kept out of Spotlight. Nothing here touches the network.
-/// Deleting removes entries and files at once; "Delete all" and turning history off with Delete
-/// remove the whole folder, database files included.
+/// Deleting removes entries and files at once. "Delete all", turning history off with Delete,
+/// deleting the last entry and turning history off with nothing saved remove the whole folder,
+/// database files included, so no store is left behind without entries to show for it.
 @MainActor
 @Observable
 final class HistoryStore {
@@ -38,7 +39,10 @@ final class HistoryStore {
     private(set) var savesAudio: Bool
     /// Saved dictations, newest first. Empty until `load()` (or the first save).
     private(set) var items: [HistoryItem] = []
-    /// Why the store could not be opened or written, for Settings. Never contains dictated text.
+    /// The history folder exists: there is something to delete, even if the store can't be read.
+    private(set) var hasData: Bool
+    /// Why the store could not be opened or written, for Settings: a fixed message and the
+    /// error's domain and code only, never the error's text (which can hold paths or contents).
     private(set) var lastError: String?
 
     var hasEntries: Bool { !items.isEmpty }
@@ -65,8 +69,8 @@ final class HistoryStore {
     /// no app group).
     static func configuration(in folder: URL) -> ModelConfiguration {
         ModelConfiguration(
-            "History", schema: Schema([HistoryEntry.self]), url: folder.appending(path: storeFileName),
-            allowsSave: true, cloudKitDatabase: .none)
+            "History", schema: Schema(versionedSchema: HistorySchemaV1.self),
+            url: folder.appending(path: storeFileName), allowsSave: true, cloudKitDatabase: .none)
     }
 
     /// Reads only the two switches; the store is opened by `load()` or the first save.
@@ -76,14 +80,16 @@ final class HistoryStore {
         let enabled = defaults.bool(forKey: Self.enabledKey)
         isEnabled = enabled
         savesAudio = enabled && defaults.bool(forKey: Self.audioKey)
+        hasData = FileManager.default.fileExists(atPath: folder.path)
     }
 
     private var audioFolder: URL { folder.appending(path: Self.audioFolderName, directoryHint: .isDirectory) }
 
     // MARK: Switches
 
-    /// Turns history on or off. Off also turns audio off, and with `deletingExisting` removes
-    /// every entry and file (the whole folder).
+    /// Turns history on or off. Off also turns audio off. With `deletingExisting`, or when
+    /// nothing is saved, it removes the whole folder. A store that can't be read is kept (it
+    /// may hold entries); Delete All still removes it.
     func setEnabled(_ on: Bool, deletingExisting: Bool = false) {
         isEnabled = on
         defaults.set(on, forKey: Self.enabledKey)
@@ -92,7 +98,7 @@ final class HistoryStore {
             return
         }
         setAudio(false)
-        if deletingExisting { deleteAll() }
+        if deletingExisting || (hasData && entryCount() == 0) { deleteAll() }
     }
 
     /// Turns audio saving on or off. Ignored (stays off) while history is off.
@@ -108,18 +114,22 @@ final class HistoryStore {
     // MARK: Reading
 
     /// Opens the store and reads the entries, if a history folder exists. Creates nothing when
-    /// history was never used.
+    /// history was never used. Also removes recordings no entry refers to (left by a crash or a
+    /// failed save).
     func load() {
-        guard isEnabled || FileManager.default.fileExists(atPath: folder.path) else {
+        hasData = FileManager.default.fileExists(atPath: folder.path)
+        guard isEnabled || hasData else {
             items = []
             return
         }
         guard let context = openContext() else { return }
         do {
             let descriptor = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.date, order: .reverse)])
-            items = try context.fetch(descriptor).map(Self.item)
+            let entries = try context.fetch(descriptor)
+            items = entries.map(Self.item)
+            removeStrayRecordings(keeping: Set(entries.compactMap(\.audioFile)))
         } catch {
-            lastError = "History could not be read: \(error)"
+            lastError = Self.message("History could not be read", error)
         }
     }
 
@@ -152,7 +162,8 @@ final class HistoryStore {
                 try AudioFileLoader.writeWAV(samples: audio, to: audioFolder.appending(path: name))
                 audioFile = name
             } catch {
-                lastError = "The recording could not be saved: \(error)"
+                removeAudio(named: name) // a partly written file
+                lastError = Self.message("The recording could not be saved", error)
             }
         }
         let entry = HistoryEntry(
@@ -164,7 +175,7 @@ final class HistoryStore {
         } catch {
             context.delete(entry)
             removeAudio(named: audioFile)
-            lastError = "The dictation could not be saved to history: \(error)"
+            lastError = Self.message("The dictation could not be saved to history", error)
             return false
         }
         let item = Self.item(entry)
@@ -175,7 +186,8 @@ final class HistoryStore {
 
     // MARK: Deleting
 
-    /// Deletes one entry and its audio file, at once (no trash).
+    /// Deletes one entry and its audio file, at once (no trash). The last entry takes the whole
+    /// folder with it.
     func delete(_ id: UUID) {
         guard let context = openContext(), let entry = entry(id) else { return }
         let audioFile = entry.audioFile
@@ -183,11 +195,12 @@ final class HistoryStore {
         do {
             try context.save()
         } catch {
-            lastError = "The entry could not be deleted: \(error)"
+            lastError = Self.message("The entry could not be deleted", error)
             return
         }
         removeAudio(named: audioFile)
         items.removeAll { $0.id == id }
+        if entryCount() == 0 { deleteAll() }
     }
 
     /// Deletes one entry's audio file and keeps its text.
@@ -197,7 +210,7 @@ final class HistoryStore {
         do {
             try context.save()
         } catch {
-            lastError = "The recording could not be deleted: \(error)"
+            lastError = Self.message("The recording could not be deleted", error)
             return
         }
         removeAudio(named: name)
@@ -205,7 +218,8 @@ final class HistoryStore {
     }
 
     /// Deletes every entry and recording: closes the store and removes the whole folder, so no
-    /// database page or log file keeps old text. History stays on or off as it was.
+    /// database page or log file keeps old text. Works on a store that can't be opened too.
+    /// History stays on or off as it was.
     func deleteAll() {
         if let context = container?.mainContext {
             try? context.delete(model: HistoryEntry.self)
@@ -217,8 +231,9 @@ final class HistoryStore {
             if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
             lastError = nil
         } catch {
-            lastError = "The history folder could not be deleted: \(error)"
+            lastError = Self.message("The history folder could not be deleted", error)
         }
+        hasData = FileManager.default.fileExists(atPath: folder.path)
     }
 
     // MARK: Private
@@ -228,14 +243,15 @@ final class HistoryStore {
         if let container { return container.mainContext }
         do {
             try prepareFolder()
-            let container = try ModelContainer(for: Schema([HistoryEntry.self]), configurations: [
-                Self.configuration(in: folder),
-            ])
+            let container = try ModelContainer(
+                for: Schema(versionedSchema: HistorySchemaV1.self), migrationPlan: HistoryMigrationPlan.self,
+                configurations: [Self.configuration(in: folder)])
             self.container = container
             lastError = nil
             return container.mainContext
         } catch {
-            lastError = "History could not be opened: \(error)"
+            hasData = FileManager.default.fileExists(atPath: folder.path)
+            lastError = Self.message("History could not be opened", error)
             return nil
         }
     }
@@ -246,6 +262,7 @@ final class HistoryStore {
     private func prepareFolder() throws {
         let manager = FileManager.default
         try manager.createDirectory(at: audioFolder, withIntermediateDirectories: true)
+        hasData = true
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var url = folder
@@ -254,6 +271,12 @@ final class HistoryStore {
         if !manager.fileExists(atPath: marker.path) {
             _ = manager.createFile(atPath: marker.path, contents: Data())
         }
+    }
+
+    /// The number of saved entries, or nil when the store can't be read.
+    private func entryCount() -> Int? {
+        guard let context = openContext() else { return nil }
+        return try? context.fetchCount(FetchDescriptor<HistoryEntry>())
     }
 
     private func entry(_ id: UUID) -> HistoryEntry? {
@@ -266,6 +289,17 @@ final class HistoryStore {
     private func removeAudio(named name: String?) {
         guard let name else { return }
         try? FileManager.default.removeItem(at: audioFolder.appending(path: name))
+    }
+
+    private func removeStrayRecordings(keeping referenced: Set<String>) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: audioFolder.path)) ?? []
+        for name in names where !referenced.contains(name) { removeAudio(named: name) }
+    }
+
+    /// A fixed message with the error's domain and code, e.g. "… (NSCocoaErrorDomain 516)."
+    private static func message(_ what: String, _ error: any Error) -> String {
+        let error = error as NSError
+        return "\(what) (\(error.domain) \(error.code))."
     }
 
     private static func item(_ entry: HistoryEntry) -> HistoryItem {

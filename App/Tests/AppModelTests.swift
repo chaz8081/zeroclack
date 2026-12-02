@@ -1028,6 +1028,29 @@ extension AppModelTests {
         relaunched.history.load() // launch
         #expect(relaunched.showsHistory)
     }
+
+    @Test func anUnreadableHistoryFolderStillShowsInTheMenuSoItCanBeDeleted() throws {
+        try FileManager.default.createDirectory(
+            at: historyFolder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("damaged".utf8).write(to: historyFolder)
+        let model = makeModel()
+        model.history.load() // launch
+        #expect(model.history.lastError != nil)
+        #expect(model.showsHistory)
+        model.history.deleteAll()
+        #expect(!model.showsHistory)
+    }
+
+    @Test func deletingTheLastEntryRemovesHistoryFromTheMenuOnceHistoryIsOff() async throws {
+        let model = makeModel()
+        model.history.setEnabled(true)
+        await dictate(model)
+        model.history.setEnabled(false) // Keep
+        #expect(model.showsHistory)
+        model.history.delete(try #require(model.history.items.first).id)
+        #expect(!model.showsHistory)
+        #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
+    }
 }
 
 /// Apple's speech model, unsupported: `recheck()` finishes at once and never touches the real one.

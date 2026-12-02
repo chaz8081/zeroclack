@@ -31,8 +31,9 @@ struct HistoryView: View {
             .searchable(text: $query, prompt: "Search history")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    // Enabled whenever a history folder exists, even one that can't be read.
                     Button("Delete All…", systemImage: "trash", role: .destructive) { confirmingDeleteAll = true }
-                        .disabled(history.items.isEmpty)
+                        .disabled(!history.hasData)
                         .help("Delete every saved dictation and recording")
                 }
             }
@@ -56,6 +57,10 @@ struct HistoryView: View {
         .frame(minWidth: 520, minHeight: 420)
         .onAppear { history.load() }
         .onDisappear { player.stop() }
+        // An entry deleted elsewhere (Settings' Delete All, say) stops its playback.
+        .onChange(of: history.items) { _, items in
+            if let id = player.playingID, !items.contains(where: { $0.id == id && $0.hasAudio }) { player.stop() }
+        }
     }
 }
 
@@ -66,9 +71,9 @@ private struct HistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Not selectable: copying goes through the Copy button (writeLocal, this Mac only).
             Text(item.text)
                 .lineLimit(4)
-                .textSelection(.enabled)
             HStack(spacing: 10) {
                 Text(details)
                     .font(.caption)
