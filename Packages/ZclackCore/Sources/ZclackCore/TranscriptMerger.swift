@@ -15,6 +15,10 @@ public struct TranscriptMerger: Sendable {
     /// (`RuleCleaner.joinedAtSeam`: "missing." / "But it…" → "missing, but it…"). On with the
     /// cleanup rules.
     public let joinsSentencesAtSeams: Bool
+    /// Drops a restart that pass 2 split at a pause from the end of the segment before
+    /// (`RuleCleaner.droppingRestartAtSeam`: "I want to." / "I want to say thanks." → "I want to
+    /// say thanks."), between adjacent segments. On with the cleanup rules (ADR-013).
+    public let dropsRestartsAtSeams: Bool
     /// The run ended normally: every word left is the final text (see `finalize()`).
     public private(set) var isFinished = false
     private var finalWords: [TimedWord] = []
@@ -23,9 +27,10 @@ public struct TranscriptMerger: Sendable {
     private var segments: [Int: ConfirmedSegment] = [:]
     private var cleaned: [Int: String] = [:]
 
-    public init(pass1FinalIsConfirmed: Bool, joinsSentencesAtSeams: Bool = false) {
+    public init(pass1FinalIsConfirmed: Bool, joinsSentencesAtSeams: Bool = false, dropsRestartsAtSeams: Bool = false) {
         self.pass1FinalIsConfirmed = pass1FinalIsConfirmed
         self.joinsSentencesAtSeams = joinsSentencesAtSeams
+        self.dropsRestartsAtSeams = dropsRestartsAtSeams
     }
 
     public mutating func apply(_ event: TranscriptEvent) {
@@ -97,6 +102,13 @@ public struct TranscriptMerger: Sendable {
         // The last run ends with a segment's text, with no pass-1 word after it (a segment
         // whose text is empty, such as one that was only a filler, does not count).
         var runEndsWithSegment = false
+        // For dropping a restart from that segment: its text as shown (the end of the last run),
+        // whether the text before it stopped mid-sentence (before any seam join), and the runs
+        // and `runEndsWithSegment` from before it.
+        var lastSegmentText = ""
+        var lastSegmentContinues = false
+        var runsBeforeLastSegment: [TranscriptSnapshot.Run] = []
+        var runEndedWithSegmentBefore = false
         for piece in sorted {
             var tokens = piece.tokens
             if piece.isSegment, let previous = previousSegment, Self.mayShareSeamWord(previous, piece) {
@@ -111,12 +123,34 @@ public struct TranscriptMerger: Sendable {
             previousSegment = piece.isSegment ? piece : nil
             guard !tokens.isEmpty else { continue }
             var text = TranscriptSnapshot.join(tokens)
+            if dropsRestartsAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
+               let kept = RuleCleaner.droppingRestartAtSeam(
+                   left: lastSegmentText, right: text, continuing: lastSegmentContinues)
+            {
+                if kept.isEmpty {
+                    // The whole segment went: back to the text before it, as it was before that
+                    // segment's seam join ("closed," goes back to "closed.").
+                    runs = runsBeforeLastSegment
+                    runEndsWithSegment = runEndedWithSegmentBefore
+                } else {
+                    // The last run ends with that segment's text: put the shorter text in its place.
+                    let before = last.text.dropLast(lastSegmentText.count)
+                    let end = before.lastIndex { $0 != " " && $0 != "\t" }.map(before.index(after:)) ?? before.startIndex
+                    runs[runs.count - 1].text = TranscriptSnapshot.join([String(before[..<end]), kept])
+                }
+            }
+            if piece.isSegment {
+                runsBeforeLastSegment = runs
+                runEndedWithSegmentBefore = runEndsWithSegment
+                lastSegmentContinues = !RuleCleaner.endsSentence(runs.last?.text ?? "")
+            }
             if joinsSentencesAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
                let joined = RuleCleaner.joinedAtSeam(left: last.text, right: text)
             {
                 runs[runs.count - 1].text = joined.left
                 text = joined.right
             }
+            if piece.isSegment { lastSegmentText = text }
             runEndsWithSegment = piece.isSegment
             if let last = runs.last, last.style == piece.style {
                 runs[runs.count - 1].text = TranscriptSnapshot.join([last.text, text])

@@ -69,6 +69,131 @@ public enum RuleCleaner {
         return (String(body) + ",", conjunction.lowercased() + rest)
     }
 
+    /// Longest restart fragment `droppingRestartAtSeam` removes, in words.
+    static let maxSeamRestartWords = 4
+
+    /// One-word fragments that are dropped: words that start a clause but cannot finish one in
+    /// dictation ("I…", "The…", "We…"). Answer words ("Yes.", "No.", "Right.", "Okay.") are not
+    /// listed: "Right. / Right now we…" says two different things.
+    static let seamRestartStarters: Set<String> = [
+        "i", "i'm", "i'd", "i'll", "i've", "we", "we're", "you", "he", "she", "they", "it", "it's", "let's",
+        "the", "a", "an", "my", "our", "your", "his", "their", "this", "these", "those",
+        "and", "but", "or", "so", "because", "if", "when", "to", "can", "could", "would", "should", "will",
+        "what", "how", "where", "who",
+    ]
+
+    /// A restart split by a pause (ADR-013): pass 2 ends one segment with the words the speaker
+    /// then says again, in full, at the start of the next ("I want to." / "I want to say thanks.").
+    /// The model cleans one segment at a time, so it never sees both. Returns `left` without the
+    /// repeated words (and their punctuation, and spaces before them), or nil when the seam stays
+    /// as it is. A fragment is dropped only when all of these hold:
+    /// - it is the whole last sentence of `left`: it starts after a line break, after ".", "!" or
+    ///   "?" that ends a sentence (not "Dr." or "p.m."), or at the start of `left` unless
+    ///   `continuing` (the text before `left` stops mid-sentence); and it has 1 to
+    ///   `maxSeamRestartWords` words, a lone word only if it is in `seamRestartStarters`;
+    /// - `left` does not end with "?", "!" or a line break (a question or exclamation is complete);
+    /// - `right`, on its first line, starts with the same words (punctuation ignored; case ignored
+    ///   only for the first word, which may lose its sentence capital), and goes on in the same
+    ///   sentence with at least one more word ("Yes. / Yes." stays: an exact repeat may be meant).
+    ///
+    /// Every dropped word is said again right after it, so the words, numbers, negations and names
+    /// of the text are the same sets as before. Repeats are dropped until none is left ("I want.
+    /// I want. / I want to go" drops both), so applying it again changes nothing. The result may
+    /// be empty (the whole segment was the restart).
+    public static func droppingRestartAtSeam(left: String, right: String, continuing: Bool = false) -> String? {
+        let head = seamHead(right)
+        var kept = Substring(left)
+        while let cut = restartCut(kept, head: head, continuing: continuing) {
+            kept = kept[..<cut]
+        }
+        guard kept.endIndex != left.endIndex else { return nil }
+        // Numbers are read by value across words, so a repeated word can still count differently
+        // ("It costs twenty." / "It costs twenty five dollars." has 20 and 25): only drop what the
+        // guard's checks accept (numbers, negations, names, line breaks).
+        let verdict = CleanupGuard.verdict(
+            original: TranscriptSnapshot.join([left, right]),
+            candidate: TranscriptSnapshot.join([String(kept), right]), maxChangeRatio: 1)
+        return verdict == .accepted ? String(kept) : nil
+    }
+
+    /// `text` ends a sentence, so text after it starts one: it is empty, or ends (before trailing
+    /// spaces) with a line break, "!", "?", or a "." that does not close an abbreviation.
+    static func endsSentence(_ text: String) -> Bool {
+        guard let end = text.lastIndex(where: { $0 != " " && $0 != "\t" }) else { return true }
+        let last = text[end]
+        if "\n!?".contains(last) { return true }
+        guard last == "." else { return false }
+        let word = text[..<end].reversed().prefix { !$0.isWhitespace }.reversed()
+        return !isAbbreviation(String(word), before: "")
+    }
+
+    /// Where `left` should end without its last sentence, if that sentence is a restart of the
+    /// segment that follows (`head`: its first words, see `seamHead`).
+    private static func restartCut(_ left: Substring, head: [Substring], continuing: Bool) -> Substring.Index? {
+        func untilLast(_ text: Substring, where keep: (Character) -> Bool) -> Substring {
+            text[..<(text.lastIndex(where: keep).map(text.index(after:)) ?? text.startIndex)]
+        }
+        let trimmed = untilLast(left) { $0 != " " && $0 != "\t" }
+        guard let last = trimmed.last, !"?!\n".contains(last) else { return nil }
+        // The fragment's own closing marks ("to.", "to...", "to,", "to -").
+        let body = untilLast(trimmed) { !".,;:…-— \t".contains($0) }
+        // Words of the last sentence, read backwards; more than the maximum is no restart.
+        var index = body.endIndex
+        var words: [Substring] = []
+        while true {
+            while index > body.startIndex, " \t".contains(body[body.index(before: index)]) {
+                index = body.index(before: index)
+            }
+            // The start of `left` starts a sentence only if the text before it ended one.
+            guard index > body.startIndex else {
+                if continuing { return nil }
+                break
+            }
+            let mark = body[body.index(before: index)]
+            if mark == "\n" { break }
+            let end = index
+            while index > body.startIndex, !" \t\n".contains(body[body.index(before: index)]) {
+                index = body.index(before: index)
+            }
+            let word = body[index..<end]
+            if let next = words.first, ".!?".contains(mark),
+               mark != "." || !isAbbreviation(String(word.dropLast()), before: " " + next)
+            {
+                index = end // the sentence before ends with this word
+                break
+            }
+            words.insert(word, at: 0)
+            if words.count > maxSeamRestartWords { return nil }
+        }
+        let count = words.count
+        guard count > 0, head.count > count,
+              count > 1 || seamRestartStarters.contains(seamComparable(words[0]).lowercased()),
+              // The repeat goes on in its sentence, with a word.
+              let lastRepeated = head[count - 1].last, !".!?".contains(lastRepeated),
+              head[count].contains(where: { $0.isLetter || $0.isNumber })
+        else { return nil }
+        for (offset, (word, repeated)) in zip(words, head).enumerated() {
+            let a = seamComparable(word)
+            let b = seamComparable(repeated)
+            guard !a.isEmpty, offset == 0 ? a.lowercased() == b.lowercased() : a == b else { return nil }
+        }
+        return untilLast(left[..<index]) { $0 != " " && $0 != "\t" }.endIndex
+    }
+
+    /// The first `maxSeamRestartWords + 1` words of `right`'s first line.
+    private static func seamHead(_ right: String) -> [Substring] {
+        let line = Substring(right).prefix { $0 != "\n" }
+        return Array(line.split(maxSplits: maxSeamRestartWords + 1, whereSeparator: { $0 == " " || $0 == "\t" })
+            .prefix(maxSeamRestartWords + 1))
+    }
+
+    /// A word for restart matching: curly apostrophes straightened, quotes, brackets and
+    /// sentence marks trimmed from its edges; "$", "%" and inner marks kept ("$5" is not "5").
+    static func seamComparable(_ word: Substring) -> String {
+        word.replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?…\"“”()[]-—"))
+    }
+
     // MARK: Spoken line breaks
 
     /// "new line" / "new paragraph" said as their own phrase: at the start of a line or right

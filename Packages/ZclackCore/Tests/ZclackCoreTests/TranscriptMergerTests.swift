@@ -12,8 +12,11 @@ import Testing
     private func seg(_ index: Int, _ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
         .pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: end)))
     }
-    private func merged(_ events: [TranscriptEvent], fallback: Bool = false, joinsSeams: Bool = false) -> TranscriptSnapshot {
-        var merger = TranscriptMerger(pass1FinalIsConfirmed: fallback, joinsSentencesAtSeams: joinsSeams)
+    private func merged(
+        _ events: [TranscriptEvent], fallback: Bool = false, joinsSeams: Bool = false, dropsRestarts: Bool = false
+    ) -> TranscriptSnapshot {
+        var merger = TranscriptMerger(
+            pass1FinalIsConfirmed: fallback, joinsSentencesAtSeams: joinsSeams, dropsRestartsAtSeams: dropsRestarts)
         events.forEach { merger.apply($0) }
         return merger.snapshot
     }
@@ -246,6 +249,55 @@ import Testing
         merger.applyCleaned(index: 1, text: "")
         merger.apply(seg(2, "And it is fast.", 2.5, 3))
         #expect(merger.snapshot.text == "It works, and it is fast.")
+    }
+}
+
+extension TranscriptMergerTests {
+    @Test func restartSplitAtAPauseIsDroppedWhenEnabled() {
+        let events = [seg(0, "Thanks for coming. I want to.", 0, 1), seg(1, "I want to say thanks.", 2, 3)]
+        #expect(merged(events, dropsRestarts: true).text == "Thanks for coming. I want to say thanks.")
+        #expect(merged(events).text == "Thanks for coming. I want to. I want to say thanks.")
+    }
+
+    @Test func aSegmentThatIsOnlyTheRestartGoesAndTheSeamBeforeItStillJoins() {
+        let events = [seg(0, "It is closed.", 0, 1), seg(1, "And the.", 2, 3), seg(2, "And the garage reopens.", 4, 5)]
+        let snapshot = merged(events, joinsSeams: true, dropsRestarts: true)
+        #expect(snapshot.text == "It is closed, and the garage reopens.")
+        #expect(snapshot.runs.count == 1)
+        #expect(merged([seg(0, "I want to.", 0, 1), seg(1, "I want to go.", 2, 3)], dropsRestarts: true).text == "I want to go.")
+    }
+
+    @Test func restartDropThenSeamJoin() {
+        let events = [seg(0, "We met. And.", 0, 1), seg(1, "And then we left.", 2, 3)]
+        #expect(merged(events, joinsSeams: true, dropsRestarts: true).text == "We met, and then we left.")
+    }
+
+    @Test func restartDropNeedsAdjacentSegmentsAndASentenceStart() {
+        // A pass-1 word between the segments.
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, dropsRestartsAtSeams: true)
+        merger.apply(seg(0, "I want to.", 0, 1))
+        merger.apply(pass1([w("well", 1.2, 1.5)], final: true))
+        merger.apply(seg(1, "I want to go.", 2, 3))
+        #expect(merger.snapshot.text == "I want to. well I want to go.")
+        // The previous segment continues a sentence begun before it: "the dog" is no restart.
+        let continued = [seg(0, "I saw", 0, 1), seg(1, "the dog.", 2, 3), seg(2, "The dog ran away.", 4, 5)]
+        #expect(merged(continued, dropsRestarts: true).text == "I saw the dog. The dog ran away.")
+    }
+
+    @Test func restartDropUsesCleanedTextAndSkipsAnEmptySegment() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, dropsRestartsAtSeams: true)
+        merger.apply(seg(0, "Um, we should.", 0, 1))
+        merger.apply(seg(1, "Um.", 1.5, 2))
+        merger.apply(seg(2, "We should go.", 2.5, 3))
+        #expect(merger.snapshot.text == "Um, we should. Um. We should go.")
+        merger.applyCleaned(index: 0, text: "We should.")
+        merger.applyCleaned(index: 1, text: "")
+        #expect(merger.snapshot.text == "We should go.")
+    }
+
+    @Test func restartDropKeepsALineBreakBeforeIt() {
+        let events = [seg(0, "Thanks.\nI think.", 0, 1), seg(1, "I think we are done.", 2, 3)]
+        #expect(merged(events, dropsRestarts: true).text == "Thanks.\nI think we are done.")
     }
 }
 

@@ -376,6 +376,34 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(try #require(await plain.stop()).text == "The office is closed on Monday. And the garage reopens.")
     }
 
+    @Test func aRestartSplitAtAPauseIsDroppedWithRulesOn() async throws {
+        let segments = [segment(0, "Um, thanks for coming. I want to.", 0, 1), segment(1, "I want to say thanks.", 2, 3)]
+        let dropped = session()
+        dropped.start(with: Scripted(refines: true, perChunk: segments), cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        // The panel shows it while listening, and the inserted text is the same.
+        #expect(await eventually { dropped.snapshot.text == "Thanks for coming. I want to say thanks." })
+        #expect(try #require(await dropped.stop()).text == "Thanks for coming. I want to say thanks.")
+        #expect(dropped.snapshot.text == "Thanks for coming. I want to say thanks.")
+        #expect(inserter.texts == ["Thanks for coming. I want to say thanks."])
+        // Rules off: nothing is dropped.
+        let plain = session()
+        plain.start(with: Scripted(refines: true, atEnd: segments))
+        #expect(try #require(await plain.stop()).text == "Um, thanks for coming. I want to. I want to say thanks.")
+    }
+
+    @Test func aRestartIsDroppedFromTheModelsTextToo() async throws {
+        // The model edits the first segment; the drop applies to whatever text it has.
+        let model = ScriptedCleaner(delay: .milliseconds(10)) { $0.replacingOccurrences(of: "So we", with: "We") }
+        let session = session()
+        session.start(
+            with: Scripted(refines: true, perChunk: [segment(0, "So we should.", 0, 1), segment(1, "We should go now.", 2, 3)]),
+            cleanup: CleanupPipeline(rules: true, model: model))
+        capture.send()
+        #expect(await eventually { model.count == 2 })
+        #expect(try #require(await session.stop()).text == "We should go now.")
+    }
+
     @Test func pass1OnlyTextGetsTheFinalRulesPass() async throws {
         let session = session()
         session.start(with: Scripted(atEnd: [final("um hello there", 0, 1)]), cleanup: CleanupPipeline(rules: true, model: nil))
