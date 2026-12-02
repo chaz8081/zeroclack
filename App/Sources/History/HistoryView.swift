@@ -1,0 +1,163 @@
+import AVFoundation
+import SwiftUI
+
+/// The History window (ADR-015): saved dictations, newest first, with search, Copy, Play and
+/// Delete. Everything it shows and plays is read from this Mac.
+struct HistoryView: View {
+    let history: HistoryStore
+    @State private var query = ""
+    @State private var player = HistoryPlayer()
+    @State private var confirmingDeleteAll = false
+
+    var body: some View {
+        let items = history.items(matching: query)
+        NavigationStack {
+            Group {
+                if history.items.isEmpty {
+                    ContentUnavailableView(
+                        "No History",
+                        systemImage: "clock",
+                        description: Text(history.isEnabled
+                            ? "Dictations you make are saved here, on this Mac only."
+                            : "History is off. Turn it on in Settings → Privacy."))
+                } else if items.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    List(items) { item in
+                        HistoryRow(item: item, history: history, player: player)
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "Search history")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Delete All…", systemImage: "trash", role: .destructive) { confirmingDeleteAll = true }
+                        .disabled(history.items.isEmpty)
+                        .help("Delete every saved dictation and recording")
+                }
+            }
+            .confirmationDialog("Delete all history?", isPresented: $confirmingDeleteAll) {
+                Button("Delete All", role: .destructive) {
+                    player.stop()
+                    history.deleteAll()
+                }
+            } message: {
+                Text("Every saved dictation and recording is removed from this Mac at once. This can't be undone.")
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let error = history.lastError {
+                    Text(error)
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .padding(8)
+                }
+            }
+        }
+        .frame(minWidth: 520, minHeight: 420)
+        .onAppear { history.load() }
+        .onDisappear { player.stop() }
+    }
+}
+
+private struct HistoryRow: View {
+    let item: HistoryItem
+    let history: HistoryStore
+    let player: HistoryPlayer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(item.text)
+                .lineLimit(4)
+                .textSelection(.enabled)
+            HStack(spacing: 10) {
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.writeLocal(string: item.text) // this Mac only, like every zclack write
+                }
+                if item.hasAudio {
+                    let playing = player.playingID == item.id
+                    Button(playing ? "Stop" : "Play", systemImage: playing ? "stop.fill" : "play.fill") {
+                        if playing {
+                            player.stop()
+                        } else if let url = history.audioURL(for: item) {
+                            player.play(url, id: item.id)
+                        }
+                    }
+                    Button("Delete Audio", systemImage: "waveform.slash") {
+                        if playing { player.stop() }
+                        history.deleteAudio(item.id)
+                    }
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    if player.playingID == item.id { player.stop() }
+                    history.delete(item.id)
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var details: String {
+        let date = item.date.formatted(date: .abbreviated, time: .shortened)
+        let duration = Duration.seconds(item.duration).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+        let outcome = switch item.outcome {
+        case .pasted: "pasted"
+        case .copied: "copied"
+        case .kept: "not inserted"
+        }
+        var parts = [date, duration, outcome]
+        if item.refined { parts.append("Parakeet") }
+        if item.aiCleanup { parts.append("AI cleanup") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Plays one saved recording at a time from its local file.
+@MainActor
+@Observable
+final class HistoryPlayer {
+    private(set) var playingID: UUID?
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var delegate: Delegate?
+
+    func play(_ url: URL, id: UUID) {
+        stop()
+        guard let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        let delegate = Delegate { [weak self] in self?.finished(id) }
+        player.delegate = delegate
+        guard player.play() else { return }
+        self.player = player
+        self.delegate = delegate
+        playingID = id
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        delegate = nil
+        playingID = nil
+    }
+
+    private func finished(_ id: UUID) {
+        guard playingID == id else { return }
+        stop()
+    }
+
+    private final class Delegate: NSObject, AVAudioPlayerDelegate {
+        let onFinish: @MainActor () -> Void
+
+        init(onFinish: @escaping @MainActor () -> Void) {
+            self.onFinish = onFinish
+        }
+
+        nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+            let onFinish = self.onFinish
+            Task { @MainActor in onFinish() }
+        }
+    }
+}

@@ -4,6 +4,7 @@ enum WindowID {
     static let acknowledgements = "acknowledgements"
     static let privacy = "privacy"
     static let settings = "settings"
+    static let history = "history"
 }
 
 /// Starts the model's launch work once the app has finished launching, not while SwiftUI is
@@ -43,6 +44,11 @@ struct ZclackApp: App {
             SettingsView(model: model)
         }
         .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        // Opt-in local history (ADR-015); the menu offers it only while it is on or has entries.
+        Window("zclack History", id: WindowID.history) {
+            HistoryView(history: model.history)
+        }
         .defaultLaunchBehavior(.suppressed)
         Window("Acknowledgements", id: WindowID.acknowledgements) {
             DocumentWindowView(document: .licenses)

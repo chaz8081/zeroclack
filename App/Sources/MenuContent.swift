@@ -37,6 +37,9 @@ struct MenuContent: View {
         Divider()
         Button("Settings…") { show(WindowID.settings) }
             .keyboardShortcut(",")
+        if model.showsHistory {
+            Button("History…") { show(WindowID.history) }
+        }
         Button("Setup…") { model.showSetup() }
         Button("Privacy…") { show(WindowID.privacy) }
         Button("Acknowledgements…") { show(WindowID.acknowledgements) }
