@@ -2,7 +2,7 @@
 
 zclack turns your speech into text on your Mac. Privacy is the point of the app, not a setting.
 
-**Current status (early development):** dictation works. Hold the hotkey (⌃⌥Space unless you change it in Settings), speak, and release to insert the text into the app you are using. History and model import do not exist yet; items marked *(planned)* describe them. This document is updated as each feature is built.
+**Current status (early development):** dictation works. Hold the hotkey (⌃⌥Space unless you change it in Settings), speak, and release to insert the text into the app you are using. You can import a copy of the speech models zclack already ships (see below). History does not exist yet; items marked *(planned)* describe it. This document is updated as each feature is built.
 
 ## What zclack promises
 
@@ -11,7 +11,8 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 - **AI cleanup stays on your Mac.** When AI cleanup is on, zclack asks Apple Intelligence's on-device model to tidy each stretch of text. zclack never uses Apple's Private Cloud Compute, so the text isn't sent to Apple's servers, and the privacy check fails the build if any of zclack's code or the app itself references it. Turn it off in the menu or in Settings → Cleanup (**AI Cleanup (Apple Intelligence)**); **Clean Up Text** turns off the rule-based tidy-up too.
 - **zclack only hears the hotkey, not your typing.** The hotkey is registered with macOS, which tells zclack only when that key combination is pressed and released; zclack needs no Input Monitoring permission. The hotkey recorder in Settings reads the keys you press only while zclack's Settings window is in front and you are recording a shortcut. Your settings (hotkey, cleanup switches, speech choice) are kept in zclack's own preferences on this Mac.
 - **No tracking.** No analytics, telemetry, crash-reporting services, or advertising identifiers.
-- **Models stay local.** zclack never fetches models itself. The Parakeet speech model and the Silero voice-activity model ship inside the app, and the project's privacy check confirms the bundled files match a published list of fingerprints (`Tools/models/models.sha256`). *(planned)* Models you import will be copied into the app's own folder and checked against known fingerprints.
+- **Models stay local.** zclack never fetches models itself. The Parakeet speech model and the Silero voice-activity model ship inside the app, and the project's privacy check confirms the bundled files match a published list of fingerprints (`Tools/models/models.sha256`).
+- **Models you import are checked, and only read from the folder you choose.** Settings → Speech → **Import Model…** lets you pick a model folder. zclack can read that folder (and only that folder, only while it runs; macOS grants this when you choose it), copies it into zclack's own storage on this Mac (`~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models`), and uses the copy only if every file matches the fingerprints shipped inside the app, the same list as `Tools/models/models.sha256`. A folder with an unknown, missing or different file is refused and nothing is kept. zclack can import only the models it already ships (Parakeet TDT 0.6B v3 and Silero VAD); nothing is downloaded, and zclack never changes or deletes the folder you chose. **Remove** in Settings deletes zclack's copy.
 - **Apple's speech model is downloaded by macOS, and only if you agree.** zclack uses Apple's on-device speech recognizer. If macOS doesn't have the English model yet, zclack's setup window asks first. macOS (not zclack) then downloads it from Apple once and keeps it for zclack's use. After that, everything works offline.
 - **History is off by default.** *(planned)* When the history feature arrives, transcripts (and, separately, audio) will be saved only if you turn it on. They will stay on this Mac, excluded from backups and sync, and you will be able to delete one entry or everything.
 
@@ -27,15 +28,16 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 ## Permissions
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.
+- **Files you choose (read only):** only when you click **Import Model…** and pick a folder. zclack can read that folder until it quits, to copy the model; it can't see your other files, and it can't change or delete anything outside its own storage.
 - **Device Control and Data Access (Accessibility on older macOS):** to paste the text into the app you are using (zclack sends ⌘V; this is the right to post keyboard events). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
 
 In copy-only mode, and when you press Copy in the panel, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
 
 ## Check it yourself
 
-- See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`:
+- See the app's permissions (entitlements). The only ones should be `com.apple.security.app-sandbox`, `com.apple.security.device.audio-input` and `com.apple.security.files.user-selected.read-only` (read access to a folder you pick for model import, nothing else):
   `codesign -d --entitlements - /Applications/Zclack.app`
-- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256`, confirming that every clipboard write in the source is kept to this Mac, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
+- Run the project's own privacy checks from a copy of the source code: `Tools/ci/check-privacy.sh /Applications/Zclack.app`. With no path, it builds the app from source and checks that build. Some checks look at how the app is built, so they also need a source build in that copy (`Tools/ci/build-app.sh`). The checks include comparing every bundled model file with `Tools/models/models.sha256` (and the import fingerprints inside the app with that same file), confirming that every clipboard write in the source is kept to this Mac, and confirming that no source file and nothing in the app references Apple's Private Cloud Compute.
 - Watch network activity with any network monitor. zclack opens no connections.
 
 Third-party code and models used by zclack, and their licenses, are listed in the app under **Acknowledgements** and in `THIRD_PARTY_LICENSES.md`.

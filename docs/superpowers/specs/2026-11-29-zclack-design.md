@@ -96,8 +96,10 @@ probe showed App Sandbox blocks reading other apps' focused elements (`-25204`),
 ### 3.5 Entitlements and sandbox
 
 Decided in ADR-008: App Sandbox enabled with Hardened Runtime. The entitlements are exactly
-`com.apple.security.app-sandbox` and `com.apple.security.device.audio-input`; there is no
-`network.client` or `network.server` entitlement, so the sandbox blocks all network access.
+`com.apple.security.app-sandbox`, `com.apple.security.device.audio-input` and (ADR-016, pending
+owner sign-off) `com.apple.security.files.user-selected.read-only`, which lets zclack read only the
+folder the user picks for model import; there is no `network.client` or `network.server`
+entitlement, so the sandbox blocks all network access.
 FluidAudio's library downloader is linked but unreachable: `FluidOffline.enforce()` sets
 `ModelHub.offlineMode = true` at launch, before any engine is created (ADR-007 option a).
 The AX probe showed the sandbox blocks AX element access (-25204), so insertion is paste-only:
@@ -107,8 +109,21 @@ CI checks in §6.3 enforce this configuration on every build.
 ### 3.6 Model management
 
 - One default model bundled in `Resources/Models` (Parakeet TDT v3 + Silero VAD), staged at build time from a local folder and verified against `Tools/models/models.sha256` (ADR-009).
-- User-imported models copied into `~/Library/Application Support/zclack/Models` and verified
-  against a SHA-256 manifest shipped with the app. Unknown or mismatched files are refused.
+- User-imported models (ADR-016, built 2026-12-02): Settings › Speech › **Import Model…** opens a
+  folder picker (read-only access to that folder only). The chosen model folder is copied into the
+  container's Application Support (`Models/<id>/`, the bundle's layout) and verified against the
+  import manifest shipped in the app: `Contents/Resources/models.sha256` (byte for byte
+  `Tools/models/models.sha256`) plus `models.json` (id, display name, role, license per model).
+  The copy goes to a work folder first, is checked file by file (exact file set, every SHA-256),
+  then renamed into place; unknown, missing or mismatched files are refused with the reason and
+  nothing is left behind. Finder's `.DS_Store` files are ignored; symbolic links are refused.
+- The manifest lists only approved, registered models: Parakeet TDT 0.6B v3 (CC-BY-4.0, ADR-005)
+  and Silero VAD (MIT). Adding one is a manifest change plus a `THIRD_PARTY_LICENSES.md` row
+  (enforced by `check-licenses.sh`) and owner approval.
+- Each role (speech, voice activity) loads the copy chosen in Settings if it is usable, else the
+  bundled copy, else a verified imported one. Imported copies are hashed at import only; at launch
+  their sizes and modification dates are compared with the import record (and the manifest
+  version), and only a copy that differs is fully re-hashed before use.
 - Apple speech assets are managed by the OS via `AssetInventory`. zclack asks the user before
   requesting installation, because the OS downloads them; this is disclosed in `PRIVACY.md`.
 
@@ -177,8 +192,8 @@ or times out leaves the segment at its best available text.
   - General: hotkey (recorder: next key-down in zclack's own window, needs ⌃/⌥/⌘ or a
     function key, Esc cancels, reset to ⌃⌥Space, warns on a macOS shortcut clash) and hotkey mode.
   - Cleanup: cleanup rules on/off, cleanup LLM on/off (same settings as the menu toggles).
-  - Speech: model choice, for now Parakeet refinement or Apple only (no pass 2). Imported
-    models (§3.6) will join this choice.
+  - Speech: Parakeet refinement or Apple only (no pass 2), and the models list (§3.6): bundled
+    and imported copies with the one in use, Import Model… and Remove.
   - Privacy: links to the privacy notice and acknowledgements.
   - Still to come: history on/off and audio retention on/off (§5.1).
 - Acknowledgements view renders `THIRD_PARTY_LICENSES.md`.
@@ -244,13 +259,14 @@ in `DECISIONS.md`.
 
 ### 6.3 Privacy and license CI checks (`Tools/ci`)
 
-- The built app's signature is valid, its entitlements are exactly App Sandbox and audio input (an allowlist; any other key fails), hardened runtime is on, and the bundle holds no code besides the main executable (ADR-008).
+- The built app's signature is valid, its entitlements are exactly App Sandbox, audio input and user-selected read-only file access (an allowlist; any other key fails, including read-write file access and bookmarks), hardened runtime is on, and the bundle holds no code besides the main executable (ADR-008).
 - Every library the app executable links (`otool -L`, every architecture) is under `/System/Library/` or `/usr/lib/`.
 - The app links exactly five package products, `ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`, and no WhisperKit or `FluidModelDownload` object is in its Release link inputs.
 - No source (app, packages, spike) names Private Cloud Compute, and the executable references it neither as a symbol (`nm -u`) nor as a string; the check fails closed on tool errors (ADR-010).
 - The app calls `FluidOffline.enforce()` at launch (ADR-007, option a); an app-hosted test confirms offline mode is on after launch.
 - Every remote package in each committed `Package.resolved` and in the app's own package resolution has a `THIRD_PARTY_LICENSES.md` row with the same source URL.
 - The app's bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256.
+- The app's import manifest (`Contents/Resources/models.sha256`, `models.json`) is byte for byte `Tools/models`, and every model in `models.json` has a `THIRD_PARTY_LICENSES.md` row naming its license (ADR-016).
 - A self-test plants a violation for each check and confirms it fails.
 
 ## 7. Candidate license status (preliminary, 2026-11-29)
