@@ -93,7 +93,11 @@ final class AppModel {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
-    @ObservationIgnored private var inputSourceObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var inputSourceObserver: InputSourceObserver?
+    /// The keys ⌘ alone must not take under the current layout: `ReservedKeys.current()` except in tests.
+    @ObservationIgnored private let reservedKeys: @MainActor () -> HotkeyCenter.Shortcut.ReservedKeys
+    /// `hotkeyWarning` says the layout made the hotkey a reserved ⌘ shortcut (not a macOS clash).
+    @ObservationIgnored private var hotkeyWarningIsReserved = false
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -112,7 +116,8 @@ final class AppModel {
         makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
-        systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil
+        systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
+        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil
     ) {
         self.defaults = defaults
         self.engines = engines ?? EngineHub()
@@ -122,6 +127,8 @@ final class AppModel {
         cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
+        let reservedKeys = reservedKeys ?? { HotkeyCenter.Shortcut.ReservedKeys.current() }
+        self.reservedKeys = reservedKeys
         let shortcut = Self.storedShortcut(in: defaults)
         self.shortcut = shortcut
         shortcutDisplay = Self.display(shortcut)
@@ -154,14 +161,11 @@ final class AppModel {
                 self?.engines.checkAICleanup(prewarm: false)
                 self?.prepareMicrophone() // microphone access may have just been granted
                 self?.retryHotkeyIfNeeded() // the app that held it may have let go
+                self?.inputSourceChanged() // in case a change was missed
             }
         }
-        // The shortcut's name follows the keyboard layout (ADR-014).
-        inputSourceObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Self.inputSourceChanged, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshShortcutDisplay() }
-        }
+        // The shortcut's name and the reserved ⌘ keys follow the keyboard layout (ADR-014).
+        inputSourceObserver = InputSourceObserver { [weak self] in self?.inputSourceChanged() }
         permissions.refresh()
         prepareMicrophone()
         // Built now so the first dictation shows it at once.
@@ -205,6 +209,7 @@ final class AppModel {
         }
         if permissions.microphone != .granted { return "Setup needed" }
         if hotkeyWarning != nil {
+            if hotkeyWarningIsReserved { return "Hotkey \(shortcutDisplay): pick another in Settings" }
             return shortcut == .defaultDictation
                 ? "Hotkey also used by macOS input sources" : "Hotkey \(shortcutDisplay) also used by macOS"
         }
@@ -271,7 +276,7 @@ final class AppModel {
         hotkeys.onRelease = { [weak self] in self?.hotkeyReleased() }
         hotkeyActive = true
         registerCurrentShortcut()
-        if hotkeyError == nil { checkSystemShortcutConflict() }
+        if hotkeyError == nil { updateHotkeyWarning() }
     }
 
     /// Releases the hotkey (tests).
@@ -292,7 +297,7 @@ final class AppModel {
             registerCurrentShortcut()
             return false
         }
-        if let problem = new.problem(reserved: .current()) {
+        if let problem = new.problem(reserved: reservedKeys()) {
             shortcutMessage = problem.message
             registerCurrentShortcut()
             return false
@@ -314,7 +319,7 @@ final class AppModel {
         shortcutMessage = nil
         defaults.set(Int(new.keyCode), forKey: Self.shortcutKeyCodeKey)
         defaults.set(Int(new.modifiers), forKey: Self.shortcutModifiersKey)
-        checkSystemShortcutConflict()
+        updateHotkeyWarning()
         return true
     }
 
@@ -354,7 +359,7 @@ final class AppModel {
     func retryHotkeyIfNeeded() {
         guard hotkeyActive, hotkeyError != nil, !isRecordingShortcut else { return }
         registerCurrentShortcut()
-        if hotkeyError == nil { checkSystemShortcutConflict() }
+        if hotkeyError == nil { updateHotkeyWarning() }
     }
 
     private func registerCurrentShortcut() {
@@ -367,7 +372,17 @@ final class AppModel {
         }
     }
 
-    private func checkSystemShortcutConflict() {
+    /// Warns when the layout made the hotkey ⌘V (or ⌘C…), or when macOS also uses it. Never
+    /// changes the hotkey itself.
+    private func updateHotkeyWarning() {
+        switch shortcut.problem(reserved: reservedKeys()) {
+        case .pasteKey, .standardCommand:
+            hotkeyWarningIsReserved = true
+            hotkeyWarning = "Your hotkey now types \(shortcutDisplay) on this keyboard layout; pick another in Settings."
+            return
+        case .needsModifier, nil:
+            hotkeyWarningIsReserved = false
+        }
         guard systemShortcutConflict(shortcut) else {
             hotkeyWarning = nil
             return
@@ -381,9 +396,12 @@ final class AppModel {
         }
     }
 
-    private func refreshShortcutDisplay() {
+    /// The keyboard input source changed (or zclack became active): rename the hotkey as the
+    /// new layout types it, and warn if that made it a reserved ⌘ shortcut.
+    func inputSourceChanged() {
         let display = Self.display(shortcut)
         if display != shortcutDisplay { shortcutDisplay = display }
+        updateHotkeyWarning()
     }
 
     /// `shortcut` as the current keyboard layout types it.
@@ -391,18 +409,16 @@ final class AppModel {
         shortcut.display(characterName: HotkeyCenter.Shortcut.currentLayoutName(for:))
     }
 
-    /// The stored hotkey, or ⌃⌥Space if none is stored or it can't be used.
+    /// The stored hotkey, or ⌃⌥Space if none is stored or it lacks ⌃/⌥/⌘. One that the current
+    /// layout makes ⌘V (or ⌘C…) is kept, with a warning: zclack never changes it by itself.
     private static func storedShortcut(in defaults: UserDefaults) -> HotkeyCenter.Shortcut {
         guard let keyCode = defaults.object(forKey: shortcutKeyCodeKey) as? Int,
               let modifiers = defaults.object(forKey: shortcutModifiersKey) as? Int,
               let code = UInt32(exactly: keyCode), let mask = UInt32(exactly: modifiers)
         else { return .defaultDictation }
         let shortcut = HotkeyCenter.Shortcut(keyCode: code, modifiers: mask & HotkeyCenter.relevantModifiers)
-        return shortcut.problem(reserved: .current()) == nil ? shortcut : .defaultDictation
+        return shortcut.problem == .needsModifier ? .defaultDictation : shortcut
     }
-
-    /// Posted by macOS when the keyboard input source changes.
-    private static let inputSourceChanged = Notification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged")
 
     func showSetup() {
         if setupWindow == nil { setupWindow = SetupWindowController(model: self) }
