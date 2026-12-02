@@ -115,6 +115,43 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         "It was two thirty.",
     ])
 
+    static let dates = cases([
+        ("I land on december eighteenth, so we meet.", "I land on December 18, so we meet."),
+        ("It is due the eighteenth of december.", "It is due December 18."),
+        ("The offsite is March fifth twenty twenty six.", "The offsite is March 5, 2026."),
+        ("June first, twenty twenty five works.", "June 1, 2025 works."),
+        ("Is May first okay?", "Is May 1 okay?"),
+        ("See you december twenty fifth.", "See you December 25."),
+        ("Back in twenty twenty six we moved.", "Back in 2026 we moved."),
+        ("It has run since nineteen ninety nine.", "It has run since 1999."),
+        ("Done by two thousand eight.", "Done by 2008."),
+        ("Done by two thousand and eight.", "Done by 2008."),
+        ("Built in twenty oh five.", "Built in 2005."),
+        ("The class of twenty ten.", "The class of 2010."),
+        ("Founded in nineteen hundred.", "Founded in 1900."),
+        ("Back in twenty five minutes.", "Back in 25 minutes."),
+        ("We have two thousand eight people.", "We have 2,008 people."),
+    ])
+
+    static let datesLeftAsWords = unchanged([
+        "We may first check the logs.",
+        "She has twenty twenty vision.",
+        "We march on.",
+    ])
+
+    static let digitRuns = cases([
+        ("Call me at five five five one two three four.", "Call me at 5551234."),
+        ("The code is four two seven nine.", "The code is 4279."),
+        ("Dial nine one one.", "Dial 911."),
+        ("Room five oh five.", "Room 505."),
+        ("Agent zero zero seven.", "Agent 007."),
+    ])
+
+    static let digitRunsLeftAsWords = unchanged([
+        "Count one two.",
+        "Five five five twenty.",
+    ])
+
     static let values = cases([
         ("I have two cats.", "I have 2 cats."),
         ("It's the one that works.", "It's the 1 that works."),
@@ -124,10 +161,11 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         ("a hundred times", "100 times"),
         ("a thousand thanks", "1,000 thanks"),
         ("six forty five PM", "6:45 p.m."),
+        ("It is due the third of May.", "It is due May 3."),
     ])
 
     static let proseCases = counts + ordinals + leftAsWords + amounts + amountsLeftAsWords
-        + times + timesLeftAsWords
+        + times + timesLeftAsWords + dates + datesLeftAsWords
 
     @Test(arguments: proseCases)
     func prose(_ number: NumberCase) {
