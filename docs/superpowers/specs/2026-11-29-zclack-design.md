@@ -114,16 +114,20 @@ CI checks in §6.3 enforce this configuration on every build.
   container's Application Support (`Models/<id>/`, the bundle's layout) and verified against the
   import manifest shipped in the app: `Contents/Resources/models.sha256` (byte for byte
   `Tools/models/models.sha256`) plus `models.json` (id, display name, role, license per model).
-  The copy goes to a work folder first, is checked file by file (exact file set, every SHA-256),
-  then renamed into place; unknown, missing or mismatched files are refused with the reason and
-  nothing is left behind. Finder's `.DS_Store` files are ignored; symbolic links are refused.
+  The model is identified from the folder's name or top-level items before anything is walked,
+  and the walk is bounded (4 levels, twice the largest model's file count), so a wrong folder is
+  never crawled. The copy goes to a work folder first, is checked file by file (exact file set,
+  every SHA-256), then swapped into place atomically; unknown, missing or mismatched files are
+  refused with the reason and nothing is left behind. Finder's `.DS_Store` and AppleDouble `._*`
+  files are ignored; symbolic links are refused. The folder's read access is given back when the
+  import ends.
 - The manifest lists only approved, registered models: Parakeet TDT 0.6B v3 (CC-BY-4.0, ADR-005)
   and Silero VAD (MIT). Adding one is a manifest change plus a `THIRD_PARTY_LICENSES.md` row
   (enforced by `check-licenses.sh`) and owner approval.
 - Each role (speech, voice activity) loads the copy chosen in Settings if it is usable, else the
   bundled copy, else a verified imported one. Imported copies are hashed at import only; at launch
-  their sizes and modification dates are compared with the import record (and the manifest
-  version), and only a copy that differs is fully re-hashed before use.
+  each file's size, modification and status-change times and inode are compared with the import
+  record (and the manifest version), and only a copy that differs is fully re-hashed before use.
 - Apple speech assets are managed by the OS via `AssetInventory`. zclack asks the user before
   requesting installation, because the OS downloads them; this is disclosed in `PRIVACY.md`.
 
