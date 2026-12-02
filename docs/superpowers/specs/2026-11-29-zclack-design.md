@@ -115,7 +115,8 @@ CI checks in §6.3 enforce this configuration on every build.
   import manifest shipped in the app: `Contents/Resources/models.sha256` (byte for byte
   `Tools/models/models.sha256`) plus `models.json` (id, display name, role, license per model).
   The model is identified from the folder's name or top-level items before anything is walked,
-  and the walk is bounded (4 levels, twice the largest model's file count), so a wrong folder is
+  and the walk is bounded by the manifest (the deepest model path plus one level, twice the
+  largest model's files and folders), so a wrong folder is
   never crawled. The copy goes to a work folder first, is checked file by file (exact file set,
   every SHA-256), then swapped into place atomically; unknown, missing or mismatched files are
   refused with the reason and nothing is left behind. Finder's `.DS_Store` and AppleDouble `._*`

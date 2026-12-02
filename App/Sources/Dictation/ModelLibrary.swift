@@ -171,11 +171,12 @@ final class ModelLibrary {
     /// active one for its role. The result is in `message`. The folder's sandbox grant (from
     /// the open panel) is given back when the import ends.
     func importModel(from folder: URL) async {
+        // Given back on every path, including an import refused because another is running.
+        defer { folder.stopAccessingSecurityScopedResource() }
         guard let store, activity == nil else { return }
         activity = "Reading “\(folder.lastPathComponent)”…"
         message = nil
         await serialized { [weak self] in
-            defer { folder.stopAccessingSecurityScopedResource() }
             let result = await Task.detached(priority: .userInitiated) { () -> Result<ModelManifest.Model, ModelImportError> in
                 do throws(ModelImportError) {
                     return .success(try store.importModel(from: folder) { progress in
@@ -253,9 +254,7 @@ final class ModelLibrary {
                 isError: false)
         case .failure(let error):
             // Whatever is left is no longer used; it shows again (to be removed) if it is still there.
-            if let store, case .changed(let reason) = store.quickState(of: model) {
-                imported[model.id] = .refused(Self.refusal(error, reason: reason))
-            } else if let store, case .verified = store.quickState(of: model) {
+            if let store, FileManager.default.fileExists(atPath: store.folder(for: model).path) {
                 imported[model.id] = .refused("It could not be deleted.")
             }
             message = Message(

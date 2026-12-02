@@ -25,7 +25,8 @@ import Testing
         for dir in 0..<20 { for file in 0..<50 { files["d\(dir)/f\(file).bin"] = "x" } }
         let source = try fixture.writeModel(files: files)
         let limits = ModelFiles.Limits(for: try ModelFixture.manifest())
-        #expect(limits.maxEntries == 8) // twice the largest fixture model (4 files)
+        // Twice the largest fixture model: 4 files and 2 folders; 3 levels deep, plus one.
+        #expect(limits == ModelFiles.Limits(maxDepth: 4, maxEntries: 12))
         var visited = 0
         #expect(throws: ModelFiles.ListError.tooMany) {
             try ModelFiles.list(source, limits: limits, visited: &visited)
@@ -36,11 +37,18 @@ import Testing
         }
     }
 
-    @Test func realModelBoundsFitTheShippedModels() {
-        // Parakeet: 23 files, 12 folders, 3 levels deep; the bounds are 46 items and 4 levels.
-        let limits = ModelFiles.Limits(maxEntries: 2 * 23)
-        #expect(limits.maxDepth == 4)
-        #expect(23 + 12 <= limits.maxEntries)
+    @Test func realModelBoundsFitTheShippedModels() throws {
+        // The published manifest, as the app ships it (Packages/ZclackCore/Tests/ZclackCoreTests → repo root).
+        let models = URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../../../Tools/models").standardized
+        let manifest = try ModelManifest(
+            checksums: String(contentsOf: models.appending(path: "models.sha256"), encoding: .utf8),
+            identities: Data(contentsOf: models.appending(path: "models.json")))
+        // Parakeet: 23 files and 12 folders (4 .mlmodelc, each with analytics/ and weights/), 3 levels deep.
+        let limits = ModelFiles.Limits(for: manifest)
+        #expect(limits == ModelFiles.Limits(maxDepth: 4, maxEntries: 70))
+        let parakeet = try #require(manifest.model(id: "parakeet-tdt-0.6b-v3"))
+        #expect(parakeet.files.count == 23)
     }
 
     @Test func aFolderPickedByMistakeIsNeverWalked() throws {
