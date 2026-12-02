@@ -98,5 +98,7 @@ into seams. There is no value between 0.25 and 0.3 that behaves differently: the
 (or a future setting). It would be worth revisiting together with a fix for non-conjunction seams,
 for example letting the AI step see the end of the previous segment.
 
-Results kept in `docs/spike/results/`: the 0.5 runs (`B__dictation.json`,
-`B__dictation__pause.json`). The other runs are not committed.
+Results kept in `docs/spike/results/`: the 0.5 runs. `B__dictation.json` was re-run warm at
+abd97eb (the first run loaded Parakeet cold); that commit already contains the restart rule of
+ADR-013, which `run` does not use, so the text is the same as in the table. `B__dictation__pause.json`
+is the c5d5779 run in the table. The other runs are not committed.

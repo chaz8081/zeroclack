@@ -41,7 +41,7 @@ Machine: Apple M4 Max, 128 GB, macOS 27.2.1, Xcode 27.2
 - *Ext. peak*: sum of the peak physical footprints of the watched external processes that were active. Memory-mapped model files that are not dirty are not part of a footprint.
 - Neural Engine work and memory may be partly in system daemons (`aned`, `ANECompilerService`) and are not counted in any column, so pipelines that run mostly on the Neural Engine (notably C with large-v3-turbo) look cheaper in CPU and memory than they are.
 
-**Model size.** On-disk size of third-party models (symlinks resolved, `.cache` download metadata skipped, hard-linked files counted once). A uses only OS-managed Apple assets; B adds Parakeet and Silero to Apple's assets ("N + OS"). "?" means the model manifest could not be read.
+**Model size.** On-disk size of third-party models (symlinks resolved, `.cache` download metadata skipped, hard-linked files counted once). A uses only OS-managed Apple assets; B adds Parakeet and Silero to Apple's assets ("N + OS"). "?" means the model manifest could not be read. Sizes are in MiB (2^20 bytes). The bundled models (`Tools/models/models.sha256`) are about 462 MiB; the B librispeech row is an older run (fb5028c) that still counted 470, including files since removed from the local model folder (not re-run).
 
 **Runs reported.** The table includes only full, real-time runs unless `report --all` is used, which adds runs limited to the first N fixtures ("limit N") or replayed without pacing ("fast"); these are marked and must not be compared with full runs. *Commit* is the short git hash of the code that produced the run ("-dirty" if there were uncommitted changes outside the results).
 
@@ -118,7 +118,7 @@ Decided by the selection rule in the plan:
 Supporting evidence:
 - **Feel:** B's live text appears as fast as Apple's (first word p50 0.61 s on dictation), because pass 1 *is* Apple. Final text arrives about 0.1 s after release (p50 0.08 s, p90 0.10 s). C needs 0.77 / 1.13 s.
 - **Accuracy:** best on the target use case (the owner's dictation, technical terms and names). On read audiobook speech (LibriSpeech) all four are within 1 point: A 2.12%, B 2.51%, C 2.03%, C-small 2.99%.
-- **Cost:** about 0.06 CPU-seconds per audio second including Apple's XPC service, about 31 MB of in-process memory (Neural Engine memory not counted), and a 470 MB bundled model (ADR-004). C would bundle 1.6 GB and output spacing artifacts.
+- **Cost:** about 0.06 CPU-seconds per audio second including Apple's XPC service, about 31 MB of in-process memory (Neural Engine memory not counted), and about 462 MiB of bundled models (ADR-004). C would bundle 1.6 GB and output spacing artifacts.
 - **Offline:** verified with networking off.
 - **Fallback:** pipeline A uses the same code path minus pass 2. If the Parakeet model is missing or fails its hash check, zclack degrades to Apple-only text (spec §5.2) at 3.5–4% WER.
 
