@@ -105,10 +105,13 @@ final class EngineHub {
         if downloadTask == task { downloadTask = nil }
     }
 
-    /// The pipeline for a new dictation, or nil until Apple's model is ready.
-    func makeRecognizer() -> DictationPipeline? {
+    /// The pipeline for a new dictation, or nil until Apple's model is ready. Without `refining`
+    /// (Settings › Speech › Apple only, ADR-014), or while Parakeet is not ready, it is Apple's
+    /// recognizer alone (pipeline A).
+    func makeRecognizer(refining: Bool = true) -> DictationPipeline? {
         guard canDictate else { return nil }
-        let stage = refinement == .ready ? DictationPipeline.Refinement(detector: detector, pass2: parakeet) : nil
+        let stage = refining && refinement == .ready
+            ? DictationPipeline.Refinement(detector: detector, pass2: parakeet) : nil
         return DictationPipeline(pass1: apple, refinement: stage)
     }
 

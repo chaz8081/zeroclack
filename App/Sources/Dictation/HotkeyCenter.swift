@@ -5,15 +5,14 @@ import Carbon.HIToolbox
 /// call `invalidate()` to tear down (deinit does it too).
 @MainActor
 final class HotkeyCenter {
+    /// Display text, validation and recording are in Shortcut.swift (ADR-014).
     struct Shortcut: Equatable, Sendable {
         var keyCode: UInt32
         /// Carbon modifier mask (`controlKey`, `optionKey`, `cmdKey`, `shiftKey`).
         var modifiers: UInt32
-        var display: String
 
         /// ADR-009 default.
-        static let defaultDictation = Shortcut(
-            keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey), display: "⌃⌥Space")
+        static let defaultDictation = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
     }
 
     struct RegistrationError: Error, CustomStringConvertible {
@@ -110,7 +109,7 @@ final class HotkeyCenter {
 
     /// The modifiers a shortcut is made of. Symbolic hot keys use the same Carbon flags, plus
     /// others (such as the function-key flag for arrow keys) that do not matter here.
-    private static let relevantModifiers = UInt32(cmdKey | shiftKey | optionKey | controlKey)
+    static let relevantModifiers = UInt32(cmdKey | shiftKey | optionKey | controlKey)
 
     struct SymbolicHotKey: Equatable {
         var keyCode: UInt32
