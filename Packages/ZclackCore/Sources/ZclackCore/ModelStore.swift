@@ -99,7 +99,6 @@ struct FileStamp: Codable, Equatable, Sendable {
     var modifiedNanoseconds: Int64
     /// ctime: changes on any write, chmod or xattr change; can't be set back by a user process.
     var statusChangedNanoseconds: Int64
-    var device: Int64
     var inode: UInt64
 
     init(_ url: URL) throws(ModelImportError) {
@@ -110,28 +109,36 @@ struct FileStamp: Codable, Equatable, Sendable {
         size = Int64(info.st_size)
         modifiedNanoseconds = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
         statusChangedNanoseconds = Int64(info.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(info.st_ctimespec.tv_nsec)
-        device = Int64(info.st_dev)
         inode = UInt64(info.st_ino)
     }
 }
 
 /// File listing and hashing for model folders.
 enum ModelFiles {
-    /// Bounds for walking a folder (ADR-016): a model is at most `maxDepth` path components deep
-    /// and holds at most `maxEntries` files and folders (twice the largest model's file count).
+    /// Bounds for walking a folder (ADR-016), derived from the manifest: at most `maxDepth` path
+    /// components deep (the deepest model path, plus one) and at most `maxEntries` items (twice
+    /// the files and folders of the largest model; folders are those its paths imply).
     struct Limits: Equatable {
         var maxDepth: Int
         var maxEntries: Int
 
-        static let modelDepth = 4
-
-        init(maxDepth: Int = Limits.modelDepth, maxEntries: Int) {
+        init(maxDepth: Int, maxEntries: Int) {
             self.maxDepth = maxDepth
             self.maxEntries = maxEntries
         }
 
         init(for manifest: ModelManifest) {
-            self.init(maxEntries: 2 * (manifest.models.map(\.files.count).max() ?? 0))
+            var depth = 0, entries = 0
+            for model in manifest.models {
+                var folders = Set<String>()
+                for file in model.files {
+                    let parts = file.path.split(separator: "/")
+                    depth = max(depth, parts.count)
+                    for end in parts.indices.dropLast() { folders.insert(parts[...end].joined(separator: "/")) }
+                }
+                entries = max(entries, model.files.count + folders.count)
+            }
+            self.init(maxDepth: depth + 1, maxEntries: 2 * entries)
         }
     }
 

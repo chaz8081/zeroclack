@@ -352,3 +352,24 @@ private struct SilentCapture: AudioCapture {
         #expect(library.message?.text.contains("checks the files again at the next launch") == true)
     }
 }
+
+@MainActor
+@Suite struct ModelLibraryRemovalTests {
+    @Test func aFailedRemovalSaysItCouldNotBeDeleted() async throws {
+        let fixture = LibraryFixture()
+        try fixture.bundleBoth()
+        let library = try fixture.library()
+        await library.importModel(from: try fixture.source())
+        let models = fixture.storeRoot.appending(path: "Models")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: models.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: models.path) }
+        let model = try #require(library.manifest?.model(id: "tiny-asr"))
+        await library.remove(model)
+        // The record is already gone, yet the row says the copy could not be deleted, not that a check stopped.
+        #expect(library.imported["tiny-asr"] == .refused("It could not be deleted."))
+        #expect(library.message?.isError == true)
+        #expect(library.message?.text.hasPrefix("zclack could not delete the imported copy") == true)
+        #expect(library.message?.text.hasSuffix("zclack no longer uses it and uses the copy inside the app.") == true)
+        #expect(library.activeRoots == EngineHub.ModelRoots(both: fixture.bundleRoot))
+    }
+}
