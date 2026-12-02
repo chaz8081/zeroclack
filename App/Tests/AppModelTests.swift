@@ -494,6 +494,40 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.panelState == .notice("The microphone was disconnected; dictation stopped."))
     }
 
+    @Test func aKnownMicrophoneGrantIsReReadOnlyOnceListening() async {
+        final class Probe {
+            weak var model: AppModel?
+            var microphone = Permissions.Microphone.granted
+            var phasesSeen: [DictationSession.Phase?] = []
+        }
+        let probe = Probe()
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = AppModel(
+            defaults: store,
+            engines: EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
+            permissions: Permissions(probe: {
+                probe.phasesSeen.append(probe.model?.session.phase)
+                return Permissions.Status(microphone: probe.microphone, accessibility: true)
+            }),
+            capture: capture, inserter: inserter,
+            // Silence, as macOS gives an app whose microphone access was turned off.
+            makeRecognizer: { _ in ScriptedRecognizer(events: []) }, makePanel: { [panel] _ in panel },
+            makeAICleaner: { EchoCleaner() })
+        probe.model = model
+        model.permissions.refresh() // launch() does this in the app
+        probe.phasesSeen = []
+        model.startDictation()
+        #expect(probe.phasesSeen == [.listening])
+        await model.stopDictation()
+
+        // Turned off in System Settings since: the dictation ends by itself and says why.
+        probe.microphone = .denied
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(inserter.texts.isEmpty)
+        #expect(model.panelState == .notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."))
+    }
+
     @Test func microphoneIsPreparedOnlyWithPermission() {
         let denied = makeModel(microphone: .denied)
         denied.permissions.refresh() // launch() does this in the app
