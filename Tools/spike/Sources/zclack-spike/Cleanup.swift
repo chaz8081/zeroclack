@@ -93,7 +93,7 @@ func cleanupEval(limit: Int?, useModel: Bool) async throws {
 /// The segments get coverages 1 s apart: the seam overlap check never applies, as with real
 /// padded cuts at a pause.
 func insertedText(_ segments: [String], cleaned: [String]) -> String {
-    var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
+    var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true, dropsRestartsAtSeams: true)
     for (index, (segment, text)) in zip(segments, cleaned).enumerated() {
         let start = Double(index) * 2
         merger.apply(.pass2(ConfirmedSegment(index: index, text: segment, coverage: TimeSpan(start: start, end: start + 1))))
