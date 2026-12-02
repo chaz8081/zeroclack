@@ -235,6 +235,89 @@ import ZclackAudio
         #expect(!relaunched.isEnabled)
     }
 
+    // MARK: No store left without a way to delete it
+
+    @Test func hasDataFollowsTheFolder() {
+        let store = makeStore()
+        #expect(!store.hasData)
+        store.setEnabled(true)
+        #expect(store.hasData)
+        store.deleteAll()
+        #expect(!store.hasData)
+        #expect(makeStore().hasData == false)
+    }
+
+    @Test func deletingTheLastEntryRemovesTheFolder() throws {
+        let store = makeStore()
+        store.setEnabled(true)
+        store.setSavesAudio(true)
+        store.record(record("First."), audio: [0.1])
+        store.record(record("Second."), audio: [0.2])
+        let first = try #require(store.items.first { $0.text == "First." })
+        store.delete(first.id)
+        #expect(exists(folder)) // one entry left
+        store.delete(try #require(store.items.first).id)
+        #expect(store.items.isEmpty)
+        #expect(!exists(folder))
+        #expect(!store.hasData)
+    }
+
+    @Test func turningHistoryOffWithNothingSavedLeavesNoFolder() {
+        let store = makeStore()
+        store.setEnabled(true)
+        #expect(exists(folder))
+        store.setEnabled(false)
+        #expect(!exists(folder))
+        #expect(!store.hasData)
+    }
+
+    @Test func aStoreThatCannotBeOpenedCanStillBeDeleted() throws {
+        // Something that is not a history folder sits where it should be: opening fails.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("not a folder".utf8).write(to: folder)
+        let store = makeStore()
+        store.load()
+        #expect(store.items.isEmpty)
+        #expect(store.hasData)
+        let error = try #require(store.lastError)
+        #expect(error.hasPrefix("History could not be opened ("))
+        store.setEnabled(false) // can't tell whether it holds entries: kept
+        #expect(exists(folder))
+        store.deleteAll()
+        #expect(!exists(folder))
+        #expect(!store.hasData)
+    }
+
+    @Test func errorsNameOnlyTheErrorCode() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: folder)
+        let store = makeStore()
+        store.load()
+        let error = try #require(store.lastError)
+        #expect(!error.contains(folder.path))
+        #expect(error.range(of: #"\(\S+ -?\d+\)\.$"#, options: .regularExpression) != nil)
+    }
+
+    @Test func recordingsNoEntryRefersToAreRemovedOnLoad() throws {
+        let store = makeStore()
+        store.setEnabled(true)
+        store.setSavesAudio(true)
+        store.record(record(), audio: [0.1])
+        let item = try #require(store.items.first)
+        let kept = try #require(store.audioURL(for: item))
+        let stray = folder.appending(path: "Audio/\(UUID().uuidString).wav")
+        try Data("partial".utf8).write(to: stray)
+        store.load()
+        #expect(!exists(stray))
+        #expect(exists(kept))
+    }
+
+    @Test func theSchemaIsVersioned() {
+        #expect(HistoryMigrationPlan.schemas.count == 1)
+        #expect(HistorySchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
+        #expect(HistoryStore.configuration(in: folder).schema?.version == Schema.Version(1, 0, 0))
+    }
+
     @Test func turningHistoryOffAndKeepingLeavesTheEntriesButStopsSaving() {
         let store = makeStore()
         store.setEnabled(true)

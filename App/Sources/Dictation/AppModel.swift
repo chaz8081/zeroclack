@@ -253,8 +253,8 @@ final class AppModel {
     /// True while a panel message is waiting to hide itself.
     var hasPendingAutoHide: Bool { hideTask != nil }
 
-    /// The menu offers History… while history is on or saved entries remain.
-    var showsHistory: Bool { history.isEnabled || history.hasEntries }
+    /// The menu offers History… while history is on or a history folder remains (to delete it).
+    var showsHistory: Bool { history.isEnabled || history.hasData }
 
     // MARK: Actions
 

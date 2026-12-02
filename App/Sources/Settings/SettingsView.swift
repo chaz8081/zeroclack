@@ -149,9 +149,10 @@ private struct PrivacySettings: View {
                 Note(historyNote)
                 HStack {
                     Button("Show History…") { openWindow(id: WindowID.history) }
-                        .disabled(!history.isEnabled && !history.hasEntries)
+                        .disabled(!history.isEnabled && !history.hasData)
+                    // Enabled whenever a history folder exists, even one that can't be read.
                     Button("Delete All History…", role: .destructive) { confirmingDeleteAll = true }
-                        .disabled(!history.hasEntries)
+                        .disabled(!history.hasData)
                 }
                 if let error = history.lastError {
                     Note(error, warning: true)

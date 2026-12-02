@@ -50,6 +50,7 @@ struct ZclackApp: App {
             HistoryView(history: model.history)
         }
         .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled) // never reopens by itself at launch
         Window("Acknowledgements", id: WindowID.acknowledgements) {
             DocumentWindowView(document: .licenses)
         }
