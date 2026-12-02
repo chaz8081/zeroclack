@@ -3,6 +3,7 @@ import SwiftUI
 enum WindowID {
     static let acknowledgements = "acknowledgements"
     static let privacy = "privacy"
+    static let settings = "settings"
 }
 
 /// Starts the model's launch work once the app has finished launching, not while SwiftUI is
@@ -36,6 +37,13 @@ struct ZclackApp: App {
         MenuBarExtra("zclack", systemImage: model.isDictating ? "waveform.circle.fill" : "waveform") {
             MenuContent(model: model)
         }
+        // A Window scene, not SwiftUI's Settings scene: a menu-bar-only app opens it reliably
+        // with openWindow after activating itself, like the other windows (ADR-014).
+        Window("zclack Settings", id: WindowID.settings) {
+            SettingsView(model: model)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
         Window("Acknowledgements", id: WindowID.acknowledgements) {
             DocumentWindowView(document: .licenses)
         }

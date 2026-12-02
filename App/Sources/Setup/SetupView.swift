@@ -70,8 +70,13 @@ struct SetupView: View {
             microphoneRow
             accessibilityRow
             speechModelRow
-            SetupRow(title: "Parakeet model (included)", detail: model.engines.refinement.setupDetail,
-                     done: model.engines.refinement == .ready) { EmptyView() }
+            if model.speechMode == .appleOnly {
+                SetupRow(title: "Parakeet model (included)",
+                         detail: "Not used: Settings → Speech is set to Apple only.", done: true) { EmptyView() }
+            } else {
+                SetupRow(title: "Parakeet model (included)", detail: model.engines.refinement.setupDetail,
+                         done: model.engines.refinement == .ready) { EmptyView() }
+            }
             SetupRow(title: "AI cleanup (optional)",
                      detail: model.engines.aiCleanup.setupDetail(enabled: model.aiCleanup, cleanupRules: model.cleanupRules),
                      done: model.engines.aiCleanup.setupDone(enabled: model.aiCleanup)) { EmptyView() }
