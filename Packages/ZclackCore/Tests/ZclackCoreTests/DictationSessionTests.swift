@@ -232,7 +232,8 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(session.phase == .listening)
         capture.send()
         let result = try #require(await session.stop())
-        #expect(result == DictationResult(text: "Hello world.", outcome: .pasted, hitDeadline: false, failure: nil))
+        #expect(result == DictationResult(
+            text: "Hello world.", outcome: .pasted, hitDeadline: false, failure: nil, duration: result.duration))
         #expect(inserter.texts == ["Hello world."])
         #expect(session.phase == .idle)
         #expect(capture.stops == 1)
@@ -542,7 +543,8 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         capture.interrupt(.inputLost)
         #expect(await eventually { ended != nil })
         #expect(ended == DictationResult(
-            text: "Hello there", outcome: .pasted, hitDeadline: false, failure: nil, interruption: .inputLost))
+            text: "Hello there", outcome: .pasted, hitDeadline: false, failure: nil, interruption: .inputLost,
+            duration: ended?.duration ?? .zero))
         #expect(inserter.texts == ["Hello there"])
         #expect(session.lastResult == ended)
         #expect(session.phase == .idle)
@@ -736,5 +738,60 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let result = try #require(await session.stop())
         #expect(clock.now - start < .milliseconds(50))
         #expect(result.text == "Hi there.")
+    }
+
+    // MARK: History (ADR-015)
+
+    @Test func audioIsNotKeptUnlessAsked() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("Hello.", 0, 1)]))
+        capture.send()
+        let result = try #require(await session.stop())
+        #expect(result.audio == nil)
+    }
+
+    @Test func keptAudioIsExactlyTheCapturedSamples() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("Hello.", 0, 1)]), keepingAudio: true)
+        capture.send()
+        capture.send()
+        capture.send()
+        let result = try #require(await session.stop())
+        #expect(result.audio?.count == 4800)
+        #expect(result.text == "Hello.")
+        #expect(capture.starts == 1) // no extra capture
+    }
+
+    @Test func eachDictationKeepsOnlyItsOwnAudio() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("One.", 0, 1)]), keepingAudio: true)
+        capture.send()
+        capture.send()
+        _ = try #require(await session.stop())
+        session.start(with: Scripted(atEnd: [final("Two.", 0, 1)]), keepingAudio: true)
+        capture.send()
+        let second = try #require(await session.stop())
+        #expect(second.audio?.count == 1600)
+    }
+
+    @Test func aMicrophoneInterruptionKeepsTheAudioHeardSoFar() async {
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("Hello there", 0, 1)]), keepingAudio: true)
+        capture.send()
+        capture.send()
+        capture.interrupt(.inputLost)
+        #expect(await eventually { ended != nil })
+        #expect(ended?.audio?.count == 3200)
+    }
+
+    @Test func durationIsTheListeningTime() async throws {
+        let session = session()
+        session.start(with: Scripted(atEnd: [final("Hello.", 0, 1)]))
+        try await Task.sleep(for: .milliseconds(120))
+        let result = try #require(await session.stop())
+        #expect(result.duration >= .milliseconds(120))
+        #expect(result.duration < .seconds(2))
     }
 }
