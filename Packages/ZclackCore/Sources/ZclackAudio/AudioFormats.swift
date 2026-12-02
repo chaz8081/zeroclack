@@ -16,6 +16,8 @@ public enum AudioIOError: Error, Equatable {
     case conversionFailed(String)
     case bufferAllocationFailed
     case alreadyRunning
+    /// No input device (microphone) is available.
+    case noInputDevice
 }
 
 extension AVAudioPCMBuffer {
