@@ -173,6 +173,13 @@ public enum NumberNormalizer {
         return parts[1].count == 2 && Int(parts[1]).map { (0...59).contains($0) } == true
     }
 
+    static let months = [
+        "january": "January", "february": "February", "march": "March", "april": "April", "may": "May",
+        "june": "June", "july": "July", "august": "August", "september": "September", "october": "October",
+        "november": "November", "december": "December",
+    ]
+    static let yearWords: Set<String> = ["in", "since", "by", "of", "until", "from", "before", "after"]
+
     // MARK: Scanner
 
     /// A number below 100, or below 10,000 with "hundred" ("twelve hundred").
@@ -223,7 +230,8 @@ public enum NumberNormalizer {
         }
 
         func match(at index: Int) -> Match? {
-            digitTime(at: index) ?? aHundred(at: index) ?? time(at: index) ?? amount(at: index)
+            if let match = digitTime(at: index) ?? date(at: index) ?? aHundred(at: index) { return match }
+            return time(at: index) ?? contextYear(at: index) ?? amount(at: index)
         }
 
         // MARK: Token access
@@ -514,6 +522,69 @@ public enum NumberNormalizer {
             default:
                 return nil
             }
+        }
+
+        // MARK: Dates and years
+
+        /// A month name, capitalized. "may" and "march" are also verbs: months only when capitalized.
+        func month(at index: Int) -> String? {
+            guard let name = NumberNormalizer.months[lower(index)] else { return nil }
+            if name == "May" || name == "March", tokens[index].core.first?.isUppercase != true { return nil }
+            return name
+        }
+
+        /// "december eighteenth" → "December 18"; "the eighteenth of december" → "December 18";
+        /// a year may follow ("March 5, 2026").
+        func date(at index: Int) -> Match? {
+            if lower(index) == "the", joins(index), let day = sub99(at: index + 1), day.ordinal,
+               (1...31).contains(day.value), joins(day.end - 1), lower(day.end) == "of", joins(day.end),
+               let name = month(at: day.end + 1)
+            {
+                return dated(name, day.value, end: day.end + 2)
+            }
+            guard let name = month(at: index), joins(index), let day = sub99(at: index + 1), (1...31).contains(day.value)
+            else { return nil }
+            if joins(day.end - 1), let next = word(day.end), next == .hundred || next.isScale { return nil }
+            return dated(name, day.value, end: day.end)
+        }
+
+        func dated(_ name: String, _ day: Int, end: Int) -> Match {
+            let last = end - 1
+            let commaBeforeYear = tokens[last].trailing == "," && end < tokens.count && tokens[end].leading.isEmpty
+                && !tokens[end].separator.contains(where: \.isNewline)
+            if joins(last) || commaBeforeYear, let year = year(at: end) {
+                return Match(end: year.end, text: "\(name) \(day), \(year.text)")
+            }
+            return Match(end: end, text: "\(name) \(day)")
+        }
+
+        /// A year after in, since, by, of, until, from, before or after.
+        func contextYear(at index: Int) -> Match? {
+            guard joins(index - 1), NumberNormalizer.yearWords.contains(lower(index - 1)), let year = year(at: index)
+            else { return nil }
+            return Match(end: year.end, text: year.text)
+        }
+
+        /// "twenty twenty six" → "2026", "nineteen ninety nine" → "1999", "twenty oh five" →
+        /// "2005", "two thousand eight" → "2008", "nineteen hundred" → "1900". No comma.
+        func year(at index: Int) -> (text: String, end: Int)? {
+            guard let first = sub99(at: index), !first.ordinal else { return nil }
+            var result: (text: String, end: Int)?
+            if (11...29).contains(first.value), joins(first.end - 1) {
+                let next = first.end
+                if word(next) == .oh || word(next) == .digit(0), joins(next), case .digit(let unit)? = word(next + 1), unit > 0 {
+                    result = ("\(first.value)0\(unit)", next + 2)
+                } else if let second = sub99(at: next), !second.ordinal, second.value >= 10 {
+                    result = ("\(first.value * 100 + second.value)", second.end)
+                }
+            }
+            if result == nil, let number = number(at: index), !number.ordinal, joins(first.end - 1) {
+                let hundredForm = first.value >= 11 && word(first.end) == .hundred && (1_100...2_099).contains(number.value)
+                let thousandForm = first.value == 2 && word(first.end) == .scale(1_000) && (2_000...2_099).contains(number.value)
+                if hundredForm || thousandForm { result = ("\(number.value)", number.end) }
+            }
+            guard let result, !(joins(result.end - 1) && isNumberStart(result.end)) else { return nil }
+            return result
         }
     }
 }
