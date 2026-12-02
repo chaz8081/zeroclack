@@ -6,6 +6,7 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
     let left: String
     let right: String
     var continuing = false
+    var afterQuestion = false
     /// The left text without the restart; nil: the seam is left alone.
     let expected: String?
     var testDescription: String { "\(left.debugDescription) | \(right.debugDescription)" }
@@ -18,21 +19,21 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         RestartCase(left: "Thanks for the update. We should.", right: "We should move it to Thursday.",
                     expected: "Thanks for the update."),
         RestartCase(left: "I don't.", right: "I don't want to change the API.", expected: ""),
-        RestartCase(left: "Okay.\nI think", right: "I think we are done.", expected: "Okay.\n"),
-        RestartCase(left: "Can you send me", right: "can you send me the slides?", expected: ""),
+        RestartCase(left: "Okay.\nWe need to", right: "We need to go.", expected: "Okay.\n"),
+        RestartCase(left: "Can you send the", right: "can you send the slides?", expected: ""),
         RestartCase(left: "Can you send me the", right: "can you send me the slides?", expected: nil), // 5 words
         RestartCase(left: "Hi Sam. I want to...", right: "I want to say thanks.", expected: "Hi Sam."),
         RestartCase(left: "Hi Sam. I want to,", right: "I want to say thanks.", expected: "Hi Sam."),
         RestartCase(left: "Hi Sam. I want to - ", right: "I want to say thanks.", expected: "Hi Sam."),
         RestartCase(left: "The.", right: "The report is ready.", expected: ""),
         RestartCase(left: "Done. We.", right: "We, um, we shipped it.", expected: "Done."),
-        RestartCase(left: "At 5.", right: "At 5 we meet.", expected: ""),
+        RestartCase(left: "At 5 we.", right: "At 5 we meet.", expected: ""),
         RestartCase(left: "It’s.", right: "It's fine.", expected: ""),
         // Several restarts in a row all go, so a second application changes nothing.
-        RestartCase(left: "I want. I want.", right: "I want to go.", expected: ""),
+        RestartCase(left: "I want to. I want to.", right: "I want to go.", expected: ""),
         // An abbreviation's "." does not start the fragment's sentence.
-        RestartCase(left: "Call Dr. Smith.", right: "Call Dr. Smith at noon.", expected: ""),
-        RestartCase(left: "See Dr. Smith.", right: "Smith is out today.", expected: nil),
+        RestartCase(left: "Call Dr. Smith at.", right: "Call Dr. Smith at noon.", expected: ""),
+        RestartCase(left: "See Dr. Smith and.", right: "Smith and Ana are out.", expected: nil),
         // Continuing a sentence begun before `left`: its start is not a sentence start.
         RestartCase(left: "the dog.", right: "The dog ran away.", continuing: true, expected: nil),
         RestartCase(left: "the dog. I want to.", right: "I want to go.", continuing: true, expected: "the dog."),
@@ -48,8 +49,24 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         RestartCase(left: "Yes.", right: "Yes, that works.", expected: nil),
         RestartCase(left: "Five.", right: "Five people came.", expected: nil),
         // A repeated number word that counts as another number in the next segment stays.
-        RestartCase(left: "It costs twenty.", right: "It costs twenty five dollars.", expected: nil),
-        RestartCase(left: "It costs 20.", right: "It costs 20 in total.", expected: ""),
+        RestartCase(left: "Twenty dollars and.", right: "Twenty dollars and fifty cents.", expected: nil),
+        RestartCase(left: "It costs 20 to.", right: "It costs 20 to fix it.", expected: ""),
+        // A short answer to a question is not a restart, even when the next segment repeats it.
+        RestartCase(left: "Do we need tests? We should.", right: "We should also add docs.", expected: nil),
+        RestartCase(left: "Can we ship? We can.", right: "We can ship tomorrow.", expected: nil),
+        RestartCase(left: "Is it done? It is.", right: "It is done, mostly.", expected: nil),
+        RestartCase(left: "We should.", right: "We should also add docs.", afterQuestion: true, expected: nil),
+        // A complete short sentence (its last word can end one) is kept.
+        RestartCase(left: "Thank you.", right: "Thank you so much.", expected: nil),
+        RestartCase(left: "I agree.", right: "I agree with Sam.", expected: nil),
+        RestartCase(left: "It works.", right: "It works on my machine.", expected: nil),
+        RestartCase(left: "I love you.", right: "I love you too.", expected: nil),
+        RestartCase(left: "I want.", right: "I want to go.", expected: nil),
+        // Never drop an opening quote or bracket: its closing one would be left alone.
+        RestartCase(left: "\u{201C}We should.", right: "We should go.", expected: nil),
+        RestartCase(left: "Done. \"We should.", right: "We should go.", expected: nil),
+        RestartCase(left: "(We should.", right: "We should go.", expected: nil),
+        RestartCase(left: "Done. [We should.", right: "We should go.", expected: nil),
         // A question or exclamation is complete; so is a fragment the next segment ends too.
         RestartCase(left: "Is it ready?", right: "Is it ready now?", expected: nil),
         RestartCase(left: "Why not!", right: "Why not try it?", expected: nil),
@@ -58,9 +75,9 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         RestartCase(left: "We should.", right: "We should ...", expected: nil),
         // Words must match exactly, apart from the first word's capital and punctuation.
         RestartCase(left: "I want to.", right: "I wanna say thanks.", expected: nil),
-        RestartCase(left: "Pay $5.", right: "Pay 5 people.", expected: nil),
-        RestartCase(left: "Call Sam.", right: "Call sam now.", expected: nil),
-        RestartCase(left: "Call Sam.", right: "call Sam now.", expected: ""),
+        RestartCase(left: "Pay $5 to.", right: "Pay 5 to them.", expected: nil),
+        RestartCase(left: "Call Sam at.", right: "Call sam at noon.", expected: nil),
+        RestartCase(left: "Call Sam at.", right: "call Sam at noon.", expected: ""),
         // Line breaks are user commands: never across one.
         RestartCase(left: "I want to.\n", right: "I want to go.", expected: nil),
         RestartCase(left: "I want to.", right: "\nI want to go.", expected: nil),
@@ -71,15 +88,30 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
 
     @Test(arguments: cases)
     func dropsOnlyARestartRepeatedAtTheNextSegmentStart(_ seam: RestartCase) {
-        #expect(RuleCleaner.droppingRestartAtSeam(left: seam.left, right: seam.right, continuing: seam.continuing)
+        #expect(RuleCleaner.droppingRestartAtSeam(
+            left: seam.left, right: seam.right, continuing: seam.continuing, afterQuestion: seam.afterQuestion)
             == seam.expected)
     }
 
     @Test(arguments: cases)
     func isIdempotent(_ seam: RestartCase) {
-        guard let once = RuleCleaner.droppingRestartAtSeam(left: seam.left, right: seam.right, continuing: seam.continuing)
+        guard let once = RuleCleaner.droppingRestartAtSeam(
+            left: seam.left, right: seam.right, continuing: seam.continuing, afterQuestion: seam.afterQuestion)
         else { return }
-        #expect(RuleCleaner.droppingRestartAtSeam(left: once, right: seam.right, continuing: seam.continuing) == nil)
+        #expect(RuleCleaner.droppingRestartAtSeam(
+            left: once, right: seam.right, continuing: seam.continuing, afterQuestion: seam.afterQuestion) == nil)
+    }
+
+    /// The last word of a 2-4-word fragment must be one that cannot end a sentence.
+    @Test(arguments: [
+        ("to", true), ("the", true), ("a", true), ("of", true), ("should", true), ("can", true), ("don't", true),
+        ("can't", true), ("won't", true), ("my", true), ("their", true), ("and", true), ("because", true),
+        ("i", true), ("we", true), ("they", true), ("it's", true), ("i'm", true),
+        ("you", false), ("it", false), ("that", false), ("her", false), ("me", false), ("think", false),
+        ("agree", false), ("works", false), ("want", false), ("is", false), ("5", false),
+    ])
+    func restartEnders(_ word: String, _ ender: Bool) {
+        #expect(RuleCleaner.seamRestartEnders.contains(word) == ender)
     }
 
     @Test(arguments: [
@@ -98,7 +130,9 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         var failures: [String] = []
         var drops = 0
         for _ in 0..<4_000 {
-            let left = RuleCleanerFuzzTests.randomText(&rng)
+            // Often end on a word that leaves the sentence unfinished, as a restart does.
+            let ender = ["to", "the", "we", "should", "don't", "and", "my"].randomElement(using: &rng)!
+            let left = RuleCleanerFuzzTests.randomText(&rng) + (Bool.random(using: &rng) ? " " + ender + "." : "")
             let tail = Array(RuleCleanerFuzzTests.randomText(&rng).split(separator: " ").prefix(Int.random(in: 1...5, using: &rng)))
             // Often repeat the end of `left` at the start of `right`, as a restart would.
             let leftWords = left.split(separator: " ")

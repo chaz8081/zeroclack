@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Builds what the panel shows and what gets inserted (spec §4.2). Pass-2 segments replace the
 /// pass-1 words whose midpoint falls inside the audio pass 2 heard; every other pass-1 word
@@ -26,6 +27,7 @@ public struct TranscriptMerger: Sendable {
     private var volatileWords: [TimedWord] = []
     private var segments: [Int: ConfirmedSegment] = [:]
     private var cleaned: [Int: String] = [:]
+    private let restartCache = RestartCache()
 
     public init(pass1FinalIsConfirmed: Bool, joinsSentencesAtSeams: Bool = false, dropsRestartsAtSeams: Bool = false) {
         self.pass1FinalIsConfirmed = pass1FinalIsConfirmed
@@ -80,7 +82,7 @@ public struct TranscriptMerger: Sendable {
         var pieces = ordered.map {
             Piece(
                 start: $0.coverage.start, end: $0.coverage.end, tokens: Self.tokens(cleaned[$0.index] ?? $0.text),
-                style: .confirmed, isSegment: true)
+                style: .confirmed, isSegment: true, index: $0.index)
         }
         for word in finalWords where !Self.isCovered(word, by: ordered) {
             pieces.append(Piece(
@@ -102,13 +104,8 @@ public struct TranscriptMerger: Sendable {
         // The last run ends with a segment's text, with no pass-1 word after it (a segment
         // whose text is empty, such as one that was only a filler, does not count).
         var runEndsWithSegment = false
-        // For dropping a restart from that segment: its text as shown (the end of the last run),
-        // whether the text before it stopped mid-sentence (before any seam join), and the runs
-        // and `runEndsWithSegment` from before it.
-        var lastSegmentText = ""
-        var lastSegmentContinues = false
-        var runsBeforeLastSegment: [TranscriptSnapshot.Run] = []
-        var runEndedWithSegmentBefore = false
+        // The latest adjacent segments (the last one ends the last run), for dropping restarts.
+        var chain: [ChainedSegment] = []
         for piece in sorted {
             var tokens = piece.tokens
             if piece.isSegment, let previous = previousSegment, Self.mayShareSeamWord(previous, piece) {
@@ -123,26 +120,40 @@ public struct TranscriptMerger: Sendable {
             previousSegment = piece.isSegment ? piece : nil
             guard !tokens.isEmpty else { continue }
             var text = TranscriptSnapshot.join(tokens)
-            if dropsRestartsAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
-               let kept = RuleCleaner.droppingRestartAtSeam(
-                   left: lastSegmentText, right: text, continuing: lastSegmentContinues)
-            {
-                if kept.isEmpty {
-                    // The whole segment went: back to the text before it, as it was before that
-                    // segment's seam join ("closed," goes back to "closed.").
-                    runs = runsBeforeLastSegment
-                    runEndsWithSegment = runEndedWithSegmentBefore
-                } else {
-                    // The last run ends with that segment's text: put the shorter text in its place.
-                    let before = last.text.dropLast(lastSegmentText.count)
-                    let end = before.lastIndex { $0 != " " && $0 != "\t" }.map(before.index(after:)) ?? before.startIndex
-                    runs[runs.count - 1].text = TranscriptSnapshot.join([String(before[..<end]), kept])
+            if dropsRestartsAtSeams, piece.isSegment, runEndsWithSegment, let index = piece.index {
+                var dropped = false
+                while let previous = chain.last, let last = runs.last,
+                      let kept = droppingRestart(from: previous, before: index, right: text)
+                {
+                    dropped = true
+                    if kept.isEmpty {
+                        // The whole segment went: back to the text before it, as it was before that
+                        // segment's seam join ("closed," goes back to "closed."). The segment
+                        // before it may end with the same restart ("I want to." / "I want to." /
+                        // "I want to go."): try again.
+                        runs = previous.runsBefore
+                        runEndsWithSegment = previous.runEndedBefore
+                        chain.removeLast()
+                        if !runEndsWithSegment { break }
+                    } else {
+                        // The last run ends with that segment's text: put the shorter text in its place.
+                        let before = last.text.dropLast(previous.text.count)
+                        let end = before.lastIndex { $0 != " " && $0 != "\t" }.map(before.index(after:)) ?? before.startIndex
+                        runs[runs.count - 1].text = TranscriptSnapshot.join([String(before[..<end]), kept])
+                        chain[chain.count - 1].text = kept
+                        break
+                    }
                 }
+                // The text before now ends a sentence: this segment starts one.
+                if dropped, RuleCleaner.endsSentence(runs.last?.text ?? "") { text = Self.capitalizingFirst(text) }
             }
-            if piece.isSegment {
-                runsBeforeLastSegment = runs
-                runEndedWithSegmentBefore = runEndsWithSegment
-                lastSegmentContinues = !RuleCleaner.endsSentence(runs.last?.text ?? "")
+            var link: ChainedSegment?
+            if piece.isSegment, let index = piece.index {
+                let before = runs.last?.text ?? ""
+                link = ChainedSegment(
+                    index: index, text: "", continues: !RuleCleaner.endsSentence(before),
+                    afterQuestion: before.last { $0 != " " && $0 != "\t" } == "?",
+                    runsBefore: runs, runEndedBefore: runEndsWithSegment)
             }
             if joinsSentencesAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
                let joined = RuleCleaner.joinedAtSeam(left: last.text, right: text)
@@ -150,7 +161,14 @@ public struct TranscriptMerger: Sendable {
                 runs[runs.count - 1].text = joined.left
                 text = joined.right
             }
-            if piece.isSegment { lastSegmentText = text }
+            if var link {
+                link.text = text
+                if !runEndsWithSegment { chain.removeAll() }
+                chain.append(link)
+                if chain.count > Self.maxRestartChain { chain.removeFirst() }
+            } else {
+                chain.removeAll()
+            }
             runEndsWithSegment = piece.isSegment
             if let last = runs.last, last.style == piece.style {
                 runs[runs.count - 1].text = TranscriptSnapshot.join([last.text, text])
@@ -207,5 +225,67 @@ public struct TranscriptMerger: Sendable {
         var tokens: [String]
         var style: TranscriptSnapshot.Style
         var isSegment: Bool
+        /// The segment's index; nil for a pass-1 word.
+        var index: Int? = nil
+    }
+
+    // MARK: Restarts across a pause (ADR-013)
+
+    /// How many adjacent segments back a chain of restarts is followed.
+    static let maxRestartChain = 4
+
+    /// A segment as shown, with what a restart drop needs: whether the text before it stopped
+    /// mid-sentence or ended with "?" (before its seam join), and the runs from before it.
+    private struct ChainedSegment {
+        var index: Int
+        var text: String
+        var continues: Bool
+        var afterQuestion: Bool
+        var runsBefore: [TranscriptSnapshot.Run]
+        var runEndedBefore: Bool
+    }
+
+    /// `previous`'s text without a restart that the segment `index` (text `right`) repeats, or nil.
+    /// Cached: every snapshot asks again, and a drop runs the guard's checks.
+    private func droppingRestart(from previous: ChainedSegment, before index: Int, right: String) -> String? {
+        let key = RestartCache.Key(
+            leftIndex: previous.index, rightIndex: index, left: previous.text, right: right,
+            continuing: previous.continues, afterQuestion: previous.afterQuestion)
+        return restartCache.value(for: key) {
+            RuleCleaner.droppingRestartAtSeam(
+                left: previous.text, right: right, continuing: previous.continues, afterQuestion: previous.afterQuestion)
+        }
+    }
+
+    /// `text` with its first character uppercased when it is a lowercase letter.
+    static func capitalizingFirst(_ text: String) -> String {
+        guard let first = text.first, first.isLetter, first.isLowercase else { return text }
+        let upper = String(first).uppercased()
+        return upper.count == 1 ? upper + text.dropFirst() : text
+    }
+}
+
+/// Restart decisions by seam, shared by copies of a merger. Bounded: cleared when full.
+private final class RestartCache: Sendable {
+    struct Key: Hashable, Sendable {
+        var leftIndex: Int
+        var rightIndex: Int
+        var left: String
+        var right: String
+        var continuing: Bool
+        var afterQuestion: Bool
+    }
+
+    private static let capacity = 1_024
+    private let entries = Mutex<[Key: String?]>([:])
+
+    func value(for key: Key, compute: () -> String?) -> String? {
+        if let cached = entries.withLock({ $0[key] }) { return cached }
+        let value = compute()
+        entries.withLock {
+            if $0.count >= Self.capacity { $0.removeAll(keepingCapacity: true) }
+            $0[key] = value
+        }
+        return value
     }
 }

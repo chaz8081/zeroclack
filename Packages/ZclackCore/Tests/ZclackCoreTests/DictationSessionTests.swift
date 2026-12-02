@@ -392,6 +392,19 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(try #require(await plain.stop()).text == "Um, thanks for coming. I want to. I want to say thanks.")
     }
 
+    @Test func aDroppedRestartLeavesTheNextSegmentCapitalizedInThePanelToo() async throws {
+        // The second segment continues the first ("we should" has no period), so the rules keep
+        // its lowercase start; after the drop it starts a sentence.
+        let session = session()
+        session.start(
+            with: Scripted(refines: true, perChunk: [segment(0, "Done. We should", 0, 1), segment(1, "we should go now.", 2, 3)]),
+            cleanup: CleanupPipeline(rules: true, model: nil))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "Done. We should go now." })
+        #expect(try #require(await session.stop()).text == "Done. We should go now.")
+        #expect(session.snapshot.text == "Done. We should go now.")
+    }
+
     @Test func aRestartIsDroppedFromTheModelsTextToo() async throws {
         // The model edits the first segment; the drop applies to whatever text it has.
         let model = ScriptedCleaner(delay: .milliseconds(10)) { $0.replacingOccurrences(of: "So we", with: "We") }
