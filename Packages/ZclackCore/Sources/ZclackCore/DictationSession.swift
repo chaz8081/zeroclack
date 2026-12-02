@@ -25,10 +25,14 @@ public protocol AudioCapture: Sendable {
     /// Set when the capture finished the stream by itself, before `stop()`; nil otherwise.
     /// Must be set before the stream finishes. `start()` clears it.
     var interruption: CaptureInterruption? { get }
+    /// Gets ready, in the background, so the next `start()` is quicker. Must not start
+    /// capturing: the microphone is on only between `start()` and `stop()` (ADR-012).
+    func prepare()
 }
 
 extension AudioCapture {
     public var interruption: CaptureInterruption? { nil }
+    public func prepare() {}
 }
 
 public enum InsertionOutcome: Sendable, Equatable {
