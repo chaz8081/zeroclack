@@ -40,13 +40,35 @@ final class EngineHub {
     /// Apple's model status and setup: `apple` itself except in tests.
     private let speechEngine: any SpeechModelEngine
     private let statusPollInterval: Duration
-    private let detector: SileroUtteranceDetector
-    private let parakeet: ParakeetSegmentRecognizer
+    private let minSilence: TimeInterval
+    /// Where Parakeet and Silero load from: the app bundle, or verified imported copies (ADR-016).
+    private(set) var modelRoots: ModelRoots
+    private var detector: SileroUtteranceDetector
+    private var parakeet: ParakeetSegmentRecognizer
+    /// Bumped when the model roots change, so a load of the old models can't mark the new ones ready.
+    private var refinementGeneration = 0
     /// The one speech-model check in flight; concurrent callers await it.
     private var speechTask: Task<Void, Never>?
     private var downloadTask: Task<Void, Never>?
 
-    init(
+    /// The model root (the folder that contains `Models/`) of each refinement model.
+    struct ModelRoots: Equatable {
+        /// Parakeet (pass 2).
+        var speech: URL
+        /// Silero VAD.
+        var voiceActivity: URL
+
+        init(speech: URL, voiceActivity: URL) {
+            self.speech = speech
+            self.voiceActivity = voiceActivity
+        }
+
+        init(both root: URL) {
+            self.init(speech: root, voiceActivity: root)
+        }
+    }
+
+    convenience init(
         modelRoot: URL = ModelLocation.root,
         minSilence: TimeInterval = SileroUtteranceDetector.defaultMinSilence,
         speechEngine: (any SpeechModelEngine)? = nil,
@@ -54,12 +76,45 @@ final class EngineHub {
         aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
         prewarmAI: (@MainActor () -> Void)? = nil
     ) {
-        detector = SileroUtteranceDetector(modelRoot: modelRoot, minSilence: minSilence)
-        parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoot)
+        self.init(modelRoots: ModelRoots(both: modelRoot), minSilence: minSilence, speechEngine: speechEngine,
+                  statusPollInterval: statusPollInterval, aiAvailability: aiAvailability, prewarmAI: prewarmAI)
+    }
+
+    init(
+        modelRoots: ModelRoots,
+        minSilence: TimeInterval = SileroUtteranceDetector.defaultMinSilence,
+        speechEngine: (any SpeechModelEngine)? = nil,
+        statusPollInterval: Duration = .seconds(5),
+        aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
+        prewarmAI: (@MainActor () -> Void)? = nil
+    ) {
+        self.modelRoots = modelRoots
+        self.minSilence = minSilence
+        detector = SileroUtteranceDetector(modelRoot: modelRoots.voiceActivity, minSilence: minSilence)
+        parakeet = ParakeetSegmentRecognizer(modelRoot: modelRoots.speech)
         self.speechEngine = speechEngine ?? apple
         self.statusPollInterval = statusPollInterval
         self.aiAvailability = aiAvailability ?? { AppleIntelligenceCleaner.availability }
         self.prewarmAI = prewarmAI ?? { AppleIntelligenceCleaner.prewarm() }
+    }
+
+    /// Switches Parakeet and Silero to other model roots (an imported copy chosen or removed in
+    /// Settings, ADR-016). Returns whether anything changed; if so, refinement is not ready until
+    /// `prepareRefinement()` loads the new models. A dictation already running keeps the models
+    /// it started with.
+    @discardableResult
+    func useModelRoots(_ roots: ModelRoots) -> Bool {
+        guard roots != modelRoots else { return false }
+        if roots.voiceActivity != modelRoots.voiceActivity {
+            detector = SileroUtteranceDetector(modelRoot: roots.voiceActivity, minSilence: minSilence)
+        }
+        if roots.speech != modelRoots.speech {
+            parakeet = ParakeetSegmentRecognizer(modelRoot: roots.speech)
+        }
+        modelRoots = roots
+        refinementGeneration += 1
+        refinement = .notStarted
+        return true
     }
 
     var canDictate: Bool { speechModel == .ready }
@@ -169,11 +224,15 @@ final class EngineHub {
     func prepareRefinement() async {
         guard refinement != .ready, refinement != .preparing else { return }
         refinement = .preparing
+        let generation = refinementGeneration
+        let detector = detector, parakeet = parakeet
         do {
             try await detector.prepare()
             try await parakeet.prepare() // first launch compiles the model: about 12–20 s
+            guard generation == refinementGeneration else { return } // the models changed meanwhile
             refinement = .ready
         } catch {
+            guard generation == refinementGeneration else { return }
             refinement = .unavailable(Self.userMessage(for: error))
         }
     }
