@@ -30,6 +30,9 @@ struct UtteranceRow: Codable {
     var errors: Int
     var reference: String
     var hypothesis: String
+    /// Pass-2 segment texts in audio order (pipeline B), so seams between segments can be
+    /// measured. nil for other pipelines and for runs recorded before this field existed.
+    var segments: [String]? = nil
 }
 
 struct RunResult: Codable {
@@ -60,17 +63,20 @@ struct RunResult: Codable {
     var audioSeconds: Double
     var modelSize: ModelSize
     var rows: [UtteranceRow]
+    /// Seconds of silence inserted mid-utterance (`run --pause`); nil for unmodified fixtures.
+    var pauseInserted: Double? = nil
 
     /// The limit, if it actually left fixtures out.
     var effectiveLimit: Int? { limit.flatMap { $0 < setSize ? $0 : nil } }
     /// Every fixture of the set, replayed in real time. Only such runs are reported by default.
-    var isFull: Bool { realtime && effectiveLimit == nil }
+    var isFull: Bool { realtime && effectiveLimit == nil && pauseInserted == nil }
 
     /// Partial runs get a distinct name so they never overwrite a full run.
     var baseName: String {
         var name = "\(pipeline)__\(set)"
         if let limit = effectiveLimit { name += "__limit\(limit)" }
         if !realtime { name += "__fast" }
+        if pauseInserted != nil { name += "__pause" }
         return name
     }
 }

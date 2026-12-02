@@ -5,11 +5,15 @@ usage: zclack-spike <command> [options]
   fetch-models                       DEV ONLY: download models (network)
   install-apple-assets               ask macOS to install Apple speech assets (asks first)
   record [--set dictation]           guided recording of fixture prompts
-  run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]...
+  run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]... [--pause S]
                                      more than one pipeline: one fresh process per pipeline
                                      --watch default: localspeechrecognition (exact process name)
+                                     --pause: insert S seconds of silence mid-utterance (seam test)
   live [--pipeline B]                live mic transcription in the terminal
   cleanup [--limit N] [--rules-only]       pass-3 cleanup report over dictation transcripts + rambling samples
+  punctuation [--results FILE] [--rules-only]
+                                     punctuation precision/recall vs the dictation references, for
+                                     pipeline B and pass 3 (FILE default: B__dictation.json)
   report [--all]                     regenerate the results table in docs/spike/report.md
                                      (full real-time runs only; --all adds partial runs, marked)
 """
@@ -42,10 +46,13 @@ do {
         } else if let id = ids.first {
             let watch = options("--watch")
             try await runSet(id, set: set, limit: option("--limit").flatMap(Int.init),
-                             realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch)
+                             realtime: !args.contains("--fast"), watch: watch.isEmpty ? ["localspeechrecognition"] : watch,
+                             pause: option("--pause").flatMap(Double.init))
         }
     case "live": try await live(try PipelineID.parse(option("--pipeline") ?? "B")[0])
     case "cleanup": try await cleanupEval(limit: option("--limit").flatMap(Int.init), useModel: !args.contains("--rules-only"))
+    case "punctuation":
+        try await punctuationEval(results: option("--results") ?? "B__dictation.json", useModel: !args.contains("--rules-only"))
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
     }

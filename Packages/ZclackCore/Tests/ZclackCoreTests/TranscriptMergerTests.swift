@@ -12,8 +12,8 @@ import Testing
     private func seg(_ index: Int, _ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
         .pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: end)))
     }
-    private func merged(_ events: [TranscriptEvent], fallback: Bool = false) -> TranscriptSnapshot {
-        var merger = TranscriptMerger(pass1FinalIsConfirmed: fallback)
+    private func merged(_ events: [TranscriptEvent], fallback: Bool = false, joinsSeams: Bool = false) -> TranscriptSnapshot {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: fallback, joinsSentencesAtSeams: joinsSeams)
         events.forEach { merger.apply($0) }
         return merger.snapshot
     }
@@ -219,5 +219,51 @@ import Testing
         merger.apply(pass1([w("more", 3.5, 4)], final: true))
         merger.applyCleaned(index: 2, text: "Done.\n")
         #expect(merger.snapshot.text == "Thanks.\n\nBye. Done.\nmore")
+    }
+
+    @Test func seamBreakBeforeAConjunctionIsJoinedWhenEnabled() {
+        let events = [seg(0, "The ID is missing.", 0, 1.2), seg(1, "But it should work.", 2, 3)]
+        #expect(merged(events, joinsSeams: true).text == "The ID is missing, but it should work.")
+        #expect(merged(events).text == "The ID is missing. But it should work.")
+    }
+
+    @Test func seamJoinUsesCleanedTextAndOnlyAdjacentSegments() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
+        merger.apply(seg(0, "It is closed.", 0, 1))
+        merger.apply(seg(1, "Um, and the garage reopens.", 2, 3))
+        merger.applyCleaned(index: 1, text: "And the garage reopens.")
+        #expect(merger.snapshot.text == "It is closed, and the garage reopens.")
+        // A pass-1 word between the segments: they are not adjacent, nothing is joined.
+        merger.apply(pass1([w("Yes.", 3.2, 3.5)], final: true))
+        merger.apply(seg(2, "And done.", 3.6, 4))
+        #expect(merger.snapshot.text == "It is closed, and the garage reopens. Yes. And done.")
+    }
+
+    @Test func seamJoinSkipsAnEmptyCleanedSegment() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
+        merger.apply(seg(0, "It works.", 0, 1))
+        merger.apply(seg(1, "Um.", 1.5, 2))
+        merger.applyCleaned(index: 1, text: "")
+        merger.apply(seg(2, "And it is fast.", 2.5, 3))
+        #expect(merger.snapshot.text == "It works, and it is fast.")
+    }
+}
+
+/// The seam join runs on every snapshot, over text that grows with the dictation.
+@Suite struct TranscriptMergerPerformanceTests {
+    @Test func snapshotWithManyJoinedSeamsIsQuick() {
+        var merger = TranscriptMerger(pass1FinalIsConfirmed: false, joinsSentencesAtSeams: true)
+        for index in 0..<300 {
+            let text = index.isMultiple(of: 2) ? "We checked the build on the main branch today." : "And the tests passed again."
+            let start = Double(index) * 2
+            merger.apply(.pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: start + 1))))
+        }
+        _ = merger.snapshot
+        let clock = ContinuousClock()
+        let start = clock.now
+        let text = merger.snapshot.text
+        let elapsed = clock.now - start
+        #expect(elapsed < .milliseconds(100), "took \(elapsed)")
+        #expect(text.components(separatedBy: "today, and the tests").count == 151)
     }
 }
