@@ -180,6 +180,17 @@ struct RuleCase: Sendable, CustomTestStringConvertible {
         RuleCase(input: "um and then", expected: "and then", continuing: true),
         RuleCase(input: "Already capitalized.", expected: "Already capitalized.", continuing: true),
         RuleCase(input: "", expected: ""),
+        // Spoken numbers as digits (ADR-011), after fillers are gone.
+        RuleCase(
+            input: "My flight lands at six forty five PM on december eighteenth, so I can meet you at the hotel around eight.",
+            expected: "My flight lands at 6:45 p.m. on December 18, so I can meet you at the hotel around eight."),
+        RuleCase(
+            input: "Can we move our one on one to Thursday at three thirty? Something came up on Wednesday.",
+            expected: "Can we move our one on one to Thursday at 3:30? Something came up on Wednesday."),
+        RuleCase(input: "We need twenty um five boxes.", expected: "We need 25 boxes."),
+        RuleCase(input: "december eighteenth works.", expected: "December 18 works."),
+        RuleCase(input: "i'm about ten minutes late.", expected: "I'm about 10 minutes late."),
+        RuleCase(input: "It went up, uh, five percent.", expected: "It went up 5%."),
     ]
 
     @Test(arguments: cases)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Pass 3, deterministic part (spec §4.3, ADR-010). Filler words and filler openers ("so yeah",
-/// "okay so") go, spoken "new line" / "new paragraph" become line breaks, spacing and sentence capitals are fixed. Never lowercases,
-/// never touches numbers or negations, and is idempotent: `clean` repeats its passes until the
+/// "okay so") go, spoken "new line" / "new paragraph" become line breaks, spacing and sentence capitals are fixed. Spoken numbers
+/// become digits (`NumberNormalizer`, ADR-011). Never lowercases, never changes a number's value or a negation, and is idempotent: `clean` repeats its passes until the
 /// text stops changing. Leading and trailing line breaks are kept (a stretch may start with
 /// "new line"), and so is a trailing comma (the next stretch continues the sentence); the caller
 /// trims the final text.
@@ -29,6 +29,8 @@ public enum RuleCleaner {
         var result = removeFillerOpeners(from: text, continuing: continuing)
         result = removeFillers(from: result)
         result = replaceSpokenLineBreaks(in: result)
+        // Numbers after fillers, so "twenty um five" is one number (ADR-011).
+        result = NumberNormalizer.normalize(result, style: .prose)
         result = fixSpacing(result)
         result = capitalizeSentences(result, continuing: continuing)
         return capitalizePronounI(result)
