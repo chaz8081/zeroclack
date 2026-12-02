@@ -1,0 +1,16 @@
+{
+  "models": [
+    {
+      "id": "parakeet-tdt-0.6b-v3",
+      "displayName": "Parakeet TDT 0.6B v3",
+      "role": "speech",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "silero-vad",
+      "displayName": "Silero VAD",
+      "role": "voiceActivity",
+      "license": "MIT"
+    }
+  ]
+}
