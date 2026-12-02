@@ -50,7 +50,14 @@ How the order was set: problems that make daily dictation unreliable come first.
    - per-entry delete and delete-all;
    - audio kept only behind a separate switch.
    - PRIVACY.md describes this as planned.
-9. **Model import.** Spec §3.6: imported model files are copied into Application Support and checked against a shipped SHA-256 manifest; unknown or mismatched files are refused. Needs a decision on which models are worth offering.
+9. ~~**Model import.**~~ Done 2026-12-02 (ADR-016): Settings → Speech → Models, **Import Model…** copies a chosen folder into the container's Application Support and checks it file by file against the manifest shipped in the app (`models.sha256` + `models.json`); unknown, missing or mismatched files are refused, nothing half-copied stays. Offers only the two approved models zclack ships (Parakeet TDT 0.6B v3, Silero VAD). **Adds the `com.apple.security.files.user-selected.read-only` entitlement: owner sign-off needed before shipping.** Still to try by hand:
+   - Settings → Speech: the list shows Parakeet TDT 0.6B v3 and Silero VAD "Inside the app", both in use.
+   - **Import Model…**, choose `~/Library/Application Support/zclack-spike/Models/parakeet-tdt-0.6b-v3`: progress shows, then "Imported Parakeet TDT 0.6B v3: all 23 files match…"; the imported row is in use; the status line says Parakeet is loading, then ready; dictation is refined.
+   - Quit and relaunch: the imported copy is still in use and Parakeet loads without a long pause (no re-hash).
+   - Choose the parent `Models` folder: refused, "contains parakeet-tdt-0.6b-v3. Choose that folder." Choose any other folder: refused with the list of models.
+   - Copy the model folder to the Desktop, append a byte to `config.json` (`printf x >> config.json`), import it: refused, "did not match the fingerprint… (config.json)". Add an extra file instead: refused, "1 unknown file".
+   - With the imported copy in use, edit a file inside `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models/parakeet-tdt-0.6b-v3` and relaunch: the row says its files changed and zclack uses the copy inside the app.
+   - **Use** on the bundled row switches back (Parakeet reloads); **Remove** on the imported row asks first, then deletes it.
 
 ## P4: Measurement
 
