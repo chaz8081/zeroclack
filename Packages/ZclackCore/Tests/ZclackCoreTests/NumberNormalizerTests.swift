@@ -131,6 +131,8 @@ private func unchanged(_ inputs: [String]) -> [NumberCase] {
         ("Founded in nineteen hundred.", "Founded in 1900."),
         ("Back in twenty five minutes.", "Back in 25 minutes."),
         ("We have two thousand eight people.", "We have 2,008 people."),
+        // A day followed by AM/PM is a time.
+        ("Call December three PM.", "Call December 3 p.m."),
     ])
 
     static let datesLeftAsWords = unchanged([

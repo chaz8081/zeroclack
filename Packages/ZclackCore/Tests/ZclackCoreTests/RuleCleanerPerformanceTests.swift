@@ -62,4 +62,18 @@ import Testing
         let elapsed = Self.time { _ = RuleCleaner.clean(text) }
         #expect(elapsed < .milliseconds(100), "took \(elapsed)")
     }
+
+    /// Number words in long runs: back-to-back phrases kept as words, one long digit run,
+    /// and repeated times, dates, money and decimals. The scan never steps back.
+    @Test(arguments: [
+        "twenty five ", "five ", "one hundred and ", "at three thirty ", "six forty five PM on december eighteenth, ",
+        "twenty dollars and fifty cents, ", "three point five ", "the eighteenth of ", "a hundred ",
+    ])
+    func longNumberRunsCleanQuickly(_ unit: String) {
+        var text = ""
+        while text.split(separator: " ").count < 2_000 { text += unit }
+        _ = RuleCleaner.clean(unit)
+        let elapsed = Self.time { _ = RuleCleaner.clean(text) }
+        #expect(elapsed < .milliseconds(100), "took \(elapsed)")
+    }
 }

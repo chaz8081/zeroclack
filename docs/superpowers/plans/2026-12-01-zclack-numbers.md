@@ -900,6 +900,8 @@ Add to `Scanner`:
             guard let name = month(at: index), joins(index), let day = sub99(at: index + 1), (1...31).contains(day.value)
             else { return nil }
             if joins(day.end - 1), let next = word(day.end), next == .hundred || next.isScale { return nil }
+            // "December three PM": a time follows the month, not a day (found by the fuzz, Task 8).
+            if joins(day.end - 1), meridiem(at: day.end) != nil { return nil }
             return dated(name, day.value, end: day.end)
         }
 
