@@ -82,6 +82,27 @@ public enum RuleCleaner {
         "what", "how", "where", "who",
     ]
 
+    /// Last words of a 2-4-word fragment that is dropped: words a dictated sentence cannot end
+    /// with, so the fragment is unfinished ("I want to.", "We should.", "I don't.", "Can you send
+    /// the."). Not words that can end one: "Thank you.", "I agree.", "It works.", "I love you."
+    /// stay, though the next segment starts with them.
+    static let seamRestartEnders: Set<String> = [
+        // Articles and possessives.
+        "a", "an", "the", "my", "your", "our", "their", "its",
+        // Prepositions, including the "to" of an infinitive. Not particles that end phrasal verbs
+        // ("Come in.", "Turn it on.").
+        "to", "of", "at", "for", "with", "from", "by", "into", "onto", "than",
+        // Conjunctions. Not "so" ("I think so.") or "when" ("Tell me when.").
+        "and", "but", "or", "nor", "because", "if", "although", "unless",
+        // Modals and auxiliaries, and their negated forms.
+        "can", "could", "would", "should", "will", "shall", "may", "might", "must", "do", "does", "did",
+        "can't", "cannot", "couldn't", "wouldn't", "shouldn't", "won't", "mustn't", "don't", "doesn't",
+        "didn't", "isn't", "aren't", "wasn't", "weren't", "haven't", "hasn't", "hadn't",
+        // Subject pronouns and contractions that need a verb or more after them.
+        "i", "we", "they", "he", "she", "i'm", "i'd", "i'll", "i've", "we're", "we'll", "we've", "they're",
+        "you're", "he's", "she's", "it's", "that's", "there's", "let's",
+    ]
+
     /// A restart split by a pause (ADR-013): pass 2 ends one segment with the words the speaker
     /// then says again, in full, at the start of the next ("I want to." / "I want to say thanks.").
     /// The model cleans one segment at a time, so it never sees both. Returns `left` without the
@@ -90,8 +111,12 @@ public enum RuleCleaner {
     /// - it is the whole last sentence of `left`: it starts after a line break, after ".", "!" or
     ///   "?" that ends a sentence (not "Dr." or "p.m."), or at the start of `left` unless
     ///   `continuing` (the text before `left` stops mid-sentence); and it has 1 to
-    ///   `maxSeamRestartWords` words, a lone word only if it is in `seamRestartStarters`;
-    /// - `left` does not end with "?", "!" or a line break (a question or exclamation is complete);
+    ///   `maxSeamRestartWords` words: a lone word only if it is in `seamRestartStarters`, more
+    ///   only if the last one is in `seamRestartEnders` (cannot end a sentence);
+    /// - the sentence before it does not end with "?" (`afterQuestion`: the text before `left`
+    ///   does), since "Can we ship? We can." is an answer, not a restart;
+    /// - `left` does not end with "?", "!" or a line break (a question or exclamation is complete),
+    ///   and the dropped text has no opening quote or bracket;
     /// - `right`, on its first line, starts with the same words (punctuation ignored; case ignored
     ///   only for the first word, which may lose its sentence capital), and goes on in the same
     ///   sentence with at least one more word ("Yes. / Yes." stays: an exact repeat may be meant).
@@ -100,13 +125,17 @@ public enum RuleCleaner {
     /// of the text are the same sets as before. Repeats are dropped until none is left ("I want.
     /// I want. / I want to go" drops both), so applying it again changes nothing. The result may
     /// be empty (the whole segment was the restart).
-    public static func droppingRestartAtSeam(left: String, right: String, continuing: Bool = false) -> String? {
+    public static func droppingRestartAtSeam(
+        left: String, right: String, continuing: Bool = false, afterQuestion: Bool = false
+    ) -> String? {
         let head = seamHead(right)
         var kept = Substring(left)
-        while let cut = restartCut(kept, head: head, continuing: continuing) {
+        while let cut = restartCut(kept, head: head, continuing: continuing, afterQuestion: afterQuestion) {
             kept = kept[..<cut]
         }
-        guard kept.endIndex != left.endIndex else { return nil }
+        // An opening quote or bracket would leave its closing one behind.
+        guard kept.endIndex != left.endIndex, !left[kept.endIndex...].contains(where: { "\u{201C}\"([".contains($0) })
+        else { return nil }
         // Numbers are read by value across words, so a repeated word can still count differently
         // ("It costs twenty." / "It costs twenty five dollars." has 20 and 25): only drop what the
         // guard's checks accept (numbers, negations, names, line breaks).
@@ -129,7 +158,9 @@ public enum RuleCleaner {
 
     /// Where `left` should end without its last sentence, if that sentence is a restart of the
     /// segment that follows (`head`: its first words, see `seamHead`).
-    private static func restartCut(_ left: Substring, head: [Substring], continuing: Bool) -> Substring.Index? {
+    private static func restartCut(
+        _ left: Substring, head: [Substring], continuing: Bool, afterQuestion: Bool
+    ) -> Substring.Index? {
         func untilLast(_ text: Substring, where keep: (Character) -> Bool) -> Substring {
             text[..<(text.lastIndex(where: keep).map(text.index(after:)) ?? text.startIndex)]
         }
@@ -146,7 +177,7 @@ public enum RuleCleaner {
             }
             // The start of `left` starts a sentence only if the text before it ended one.
             guard index > body.startIndex else {
-                if continuing { return nil }
+                if continuing || afterQuestion { return nil }
                 break
             }
             let mark = body[body.index(before: index)]
@@ -159,6 +190,8 @@ public enum RuleCleaner {
             if let next = words.first, ".!?".contains(mark),
                mark != "." || !isAbbreviation(String(word.dropLast()), before: " " + next)
             {
+                // A short answer to a question ("Can we ship? We can.") is not a restart.
+                if mark == "?" { return nil }
                 index = end // the sentence before ends with this word
                 break
             }
@@ -167,7 +200,9 @@ public enum RuleCleaner {
         }
         let count = words.count
         guard count > 0, head.count > count,
-              count > 1 || seamRestartStarters.contains(seamComparable(words[0]).lowercased()),
+              count == 1
+                ? seamRestartStarters.contains(seamComparable(words[0]).lowercased())
+                : seamRestartEnders.contains(seamComparable(words[count - 1]).lowercased()),
               // The repeat goes on in its sentence, with a word.
               let lastRepeated = head[count - 1].last, !".!?".contains(lastRepeated),
               head[count].contains(where: { $0.isLetter || $0.isNumber })
