@@ -14,7 +14,7 @@ struct MenuContent: View {
             Button("Finishing…") {}
                 .disabled(true)
         case .idle:
-            Button("Start Dictation (\(model.shortcut.display))") { model.toggleFromMenu() }
+            Button("Start Dictation (\(model.shortcutDisplay))") { model.toggleFromMenu() }
                 .disabled(!model.engines.canDictate)
         }
         Picker("Hotkey", selection: Bindable(model).hotkeyMode) {
@@ -35,6 +35,8 @@ struct MenuContent: View {
             Text(warning)
         }
         Divider()
+        Button("Settings…") { show(WindowID.settings) }
+            .keyboardShortcut(",")
         Button("Setup…") { model.showSetup() }
         Button("Privacy…") { show(WindowID.privacy) }
         Button("Acknowledgements…") { show(WindowID.acknowledgements) }
