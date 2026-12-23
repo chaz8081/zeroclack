@@ -4,11 +4,13 @@ import FluidModelDownload
 import Foundation
 import WhisperKitEngine
 
-/// DEV ONLY: downloads third-party models from Hugging Face.
-func fetchModels() async throws {
+/// DEV ONLY: downloads third-party models from Hugging Face. With `appOnly`, only the ones the
+/// app bundles (Parakeet, Silero VAD); the spike's manifest needs them all, so it isn't written.
+func fetchModels(appOnly: Bool) async throws {
     print("DEV ONLY: downloading models from Hugging Face into \(Paths.modelsRoot.path)")
     try FileManager.default.createDirectory(at: Paths.modelsRoot, withIntermediateDirectories: true)
     try await FluidModelFetcher.fetchAll(to: Paths.modelsRoot)
+    if appOnly { return }
     let whisperBase = Paths.modelsRoot.appending(path: "whisperkit")
     let tokenizers = Paths.modelsRoot.appending(path: "whisperkit-tokenizers")
     let turbo = try await WhisperModelFetcher.fetch(variant: "large-v3-v20240930_turbo", downloadBase: whisperBase, tokenizerFolder: tokenizers)
