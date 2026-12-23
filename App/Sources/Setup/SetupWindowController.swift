@@ -31,7 +31,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresen
         self.model = model
         self.present = present ?? { window in
             NSApplication.shared.activate()
-            window.makeKeyAndOrderFront(nil)
+            WindowFront.raise(window)
         }
     }
 

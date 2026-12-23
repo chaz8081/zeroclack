@@ -39,7 +39,7 @@ struct ZclackApp: App {
             MenuContent(model: model)
         }
         // A Window scene, not SwiftUI's Settings scene: a menu-bar-only app opens it reliably
-        // with openWindow after activating itself, like the other windows (ADR-014).
+        // with openWindow and puts it in front itself (WindowFront), like the other windows (ADR-014).
         Window("zclack Settings", id: WindowID.settings) {
             SettingsView(model: model)
         }
