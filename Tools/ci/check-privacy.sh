@@ -2,7 +2,7 @@
 # Verifies zclack's privacy guarantees on a built app (see PRIVACY.md, ADR-008).
 # Usage: check-privacy.sh [path/to/Zclack.app]   (builds Release if no path is given)
 # The link-input checks read the generated Zclack.xcodeproj and the Release build in
-# build/DerivedData, so a source build (Tools/ci/build-app.sh) must exist even when a path
+# build/DerivedData.noindex, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
 # Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256),
 # ZCLACK_MODELS_IDENTITIES (models.json),
@@ -169,12 +169,12 @@ SPIKE_ONLY='WhisperKit|ArgmaxCore|WhisperKitEngine|FluidModelDownload'
 LINK_LISTS=()
 if [[ -n "${ZCLACK_LINKFILELIST:-}" ]]; then
   LINK_LISTS=("$ZCLACK_LINKFILELIST")
-elif [[ -d "$ROOT/build/DerivedData/Build/Intermediates.noindex" ]]; then
+elif [[ -d "$ROOT/build/DerivedData.noindex/Build/Intermediates.noindex" ]]; then
   while IFS= read -r -d '' f; do LINK_LISTS+=("$f"); done < <(
-    find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList -print0)
+    find "$ROOT/build/DerivedData.noindex/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList -print0)
 fi
 if [[ ${#LINK_LISTS[@]} -eq 0 ]]; then
-  fail "no Release Zclack.LinkFileList under build/DerivedData; run Tools/ci/build-app.sh"
+  fail "no Release Zclack.LinkFileList under build/DerivedData.noindex; run Tools/ci/build-app.sh"
 fi
 for list in ${LINK_LISTS[@]+"${LINK_LISTS[@]}"}; do
   if [[ ! -f "$list" ]]; then fail "link file list not found: $list"; continue; fi

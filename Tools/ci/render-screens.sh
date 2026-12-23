@@ -7,7 +7,7 @@ RESULT="$ROOT/build/screens.xcresult"; OUT="$ROOT/build/screens"
 rm -rf "$RESULT" "$OUT"
 xcodegen generate --quiet
 TEST_RUNNER_ZCLACK_RENDER=1 xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' \
-  -derivedDataPath build/TestDerivedData -resultBundlePath "$RESULT" -only-testing:ZclackTests/RenderTests test \
+  -derivedDataPath build/TestDerivedData.noindex -resultBundlePath "$RESULT" -only-testing:ZclackTests/RenderTests test \
   2>&1 | grep -E ': error:|✘|\*\* TEST'
 xcrun xcresulttool export attachments --path "$RESULT" --output-path "$OUT"
 # The export names files by id; give them back their names.

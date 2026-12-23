@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stages the verified models, then builds Zclack.app (Release) into build/DerivedData. Prints the .app path.
+# Stages the verified models, then builds Zclack.app (Release) into build/DerivedData.noindex. Prints the .app path.
+# (.noindex keeps Spotlight from offering build copies next to the installed zclack.)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -13,10 +14,10 @@ xcodegen generate --quiet
 # About shows which build is installed: the number of commits it was built from.
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD)"
 if ! xcodebuild -project Zclack.xcodeproj -scheme Zclack -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData build CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} >"$LOG" 2>&1; then
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData.noindex build CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} >"$LOG" 2>&1; then
   tail -30 "$LOG" >&2
   echo "build-app.sh: xcodebuild failed; full log: $LOG" >&2
   exit 1
 fi
 rm -f "$LOG"
-echo "$ROOT/build/DerivedData/Build/Products/Release/Zclack.app"
+echo "$ROOT/build/DerivedData.noindex/Build/Products/Release/Zclack.app"
