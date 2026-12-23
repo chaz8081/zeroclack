@@ -61,6 +61,10 @@ How the order was set: problems that make daily dictation unreliable come first.
    - With the imported copy in use, edit a file inside `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models/parakeet-tdt-0.6b-v3` and relaunch: the row says its files changed and zclack uses the copy inside the app.
    - **Use** on the bundled row switches back (Parakeet reloads); **Remove** on the imported row asks first, then deletes it.
 
+17. **Continuity with the text around the cursor.** Asked by the owner 2026-12-22; not decided.
+    - Reading that text needs the Accessibility API. App Sandbox blocks it even with the permission granted (-25204, `docs/spike/report.md`), and leaving the sandbox gives up the guarantee that macOS blocks all network access (ADR-008).
+    - Possible inside the sandbox, with no new permission: remember how the last pasted dictation ended. If the same app is in front and nothing was typed or clicked since, the cursor is still there, so add a space and match the capital letter. Today two dictations in a row are pasted with no space between them. `CGEventSource.counterForEventType` gives the number of key presses and clicks, not which keys; checked 2026-12-22 in the sandboxed test app without Input Monitoring. zclack's own ⌘V has to be left out of the count. After a manual edit zclack would paste as it does today.
+
 ## P4: Measurement
 
 10. **Neural Engine memory and power.** Not measured in the spike. Run `sudo powermetrics` during dictation (the owner runs it) and record the results next to the spike report.

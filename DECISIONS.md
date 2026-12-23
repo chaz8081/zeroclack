@@ -340,6 +340,8 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - The script never creates or trusts a certificate, and leaves the installed app alone if anything fails.
   - Version 0.2.0. The build number is the git commit count. `--version` compares the installed build with the source code and changes nothing.
   - Build folders end in `.noindex` (`build/DerivedData.noindex`, `build/TestDerivedData.noindex`), so Spotlight lists only the installed app. Before, a search for "zclack" showed up to three copies, and Open at Login is unavailable in the others.
+  - `Tools/doctor.sh` holds the one list of requirements; the installer runs it first and stops if anything is marked FIX. It changes nothing and uses no network.
+  - `Taskfile.yml` gives the scripts short names (`task install`, `update`, `uninstall`, `version`, `doctor`, `test`, `setup`). Task (MIT) is a developer tool like XcodeGen, optional and not shipped. `task setup` and `task install` install XcodeGen with Homebrew if it is missing. Xcode, Homebrew and the certificate stay manual: the App Store needs the user's account, and trusting a certificate is a security decision the user makes.
   - ADR-003's choice (Developer ID and notarization) stands; it waits until zclack is shared.
   - `Tools/ci/test-install.sh` tests the script against temporary folders with a fake app, and `run-all.sh` runs it.
 - **Consequences:** Installing needs the source code, Xcode and XcodeGen. There is no `.dmg` and no auto-update. Installing over a running zclack, or uninstalling it, needs someone to press Return. Uninstall can't turn off Open at Login; it says where to remove it.

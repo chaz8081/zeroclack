@@ -40,6 +40,7 @@ its source. Rendered in the app's Acknowledgements view.
 | Tool | Version | Source | License | Verified |
 |---|---|---|---|---|
 | XcodeGen | 2.49.0 | https://github.com/yonaskolb/XcodeGen | MIT | 2026-11-29 |
+| Task | 3.53.1 | https://github.com/go-task/task | MIT | 2026-12-22 |
 
 ### Attribution
 
