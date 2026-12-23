@@ -73,14 +73,15 @@ run() {
 # The same with no input at all.
 run_unattended() { sandboxed "$INSTALL" "$@" </dev/null >"$WORK/out" 2>&1; }
 stops_unattended() { local got=0; run_unattended "$@" || got=$?; [[ $got == 1 ]]; }
+# expect reads a one-line { … } list as a single pattern, so the lists below have no braces.
 # In a real terminal (expect): Return typed during the build, then Ctrl-C at the question.
 cat >"$WORK/terminal.exp" <<'EXP'
 set timeout 20
 spawn -noecho {*}$argv
 send "\r"
-expect { "press Return" {} timeout { exit 2 } eof { exit 3 } }
+expect "press Return" {} timeout { exit 2 } eof { exit 3 }
 set timeout 3
-expect { "Quitting zclack" { exit 4 } eof { exit 5 } timeout {} }
+expect "Quitting zclack" { exit 4 } eof { exit 5 } timeout {}
 send "\003"
 expect eof
 exit [lindex [wait] 3]
@@ -95,9 +96,9 @@ cat >"$WORK/quits.exp" <<'EXP'
 set timeout 20
 set pid [lindex $argv 0]
 spawn -noecho {*}[lrange $argv 1 end]
-expect { "press Return" {} timeout { exit 2 } eof { exit 3 } }
+expect "press Return" {} timeout { exit 2 } eof { exit 3 }
 exec kill -KILL $pid
-expect { timeout { exit 4 } eof {} }
+expect timeout { exit 4 } eof {}
 exit [lindex [wait] 3]
 EXP
 user_quits_at_the_question() {
