@@ -31,6 +31,9 @@ ask() {
   [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]]
 }
 
+# present <path>: true for anything there, including a link that points nowhere.
+present() { [[ -e "$1" || -L "$1" ]]; }
+
 running() { pgrep -x -U "$UID" "$PROCESS" >/dev/null; }
 
 # Quits zclack, wherever it runs from: two copies would compete for the hotkey.
@@ -47,10 +50,11 @@ quit_zclack() {
 }
 
 # Leaves the installed app as it was, whatever interrupted the install.
+# The old copy is only ever deleted while an app is in place.
 cleanup() {
-  if [[ -d "$OLD" && ! -e "$TARGET" ]]; then mv "$OLD" "$TARGET"; fi
-  rm -rf "$NEW"
-  if [[ -e "$TARGET" ]]; then rm -rf "$OLD"; fi
+  if present "$OLD" && ! present "$TARGET"; then mv "$OLD" "$TARGET" || true; fi
+  rm -rf "$NEW" 2>/dev/null || true
+  if present "$TARGET"; then rm -rf "$OLD" 2>/dev/null || true; fi
 }
 
 check_prerequisites() {
@@ -74,7 +78,7 @@ fetch_models_if_missing() {
   echo "They are about 470 MB, downloaded once from huggingface.co into:"
   echo "  $MODELS/Models"
   ask "Download them now?" || die "stopped. zclack can't be built without its speech models."
-  xcrun swift run --package-path "$ROOT/Tools/spike" zclack-spike fetch-models
+  xcrun swift run --package-path "$ROOT/Tools/spike" zclack-spike fetch-models --app-only
 }
 
 install_app() {
@@ -82,40 +86,59 @@ install_app() {
   fetch_models_if_missing
   say "Building zclack (a few minutes the first time)"
   local built
-  built="$("$BUILD")"
+  built="$("$BUILD")" || die "the build failed. If the message above says model files differ or are missing, delete \"$MODELS/Models\" and run this again."
   [[ "$built" == */Zclack.app && -d "$built" ]] || die "the build did not produce Zclack.app."
-  say "Checking privacy guarantees"
-  "$CHECK" "$built" || die "the privacy checks failed. Nothing was installed."
 
   trap cleanup EXIT
-  trap 'exit 130' INT TERM
-  rm -rf "$NEW"
+  trap 'exit 130' HUP INT TERM QUIT
+  # Also puts back the old version if an earlier run was killed halfway through the swap.
+  cleanup
+  ! present "$NEW" || die "could not delete $NEW. Delete it, then run this again."
   ditto "$built" "$NEW"
   codesign --verify --strict "$NEW" || die "the copied app's signature is not valid. Nothing was installed."
+  # Check the copy that gets installed, not the build it came from.
+  say "Checking privacy guarantees"
+  "$CHECK" "$NEW" || die "the privacy checks failed. Nothing was installed."
+
   quit_zclack || die "zclack did not quit. Quit it from its menu, then run this again."
   say "Installing to $TARGET"
-  rm -rf "$OLD"
-  if [[ -e "$TARGET" ]]; then "$MV" "$TARGET" "$OLD"; fi
-  "$MV" "$NEW" "$TARGET" || die "could not install the new version. The old one is back in place."
-  rm -rf "$OLD"
+  # If an old copy were still there, mv would put the installed app inside it.
+  ! present "$OLD" || die "could not delete $OLD. Delete it, then run this again."
+  local had_app=no
+  if present "$TARGET"; then
+    "$MV" "$TARGET" "$OLD" || die "could not move the installed app aside. Nothing was changed."
+    had_app=yes
+  fi
+  if ! "$MV" "$NEW" "$TARGET"; then
+    cleanup
+    [[ $had_app == yes ]] || die "could not install zclack. Nothing was installed."
+    present "$TARGET" || die "could not install the new version. The old one is at $OLD: rename it to $TARGET."
+    die "could not install the new version. The old one is back in place."
+  fi
+
+  # The new version is in place: nothing from here on may stop the script.
+  rm -rf "$OLD" 2>/dev/null || echo "Warning: could not delete the old copy. You can delete it yourself: $OLD" >&2
   # Keep one Release copy, so macOS never opens or lists the build folder's.
-  rm -rf "$built"
+  rm -rf "$built" || echo "Warning: could not delete the build copy: $built" >&2
 
   local version build
-  version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$TARGET/Contents/Info.plist")"
-  build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TARGET/Contents/Info.plist")"
-  "$OPEN" "$TARGET"
+  version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$TARGET/Contents/Info.plist")" || version="unknown"
+  build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TARGET/Contents/Info.plist")" || build="unknown"
   say "Installed zclack $version ($build) in $DEST"
+  "$OPEN" "$TARGET" || echo "zclack is installed but could not be opened. Open $TARGET from Finder."
 }
 
 uninstall_app() {
+  [[ -w "$DEST" ]] || die "you can't write to $DEST. Use an administrator account."
   quit_zclack || die "zclack did not quit. Quit it from its menu, then run this again."
-  if [[ -e "$TARGET" ]]; then
+  if present "$TARGET"; then
     rm -rf "$TARGET"
     say "Removed $TARGET"
   else
     say "zclack is not installed in $DEST"
   fi
+  # Copies left behind by an interrupted install.
+  rm -rf "$NEW" "$OLD" || echo "Warning: could not delete everything in $NEW and $OLD." >&2
   if [[ -d "$CONTAINER" ]]; then
     echo "Your settings, history and imported models are still in:"
     echo "  $CONTAINER"

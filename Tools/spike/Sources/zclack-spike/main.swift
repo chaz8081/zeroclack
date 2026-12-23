@@ -2,7 +2,8 @@ import Foundation
 
 let usage = """
 usage: zclack-spike <command> [options]
-  fetch-models                       DEV ONLY: download models (network)
+  fetch-models [--app-only]          DEV ONLY: download models (network)
+                                     --app-only: only the models the app bundles (Parakeet, Silero)
   install-apple-assets               ask macOS to install Apple speech assets (asks first)
   record [--set dictation]           guided recording of fixture prompts
   run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]... [--pause S]
@@ -33,8 +34,12 @@ func options(_ name: String) -> [String] {
 }
 
 do {
-    switch args.first {
-    case "fetch-models": try await fetchModels()
+    // Asking for help must never start a command, least of all a download.
+    switch args.contains("--help") ? nil : args.first {
+    case "fetch-models":
+        // An unknown option must not fall through to the full download.
+        guard args.dropFirst().allSatisfy({ $0 == "--app-only" }) else { print(usage); exit(2) }
+        try await fetchModels(appOnly: args.contains("--app-only"))
     case "install-apple-assets": try await installAppleAssets()
     case "record": try await record(setName: option("--set") ?? "dictation")
     case "run":
