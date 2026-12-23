@@ -31,11 +31,15 @@ public protocol AudioCapture: Sendable {
     /// Stops keeping capture ready and releases what `prepare()` held (microphone access was
     /// turned off, say).
     func unprepare()
+    /// How loud the microphone is now, 0 to 1, for the panel's meter. 0 when it is off. Only
+    /// this one number is kept, never stored.
+    var level: Float { get }
 }
 
 extension AudioCapture {
     public func prepare() {}
     public func unprepare() {}
+    public var level: Float { 0 }
 }
 
 public enum InsertionOutcome: Sendable, Equatable {
@@ -138,6 +142,8 @@ public final class DictationSession {
     public private(set) var phase: Phase = .idle
     public private(set) var snapshot: TranscriptSnapshot = .empty
     public private(set) var lastResult: DictationResult?
+    /// The microphone's level while listening, else 0. Not observed: the meter reads it on a timer.
+    public var level: Float { phase == .listening ? capture.level : 0 }
     /// True when the current (or last) dictation's recognizer refines with pass 2; false for
     /// pass 1 alone. Set when a dictation starts.
     public private(set) var isRefining = false
