@@ -182,6 +182,8 @@ git commit -m "feat(app): app icon, version 0.2.0 and commit-count build numbers
 
 ### Task 2: Installer
 
+> **Done, and changed in review.** The scripts in the repository are the current ones. The code below is the first version, kept for the record: don't copy it again.
+
 **Files:**
 - Create: `Tools/ci/test-install.sh`, `Tools/install.sh`
 - Modify: `Tools/ci/run-all.sh`
