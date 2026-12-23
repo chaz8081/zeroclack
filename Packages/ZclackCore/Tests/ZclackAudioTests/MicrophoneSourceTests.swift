@@ -311,6 +311,49 @@ private func isContiguous(_ chunks: [AudioChunk]) -> Bool {
         source.stop()
     }
 
+    // MARK: Level
+
+    @Test func levelFollowsTheMicrophoneAndIsZeroWhenOff() async throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        #expect(source.level == 0)
+        let collector = Collector(try source.start())
+        engine.push(4_800)
+        #expect(source.level > 0)
+        source.stop()
+        #expect(source.level == 0)
+        await collector.waitUntilFinished()
+    }
+
+    @Test func levelIsZeroAfterAnInterruptionAndAFailedStart() throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        _ = try source.start()
+        engine.push(4_800)
+        engine.changeInput(to: format(0))             // no input device left
+        source.waitForPendingWork()
+        #expect(source.level == 0)
+        source.stop()
+        engine.changeInput(to: format(48_000))
+        source.waitForPendingWork()
+        engine.startFailures = 1
+        #expect(throws: StartFailure.self) { try source.start() }
+        #expect(source.level == 0)
+    }
+
+    @Test func levelIsZeroWhileRestartingOnANewInput() throws {
+        let engine = FakeEngine(format: format(48_000))
+        let source = MicrophoneSource(engine: engine)
+        _ = try source.start()
+        engine.push(4_800)
+        engine.changeInput(to: format(44_100))
+        source.waitForPendingWork()
+        #expect(source.level == 0)                    // nothing heard from the new input yet
+        engine.push(4_410)
+        #expect(source.level > 0)
+        source.stop()
+    }
+
     // MARK: Start latency (backlog item 3)
 
     @Test func prepareReadiesTheEngineWithoutStartingIt() {

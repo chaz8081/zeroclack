@@ -48,6 +48,7 @@ public final class MicrophoneSource: @unchecked Sendable {
     /// Bumped whenever the tap is replaced, so a late callback from an old tap is ignored.
     private var tapGeneration = 0
     private var _interruption: CaptureInterruption?
+    private var _level: Float = 0
 
     public convenience init() {
         self.init(engine: SystemCaptureEngine())
@@ -68,6 +69,9 @@ public final class MicrophoneSource: @unchecked Sendable {
 
     /// Why the last stream finished by itself, if it did. Cleared by `start()`.
     public var interruption: CaptureInterruption? { lock.withLock { _interruption } }
+
+    /// How loud the last chunk was (0 to 1); 0 when the microphone is off.
+    public var level: Float { lock.withLock { _level } }
 
     public static func requestPermission() async -> Bool {
         await AVCaptureDevice.requestAccess(for: .audio)
@@ -190,6 +194,7 @@ public final class MicrophoneSource: @unchecked Sendable {
                 drainConverter()
                 converter = nil
                 inputFormat = nil
+                _level = 0 // off until the new input delivers
                 tapGeneration += 1
             }
             let startingUp = ContinuousClock.now - startedAt < startUpGrace && engine.inputMayBeBluetooth
@@ -288,6 +293,7 @@ public final class MicrophoneSource: @unchecked Sendable {
         converter = nil
         inputFormat = nil
         running = false
+        _level = 0
         tapGeneration += 1
     }
 
@@ -304,6 +310,7 @@ public final class MicrophoneSource: @unchecked Sendable {
     private func emit(_ converted: AVAudioPCMBuffer, to continuation: AsyncStream<AudioChunk>.Continuation) {
         let samples = converted.monoFloatSamples()
         guard !samples.isEmpty else { return }
+        _level = AudioLevel.normalized(samples)
         continuation.yield(AudioChunk(samples: samples, startSample: nextStartSample))
         nextStartSample += samples.count
     }
