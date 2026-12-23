@@ -58,6 +58,8 @@ final class AppModel {
     /// Restart zclack couldn't start the new copy; cleared by the next try.
     private(set) var restartFailed = false
     static let restartFailure = "zclack couldn't restart. Quit it from the menu, then open it again."
+    /// Setup's Open System Settings was clicked on the paste step.
+    private(set) var openedPasteSettings = false
     /// How long the panel's current message stays before hiding by itself; nil if it stays.
     @ObservationIgnored private(set) var autoHideDelay: Duration?
     /// The hotkey is not registered: zclack can't hear it.
@@ -563,6 +565,7 @@ final class AppModel {
         if setupWindow?.isVisible != true {
             setup = SetupFlow(status: setupStatus, resuming: step)
             agreedToDownload = false
+            openedPasteSettings = false
         }
         if setupWindow == nil { setupWindow = makeSetupWindow(self) }
         setupWindow?.show()
@@ -588,6 +591,7 @@ final class AppModel {
         guard updated != setup else { return }
         let isNewStep = updated.step != setup.step
         setup = updated
+        if isNewStep { setupWindow?.setAside(false) }
         if isNewStep, setupWindow?.isVisible == true, session.phase == .idle {
             announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
         }
@@ -607,9 +611,17 @@ final class AppModel {
         return defaults.string(forKey: Self.setupStepKey).flatMap(SetupFlow.Step.init(rawValue:))
     }
 
-    /// Starts a fresh zclack and quits this one. macOS gives a running app its paste permission
-    /// (post-event status) once, so a change in System Settings applies only after a restart.
-    /// Setup reopens there. Not during a dictation, whose words would be lost.
+    /// Setup's Open System Settings on the paste step. The window moves aside and stays above
+    /// System Settings, so its steps can be followed there.
+    func openPasteSettings() {
+        openedPasteSettings = true
+        setupWindow?.setAside(true)
+        permissions.requestAccessibility()
+    }
+
+    /// Starts a fresh zclack and quits this one, for when macOS doesn't tell this copy that the
+    /// paste permission changed (seen on 2026-11-30, not on 2026-12-22). Setup reopens at its
+    /// step. Not during a dictation, whose words would be lost.
     func relaunch() {
         guard !isRelaunching, session.phase == .idle else { return }
         isRelaunching = true

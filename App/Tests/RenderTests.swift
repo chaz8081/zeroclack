@@ -59,7 +59,8 @@ struct RenderTests {
     }
 
     private static func setup(_ name: String, _ world: SetupWorld, openedPasteSettings: Bool = false) throws {
-        let view = SetupView(model: world.model, openedPasteSettings: openedPasteSettings)
+        if openedPasteSettings { world.model.openPasteSettings() }
+        let view = SetupView(model: world.model)
         // Draws the buttons as in the front window, so the prominent one shows.
         try attach("setup-\(name)", view.environment(\.controlActiveState, .key))
     }
