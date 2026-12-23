@@ -92,17 +92,10 @@ cleanup() {
 }
 
 check_prerequisites() {
-  [[ "$(uname -m)" == arm64 ]] || die "zclack needs a Mac with Apple Silicon."
-  (( $(sw_vers -productVersion | cut -d. -f1) >= 26 )) || die "zclack needs macOS 26 or later."
-  [[ -x "$DEVELOPER_DIR/usr/bin/xcodebuild" ]] || die "Xcode is missing. Install it from the App Store, open it once, then run this again."
-  command -v xcodegen >/dev/null || die "XcodeGen is missing. Run: brew install xcodegen"
-  [[ -w "$DEST" ]] || die "you can't write to $DEST. Use an administrator account."
-  if [[ "$ZCLACK_SIGN_IDENTITY" != "-" ]]; then
-    local identities
-    identities="$(security find-identity -v -p codesigning)"
-    [[ "$identities" == *"\"$ZCLACK_SIGN_IDENTITY\""* ]] \
-      || die "no signing certificate named \"$ZCLACK_SIGN_IDENTITY\". Create it once: see \"Signing certificate\" in README.md."
-  fi
+  local report
+  report="$("$ROOT/Tools/doctor.sh" --prerequisites)" && return 0
+  echo "$report" >&2
+  die "nothing was changed. Fix what is marked FIX above, then run this again."
 }
 
 fetch_models_if_missing() {

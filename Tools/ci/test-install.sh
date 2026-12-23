@@ -258,5 +258,54 @@ check "uninstall deletes data after a yes" run y --uninstall
 check "data is gone after a yes" test ! -e "$WORK/container"
 check "unknown options are refused" fails n --nope
 
+# doctor.sh, and the installer stopping at what it finds.
+DOCTOR="$ROOT/Tools/doctor.sh"
+BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/readonly"; chmod 555 "$WORK/readonly"
+SYSTEM_PATH=/usr/bin:/bin:/usr/sbin:/sbin # no Homebrew, so no XcodeGen
+doctor() { "$@" >"$WORK/out" 2>&1; }
+finds() { ! doctor "$@"; }
+check "the doctor finds nothing to fix for an install" doctor sandboxed "$DOCTOR" --prerequisites
+check "the doctor says so" says "OK    XcodeGen"
+check "a missing XcodeGen is found" finds sandboxed env PATH="$SYSTEM_PATH" "$DOCTOR" --prerequisites
+check "it says how to get XcodeGen" says "Run: brew install xcodegen"
+check "a missing certificate is found" finds sandboxed env ZCLACK_SIGN_IDENTITY="zclack no such certificate" "$DOCTOR" --prerequisites
+check "it says where to read about it" says 'see "Signing certificate" in README.md'
+check "a missing Xcode is found" finds sandboxed env DEVELOPER_DIR="$WORK/none" "$DOCTOR" --prerequisites
+check "it says Xcode is missing" says "FIX   Xcode is missing."
+check "no write access is found" finds sandboxed env ZCLACK_INSTALL_DIR="$WORK/readonly" "$DOCTOR" --prerequisites
+check "it names the folder" says "FIX   You can't write to $WORK/readonly."
+check "damaged speech models are found" finds sandboxed "$DOCTOR"
+check "it says so" says "FIX   The speech models are damaged or incomplete."
+check "a missing app is a note, not a fault" says "NOTE  zclack is not installed in"
+check "unknown doctor options are refused" finds "$DOCTOR" --nope
+two_problems() { finds sandboxed env PATH="$SYSTEM_PATH" ZCLACK_INSTALL_DIR="$WORK/readonly" "$INSTALL"; }
+check "the installer stops when something is missing" two_problems
+check "the installer lists every problem at once" test "$(grep -c '^FIX ' "$WORK/out")" == 2
+check "the installer builds nothing then" silent_on "Building zclack"
+
+# The same through Task, when it is installed.
+if TASK="$(command -v task)"; then
+  as_task() { sandboxed "$TASK" -t "$ROOT/Taskfile.yml" "$@"; }
+  check "task setup without Homebrew fails" finds sandboxed env PATH="$SYSTEM_PATH" "$TASK" -t "$ROOT/Taskfile.yml" setup
+  check "it says where to get Homebrew" says "https://brew.sh"
+  printf '#!/bin/bash\n[[ "$*" == "install xcodegen" ]] || exit 1\ncp /usr/bin/true "%s/xcodegen"\n' "$BIN" >"$BIN/brew"; chmod +x "$BIN/brew"
+  check "task setup installs XcodeGen with Homebrew" doctor sandboxed env PATH="$BIN:$SYSTEM_PATH" "$TASK" -t "$ROOT/Taskfile.yml" setup
+  check "then nothing is left to fix" says "OK    XcodeGen"
+  echo 5.0 >"$WORK/version"
+  check "task install installs" doctor as_task install
+  check "it is the new version" is_version 5.0
+  start_fake; echo 6.0 >"$WORK/version"
+  task_waits() { sandboxed /usr/bin/expect "$WORK/quits.exp" "$FAKE_PID" "$TASK" -t "$ROOT/Taskfile.yml" install >"$WORK/out" 2>&1; }
+  check "task install waits at the installer's question in a terminal" task_waits
+  check "and then installs" is_version 6.0
+  stop_fake
+  check "task version shows the installed version" doctor as_task version
+  check "it is the installed one" says "6.0 (1)"
+  check "task uninstall removes the app" doctor as_task uninstall
+  check "the app is gone" test ! -e "$APP"
+else
+  echo "SKIP  Task is not installed: Taskfile.yml not tested"
+fi
+
 [[ $FAIL == 0 ]] || exit 1
 echo "Installer tests passed."
