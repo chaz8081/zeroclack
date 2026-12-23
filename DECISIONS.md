@@ -334,11 +334,12 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 ## ADR-017: Local installer
 - **Date:** 2026-12-22
 - **Status:** Accepted (owner, 2026-12-22: "Just me for now"). Amends the timing of ADR-003, not its choice.
-- **Context:** zclack ran from `build/DerivedData`. Installing and updating it should take one command.
+- **Context:** zclack ran from the build folder (`build/DerivedData`). Installing and updating it should take one command.
 - **Decision:**
-  - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, warns that a running zclack will quit and waits for Return (quitting loses a running dictation), and replaces `/Applications/Zclack.app`. With no input to wait for, it stops. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
+  - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, warns that a running zclack will quit and waits for Return, or for the user to quit zclack (quitting loses a running dictation), and replaces `/Applications/Zclack.app`. With no input to wait for, it stops. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
   - The script never creates or trusts a certificate, and leaves the installed app alone if anything fails.
-  - Version 0.2.0. The build number is the git commit count.
+  - Version 0.2.0. The build number is the git commit count. `--version` compares the installed build with the source code and changes nothing.
+  - Build folders end in `.noindex` (`build/DerivedData.noindex`, `build/TestDerivedData.noindex`), so Spotlight lists only the installed app. Before, a search for "zclack" showed up to three copies, and Open at Login is unavailable in the others.
   - ADR-003's choice (Developer ID and notarization) stands; it waits until zclack is shared.
   - `Tools/ci/test-install.sh` tests the script against temporary folders with a fake app, and `run-all.sh` runs it.
 - **Consequences:** Installing needs the source code, Xcode and XcodeGen. There is no `.dmg` and no auto-update. Installing over a running zclack, or uninstalling it, needs someone to press Return. Uninstall can't turn off Open at Login; it says where to remove it.
@@ -353,9 +354,11 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - **Level meter:** one number, computed from the audio already captured, never stored.
   - **Window sizes are whole points, and never empty.** Fractional or empty sizes made AppKit resize the panel window without end and crashed zclack; setup and Settings use fixed whole-point sizes to avoid the same.
   - **Guided setup:** four steps, one window, ending with a real dictation. The current step is stored in preferences (`setupStepAfterRestart`) across **Restart zclack**, because macOS ignores launch arguments from sandboxed apps, so the old restart never reopened setup by itself. `setupFinished` records that **Done** was clicked.
+  - **The paste step continues by itself; Restart zclack is a fallback** (2026-12-22, after the owner's first install). On that install the running app saw the permission 0.4 s after it was turned on, and macOS allowed ⌘V from the same process. `CGPreflightPostEventAccess` keeps its first answer for the life of an app that macOS launched, but `AXIsProcessTrusted` follows changes, so `Permissions.canPostEvents()` asks both. On 2026-11-30 a restart was needed; the difference is not explained, so the button stays.
+  - **The paste step opens only System Settings,** not a Finder window as well (owner). The installed app is in Applications, where the list's **+** finds it. The setup window floats at the right edge of the screen meanwhile, so the steps stay readable.
   - **Settings → General's Allow… and Run Setup Again…** move an open setup window to the first step that needs doing; the menu and the hotkey leave its step alone. A closed setup window is let go, so nothing dictated into "Try it" stays.
   - **Apple's speech model is downloaded only after the Download click,** and **Try Again** repeats a download only if Download was clicked in that window.
-  - **Menu:** a status line, at most one item that fixes a problem, Start or Stop Dictation, Copy Last Dictation, History…, Settings…, Quit. The hotkey is text in the item's name, not a menu shortcut, so it can't fire twice.
+  - **Menu:** a status line, at most one item that fixes a problem, Start or Stop Dictation, Copy Last Dictation, History…, Settings…, About zclack with the version, Quit. The hotkey is text in the item's name, not a menu shortcut, so it can't fire twice.
   - **Copy Last Dictation** keeps the last text in memory only, and refuses text a password field blocked.
   - **Settings:** General, Dictation, Privacy, About. Open at Login (`SMAppService.mainApp`) is off by default.
 - **Replaces:**

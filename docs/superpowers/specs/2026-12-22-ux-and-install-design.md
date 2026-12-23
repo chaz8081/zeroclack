@@ -23,16 +23,16 @@ Constraints that stay: no new dependency, no new entitlement, no network access,
 4. **Check** the build with `Tools/ci/check-privacy.sh`. A failure stops the install.
 5. **Replace** `/Applications/Zclack.app`:
    - Copy the new app beside the old one under a temporary name and verify its signature.
-   - If zclack is running, say that it will quit and wait for Return; with no input, stop. Then ask it to quit, and wait up to 10 seconds. If it doesn't quit, stop and leave the installed app as it was.
+   - If zclack is running, say that it will quit and wait for Return, or for the user to quit it; with no input, stop. Then ask it to quit, and wait up to 10 seconds. If it doesn't quit, stop and leave the installed app as it was.
    - Move the old app aside, move the new one in, then delete the old one. If the second move fails, put the old app back.
-6. **Remove the build copy** in `build/DerivedData/Build/Products/Release`, so macOS sees only one Release copy of `dev.zclack.app`.
+6. **Remove the build copy** in `build/DerivedData.noindex/Build/Products/Release`, so macOS sees only one Release copy of `dev.zclack.app`.
 7. **Open** the installed app and print its version and location.
 
 Settings, history and imported models live in the sandbox container and are not touched. Permissions should carry over, because the bundle id and signing certificate stay the same. The owner confirms this on the first install.
 
 `Tools/install.sh --uninstall` quits zclack (after the same wait for Return) and removes the app. It then asks separately, with No as the default, whether to delete settings, history and imported models (the container). If macOS refuses to delete the container, the script says so and names the folder to remove in Finder. It leaves the certificate, the downloaded models and Apple's speech model alone, and says so.
 
-The version becomes 0.2.0. The build number is the git commit count, so About shows which build is installed.
+The version becomes 0.2.0. The build number is the git commit count, so About and the menu show which build is installed. `Tools/install.sh --version` compares it with the source code.
 
 ## 3. App icon
 
@@ -50,12 +50,12 @@ One window with four fixed steps and a progress indicator ("2 of 4"). Each step 
 |---|---|---|---|
 | Microphone | "Let zclack hear you." It listens only while you dictate. | Allow Microphone; Open System Settings if denied | access is granted |
 | Speech model | "Get Apple's speech model." macOS downloads it once from Apple; then zclack works offline. | Download; Try Again after a failure | the model is ready |
-| Paste | "Let zclack paste for you." Turn on Zclack in the System Settings list, then restart. | Open System Settings, then Restart zclack | access is granted, or skipped |
+| Paste | "Let zclack paste for you." Turn on zclack in the System Settings list; setup continues by itself. | Open System Settings | access is granted, or skipped |
 | Try it | "Hold ⌃⌥Space and say something," with a focused text field | Done | the user clicks Done |
 
 - **Skipping:** steps that are already done are passed over. **Skip, I'll Press ⌘V** skips the paste step. The other steps can't be skipped, but the window can be closed at any time.
 - **The Download button is the consent** for Apple's model. The step's text says who downloads it and from where, so the separate confirmation dialog goes away.
-- **Restart:** macOS applies the paste permission only to a newly started app. **Restart zclack** stores the current step in preferences, and the new instance reopens setup there. If access is still off, the step says so and shows Zclack in Finder to drag into the list. This replaces the `--show-setup` launch argument, which macOS ignores for sandboxed apps.
+- **Restart is a fallback:** a running zclack normally sees the paste permission within a second. After **Open System Settings** the step also offers **Restart zclack**, in case it doesn't. It stores the current step in preferences, and the new instance reopens setup there. If access is still off, the step says so. This replaces the `--show-setup` launch argument, which macOS ignores for sandboxed apps.
 - **Try it uses the real path:** the hotkey, the panel, and a real paste into the field. If paste was skipped, the text is copied and the step says "Press ⌘V". While Parakeet loads, a line says better accuracy arrives in about 20 seconds.
 - **Open at Login** is a checkbox on the last step, off by default.
 - **When it opens:** at launch until setup has been finished once, or when the microphone or speech model is missing. Closing the window early does not finish setup. It never opens during a dictation. After the first finish, a missing paste permission never opens it.
@@ -95,6 +95,7 @@ Copy Last Dictation
 ──────────
 History…               (when history is on or has entries)
 Settings…              ⌘,
+About zclack 0.2.0 (N)
 ──────────
 Quit zclack            ⌘Q
 ```
@@ -145,7 +146,7 @@ Quit zclack            ⌘Q
 - **Existing behavior:** panel pinning, focus and hotkey tests keep passing. Tests that assert old wording change with the wording.
 - **Installer:** `Tools/ci/test-install.sh` runs it against temporary folders with a fake app. It covers a fresh install, an update, a failed privacy check, a failed swap that restores the old app, and an uninstall that keeps data. `run-all.sh` runs it.
 - **Looks:** the panel, setup and settings are rendered to images in light and dark mode and reviewed before the owner sees them.
-- **Owner check,** recorded in `docs/verification/`: install; permissions kept after a second install; setup from a clean state through the restart; Try it; each panel outcome; Open at Login after a real login.
+- **Owner check,** recorded in `docs/verification/`: install; permissions kept after a second install; setup from a clean state; Try it; each panel outcome; Open at Login after a real login.
 
 ## 11. Documents
 

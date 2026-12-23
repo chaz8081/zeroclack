@@ -21,7 +21,7 @@ Check that the signing certificate is there. The list should include `zclack Loc
 security find-identity -v -p codesigning
 ```
 
-To see setup from the start, quit zclack from its menu, then clear the permissions macOS has stored for it. You will grant them again during setup. If you skip this, setup passes over the steps already granted, and you cannot do the paste rows in part 2. If the command reports an error, turn Zclack off by hand in System Settings → Privacy & Security, under Microphone and under Device Control and Data Access.
+To see setup from the start, quit zclack from its menu, then clear the permissions macOS has stored for it. You will grant them again during setup. If you skip this, setup passes over the steps already granted, and you cannot do the paste rows in part 2. If the command reports an error, turn zclack off by hand in System Settings → Privacy & Security, under Microphone and under Device Control and Data Access.
 
 ```bash
 tccutil reset All dev.zclack.app
@@ -39,9 +39,9 @@ Tools/install.sh
 |---|---|---|---|
 | **(short)** First install | Run the command above. | It ends with `==> Installed zclack 0.2.0 (N) in /Applications`, and zclack opens. The new icon shows on the app in Finder. | |
 | **(short)** Setup opens | Look at the window after the install. Click **Allow Microphone** and allow it. | **Set Up zclack** opens at "1 of 4". After you allow, it moves to "3 of 4". "2 of 4" is passed over if macOS already has Apple's speech model; if it shows, click **Download**. | |
-| **(short)** Paste still off after a restart says so | On "3 of 4", click **Open System Settings**. Change nothing there. Come back and click **Restart zclack**. | zclack restarts, setup reopens on "3 of 4" and says "Pasting is still off." | |
+| Paste still off after a restart says so | On "3 of 4", click **Open System Settings**. Change nothing there. Click **Restart zclack** in the setup window. | zclack restarts, setup reopens on "3 of 4" and says "Pasting is still off." | |
 | Skip, then copy and ⌘V | Click **Skip, I'll Press ⌘V**. Dictate into the text field, then press ⌘V. Open the menu. | The panel says "Copied. Press ⌘V to paste.", ⌘V inserts the text, and the menu's first line is "Ready (copies only)". | |
-| **(short)** Setup resumes after the restart | Close the setup window. Choose **Settings…** → **General** → **Allow…** next to "Paste into apps". Click **Open System Settings**, turn on Zclack (drag it in from the Finder window if it is not listed), come back and click **Restart zclack**. | Setup reopens by itself on "4 of 4", "Try it". | |
+| **(short)** Setup continues when paste is turned on | Close the setup window. Choose **Settings…** → **General** → **Allow…** next to "Paste into apps". Click **Open System Settings** and turn on zclack (if it is not listed, click **+** and choose it in Applications). | No Finder window opens. The setup window moves to the right edge of the screen and stays in view. Within a few seconds it shows "4 of 4", "Try it", without a restart. If you needed **Restart zclack**, note it. | |
 | **(short)** Try it pastes into the field | Empty the text field. Hold ⌃⌥Space, say a sentence, let go. Click **Done**. | The text appears in the field without pressing ⌘V. The window closes. Quit and reopen zclack: setup does not open. | |
 
 ## 3. The panel
@@ -75,7 +75,9 @@ Open TextEdit with an empty document and keep it in front.
 | General tab | Open **Settings…** → **General**. Change the hotkey and use it, then click **Reset to ⌃⌥Space**. Switch to **Press to Toggle**, dictate, and switch back. | Each change works at once. Both permissions show "Allowed". **Run Setup Again…** opens "4 of 4". | |
 | Dictation tab | Look at **Clean Up Text**, **AI Cleanup (Apple Intelligence)** and **Recognition**. Open **Advanced**. | The models list shows both models in use. Nothing is cut off; the tab scrolls. | |
 | Privacy tab | Turn on **Save history**, dictate, click **Show History…**. Then turn history off and choose what to do with the entry. | The entry is listed. | |
+| **(short)** Version in the menu | Open the menu, then click **About zclack**. Run `Tools/install.sh --version`. | The menu and the About tab show the same version and build number as the script's "Installed" line. | |
 | About tab | Click **Privacy…** and **Acknowledgements…**. | Icon, "zclack", version and build. Both windows open. | |
+| **(short)** Only one zclack in Spotlight | Press ⌘Space and type `zclack`. | One app, the one in Applications. | |
 
 ## 6. Looks and accessibility
 
@@ -91,8 +93,9 @@ Open TextEdit with an empty document and keep it in front.
 
 | Check | Steps | Expected | Result |
 |---|---|---|---|
-| Menu-bar warning icon | Turn off Zclack under Privacy & Security → Microphone. Quit and reopen zclack. Then turn it on again and reopen. | The menu-bar icon has a warning mark, the menu says "Setup needed" with **Finish Setup…**, and setup opens on "1 of 4". All of it clears when access is back. | |
-| Open Login Items | Turn on **Open at Login** in Settings → General. In System Settings → General → Login Items, turn Zclack off, then look at zclack's Settings again. | Either zclack says "Allow Zclack in Login Items to finish." with **Open Login Items**, which opens that page, or the switch shows off. Note which. | |
+| Menu-bar warning icon | Turn off zclack under Privacy & Security → Microphone. Quit and reopen zclack. Then turn it on again and reopen. | The menu-bar icon has a warning mark, the menu says "Setup needed" with **Finish Setup…**, and setup opens on "1 of 4". All of it clears when access is back. | |
+| **(short)** Open at Login turns on | In Settings → General, turn on **Open at Login**. | The switch stays on, and zclack is listed in System Settings → General → Login Items. | |
+| Open Login Items | Turn on **Open at Login** in Settings → General. In System Settings → General → Login Items, turn zclack off, then look at zclack's Settings again. | Either zclack says "Allow zclack in Login Items to finish." with **Open Login Items**, which opens that page, or the switch shows off. Note which. | |
 
 ## 8. Second install, login and uninstall
 
@@ -116,7 +119,7 @@ Tools/install.sh --uninstall
 | Check | Steps | Expected | Result |
 |---|---|---|---|
 | Ctrl-C at the question | Run the command above with zclack running, and press Ctrl-C when it asks for Return. | zclack keeps running and stays in `/Applications`. | |
-| Uninstall, answering No | Run the command again. Press Return to quit zclack, then answer the question about your data. | zclack quits and is gone from `/Applications`. The script says "Kept your settings, history and imported models" and mentions Login Items. | |
+| Uninstall, answering No | Run the command again. When it asks for Return, quit zclack from its menu instead. Then answer the question about your data. | The script says `==> zclack has quit` and carries on by itself. zclack is gone from `/Applications`. The script says "Kept your settings, history and imported models" and mentions Login Items. | |
 
 Install again to keep using zclack. Your settings should be as you left them.
 
