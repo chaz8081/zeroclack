@@ -1,6 +1,6 @@
 # zclack backlog
 
-Groomed 2026-12-22, after the new interface and installer (ADR-017, ADR-018) went into `main`. Every open item was checked against the code that day. Items 18 to 20 and 22 to 26 were finished the same night on the branch `overnight/fixes`. Item numbers never change or get reused, so gaps are normal.
+Groomed 2026-12-22, after the new interface and installer (ADR-017, ADR-018) went into `main`. Every open item was checked against the code that day. Items 18 to 20 and 22 to 26 were finished the same night and are in `main`. Item numbers never change or get reused, so gaps are normal.
 
 Order: first what can lose or expose the user's words, then what makes daily dictation better, then upkeep. Distribution comes last, because zclack is for personal use for now.
 
@@ -34,7 +34,6 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 - **27. A length cap for saved audio.** Audio saved with history has no limit. Decide the longest recording to keep.
 - **4. Housekeeping.**
   - A private remote for backup: the repository has none, so this Mac holds the only copy. The owner decides where.
-  - Two worktrees from other sessions, `charming-darwin-b27419` and `dazzling-leakey-40b27f`, are merged into `main` and have no changes. They can be deleted with their branches once the owner agrees, and so can the merged branch `polish/ux`.
 
 ## Only if zclack will be shared
 
