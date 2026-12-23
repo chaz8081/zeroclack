@@ -35,6 +35,8 @@ final class AppModel {
     let session: DictationSession
     /// Opt-in local history (ADR-015): off by default.
     let history: HistoryStore
+    /// Open at Login (ADR-018): off until the user switches it on.
+    let loginItem: LoginItem
     @ObservationIgnored private let capture: any AudioCapture
     /// The dictation hotkey, set in Settings (ADR-014). Change it with `changeShortcut(_:)`.
     private(set) var shortcut: HotkeyCenter.Shortcut
@@ -136,9 +138,11 @@ final class AppModel {
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
         history: HistoryStore? = nil,
         announce: (@MainActor (String) -> Void)? = nil,
-        copy: (@MainActor (String) -> Void)? = nil
+        copy: (@MainActor (String) -> Void)? = nil,
+        loginItem: LoginItem? = nil
     ) {
         self.defaults = defaults
+        self.loginItem = loginItem ?? LoginItem()
         self.announce = announce ?? { AccessibilityNotification.Announcement(AppModel.speech($0)).post() }
         // This Mac only, like every zclack write.
         self.copy = copy ?? { NSPasteboard.general.writeLocal(string: $0) }
@@ -193,6 +197,7 @@ final class AppModel {
                 self?.prepareMicrophone() // microphone access may have just been granted
                 self?.retryHotkeyIfNeeded() // the app that held it may have let go
                 self?.inputSourceChanged() // in case a change was missed
+                self?.loginItem.refresh() // the user can change it in System Settings
             }
         }
         // The shortcut's name and the reserved ⌘ keys follow the keyboard layout (ADR-014).
