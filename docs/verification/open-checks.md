@@ -9,6 +9,12 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - Dictate "about ten minutes", "at three thirty", "on December eighteenth".
 - Dictate a sentence with a pause before "and" or "but".
 
+## Pauses (ADR-020)
+
+- Say half a sentence, wait 2 to 4 seconds, finish it: one sentence, no word twice, no capital in the middle.
+- Say a short sentence, wait about 3 seconds, then stop: the sentence is there once. Look at the panel during the wait too.
+- Talk for about a minute with several pauses. Note any wrong sentence break and roughly where it was.
+
 ## Microphones (items 2 and 3, ADR-012)
 
 - Connect and disconnect AirPods during a dictation, and change the default input during one. The dictation carries on, or ends with the text pasted and a reason in the panel.

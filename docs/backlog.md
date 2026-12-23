@@ -32,8 +32,6 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 - **Hand checks:** `docs/verification/2026-12-22-ux-and-install.md` first (Open at Login is waiting for the next restart), then `docs/verification/open-checks.md`. They include item 1, spoken numbers and seams, which has not been tried in the app.
 - **21. A local error log.** Raw errors are not recorded anywhere, so a failure can't be looked into later. Proposal: macOS's own log, on this Mac only, error types and codes, never dictated text. Needs a yes, because PRIVACY.md would have to say so.
 - **27. A length cap for saved audio.** Audio saved with history has no limit. Decide the longest recording to keep.
-- **4. Housekeeping.**
-  - A private remote for backup: the repository has none, so this Mac holds the only copy. The owner decides where.
 
 ## Only if zclack will be shared
 
@@ -45,6 +43,7 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 | # | Item | Where |
 |---|---|---|
 | 2, 3 | Microphone changes during a dictation; clipped first words | ADR-012 |
+| 4 | A private remote on GitHub, 2026-12-23 | `origin` |
 | 5 | Settings window and configurable hotkey | ADR-014, ADR-018 |
 | 6, 7 | Faster confirmation (measured, no change); restarts across a pause | ADR-013 |
 | 8 | History | ADR-015 |
