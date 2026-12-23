@@ -225,7 +225,7 @@ expect_fail "writeLocal no longer current-host-only" "no longer prepares current
 section "privacy: history never syncs"
 expect_pass "the real sources keep every store local" "local stores never sync" \
   env ZCLACK_APP_SOURCES="$ROOT/App/Sources" "$PRIVACY" "$APP"
-SYNC_CASES="synced-history string-none comment-none container-default container-inferred modifier exported-import ck-container no-config"
+SYNC_CASES="synced-history string-none comment-none container-default container-inferred container-typed container-returned regex-quote regex-extended modifier exported-import ck-container no-config"
 for dir in $SYNC_CASES; do cp -R "$ROOT/App/Sources" "$WORK/$dir"; done
 # The history store's configuration syncing to a private database, split over two lines.
 perl -0pi -e 's/cloudKitDatabase: \.none\)/cloudKitDatabase: .private(\n                "iCloud.x"))/' \
@@ -239,6 +239,14 @@ printf 'import SwiftData\nlet c = ModelConfiguration(url: URL(filePath: "/tmp/x"
 printf 'import SwiftData\nlet c = try! ModelContainer(for: HistoryEntry.self)\n' >"$WORK/container-default/Planted.swift"
 printf 'import SwiftData\nlet c = try! ModelContainer(\n    for: Schema([HistoryEntry.self]),\n    configurations: .init(url: URL(filePath: "/tmp/x")))\n' \
   >"$WORK/container-inferred/Planted.swift"
+printf 'import SwiftData\nlet c: ModelContainer = try! .init(for: HistoryEntry.self)\n' >"$WORK/container-typed/Planted.swift"
+printf 'import SwiftData\nfunc make() throws -> ModelContainer {\n    try .init(\n        for: HistoryEntry.self)\n}\n' \
+  >"$WORK/container-returned/Planted.swift"
+# A quote in a regex literal must not make the code after it look like a string.
+printf 'import SwiftData\nlet q = /"/; let c = try! ModelContainer(for: HistoryEntry.self); let r = /"/\n' \
+  >"$WORK/regex-quote/Planted.swift"
+printf 'import SwiftData\nlet q = #/a"""(//b/#\nlet c = try! ModelContainer(for: HistoryEntry.self)\nlet r = #/"""/#\n' \
+  >"$WORK/regex-extended/Planted.swift"
 printf 'import SwiftUI\nimport SwiftData\nstruct V: View { var body: some View { Text("x").modelContainer(for: HistoryEntry.self) } }\n' \
   >"$WORK/modifier/Planted.swift"
 printf '@_exported import CloudKit\n' >"$WORK/exported-import/Planted.swift"
@@ -259,6 +267,14 @@ expect_fail "ModelContainer(for:) with its default configuration" "ModelContaine
 expect_fail "ModelContainer with an inferred .init configuration" \
   "ModelContainer configuration without cloudKitDatabase: .none: Planted.swift" \
   env ZCLACK_APP_SOURCES="$WORK/container-inferred" "$PRIVACY" "$APP"
+expect_fail "a ModelContainer variable set with .init(for:)" "ModelContainer without configurations: Planted.swift:2" \
+  env ZCLACK_APP_SOURCES="$WORK/container-typed" "$PRIVACY" "$APP"
+expect_fail "a ModelContainer returned as .init(for:)" "ModelContainer without configurations: Planted.swift:3" \
+  env ZCLACK_APP_SOURCES="$WORK/container-returned" "$PRIVACY" "$APP"
+expect_fail "a container between regex literals with a quote" "ModelContainer without configurations: Planted.swift:2" \
+  env ZCLACK_APP_SOURCES="$WORK/regex-quote" "$PRIVACY" "$APP"
+expect_fail "a container between extended regex literals with quotes" "ModelContainer without configurations: Planted.swift:3" \
+  env ZCLACK_APP_SOURCES="$WORK/regex-extended" "$PRIVACY" "$APP"
 expect_fail "SwiftUI .modelContainer(for:)" "modelContainer modifier" \
   env ZCLACK_APP_SOURCES="$WORK/modifier" "$PRIVACY" "$APP"
 expect_fail "@_exported import CloudKit" "CloudKit imported: Planted.swift" \
