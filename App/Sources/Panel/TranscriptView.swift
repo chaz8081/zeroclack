@@ -1,83 +1,14 @@
 import SwiftUI
 import ZclackCore
 
-/// Panel content: status line (with Stop while listening), live transcript (confirmed text in
-/// primary color, tentative text in gray), and Copy / Dismiss when text was not pasted.
+/// The dictation panel, connected to the app.
 struct TranscriptView: View {
-    static let width: CGFloat = 560
     let model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                header
-                if model.panelState == .listening {
-                    Spacer()
-                    Text(model.stopHint)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    PanelStopButton { model.stopFromPanel() }
-                }
-            }
-            let snapshot = model.session.snapshot
-            if showsTranscript, !snapshot.isEmpty {
-                Text(Self.attributed(snapshot))
-                    .font(.title3)
-                    .lineLimit(8)
-                    .truncationMode(.head)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    // Fades in cleaned text only: live gray text changes with every hypothesis.
-                    .animation(.easeOut(duration: 0.2), value: Self.confirmedText(snapshot))
-            }
-            if case .kept = model.panelState {
-                HStack {
-                    Spacer()
-                    Button("Copy") { model.copyLastText() }
-                    Button("Dismiss") { model.dismissPanel() }
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: Self.width, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private var showsTranscript: Bool {
-        switch model.panelState {
-        case .listening, .finishing, .kept: true
-        case .hidden, .pasted, .nothingHeard, .notice: false
-        }
-    }
-
-    @ViewBuilder private var header: some View {
-        switch model.panelState {
-        case .listening:
-            Label {
-                let listening = Text("Listening").foregroundStyle(.red)
-                if let accuracyNote = model.accuracyNote {
-                    let note = Text("· \(accuracyNote)").foregroundStyle(.secondary)
-                    Text("\(listening) \(note)")
-                } else {
-                    listening
-                }
-            } icon: {
-                Image(systemName: "mic.fill").foregroundStyle(.red)
-            }
-        case .finishing:
-            Label(model.accuracyNote.map { "Finishing… · \($0)" } ?? "Finishing…", systemImage: "ellipsis")
-        case .pasted:
-            Text("Pasted")
-        case .nothingHeard:
-            Text("Didn't catch that")
-        case .notice(let message), .kept(let message):
-            Text(message)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        case .hidden:
-            EmptyView()
+        if let content = model.panelContent {
+            PanelBody(content: content, snapshot: model.session.snapshot, level: { model.session.level },
+                      stop: model.stopFromPanel, copy: model.copyLastText, dismiss: model.dismissPanel)
         }
     }
 
@@ -98,6 +29,107 @@ struct TranscriptView: View {
     }
 }
 
+/// Draws `PanelContent`: a pill, or a card that grows with the text.
+struct PanelBody: View {
+    static let transcriptWidth: CGFloat = 520
+    static let messageWidth: CGFloat = 380
+    static let pillHeight: CGFloat = 38
+    let content: PanelContent
+    let snapshot: TranscriptSnapshot
+    var level: @MainActor () -> Float = { 0 }
+    var stop: () -> Void = {}
+    var copy: () -> Void = {}
+    var dismiss: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch content.shape {
+        case .pill:
+            HStack(spacing: 10) {
+                symbol
+                if let message = content.message { Text(message).font(.callout) }
+                if content.showsStop { PanelStopButton(action: stop) }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: Self.pillHeight)
+            .fixedSize()
+            .background(.regularMaterial, in: Capsule())
+        case .card:
+            card
+                .padding(16)
+                .frame(width: content.showsTranscript ? Self.transcriptWidth : Self.messageWidth, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if content.showsTranscript {
+                LastLines {
+                    // Five lines of the transcript's font, to measure.
+                    Text(verbatim: "1\n2\n3\n4\n5").hidden().accessibilityHidden(true)
+                    Text(TranscriptView.attributed(snapshot))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        // Fades in cleaned text only: live gray text changes with every hypothesis.
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2),
+                                   value: TranscriptView.confirmedText(snapshot))
+                }
+                .font(.title3)
+                .clipped()
+            }
+            if let message = content.message {
+                Text(message).font(.callout)
+                    .foregroundStyle(content.showsTranscript ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if content.showsStop {
+                HStack(spacing: 10) {
+                    symbol
+                    if let note = content.accuracyNote { Text(note).foregroundStyle(.secondary) }
+                    Spacer()
+                    if let hint = content.stopHint { Text(hint).foregroundStyle(.secondary) }
+                    PanelStopButton(action: stop)
+                }
+                .font(.callout)
+            }
+            if content.showsCopy {
+                HStack {
+                    Spacer()
+                    Button("Copy", action: copy)
+                    Button("Dismiss", action: dismiss).keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var symbol: some View {
+        switch content.symbol {
+        case .meter: LevelMeter(level: level)
+        case .spinner: ProgressView().controlSize(.small).accessibilityHidden(true)
+        case .checkmark: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+        case .none: EmptyView()
+        }
+    }
+}
+
+/// Shows the end of a long transcript, where the new words are: the second view at its full
+/// height, but no taller than the first, and aligned to the bottom, so earlier lines are the
+/// ones cut off. (A line limit with head truncation keeps the first lines and drops the middle.)
+private struct LastLines: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = ProposedViewSize(width: proposal.width, height: nil)
+        let text = subviews[1].sizeThatFits(width)
+        return CGSize(width: text.width, height: min(text.height, subviews[0].sizeThatFits(width).height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = ProposedViewSize(width: bounds.width, height: nil)
+        subviews[0].place(at: bounds.origin, proposal: width)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: width)
+    }
+}
+
 /// Stops dictation from the panel. The panel is never key while listening and never activates
 /// zclack, so the button must act on the first click: `allowsWindowActivationEvents` makes the
 /// hosting view accept first mouse for it (SwiftUI buttons usually do already; this keeps it
@@ -108,8 +140,9 @@ struct PanelStopButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Stop", systemImage: "stop.fill")
+            Label("Stop", systemImage: "stop.fill").labelStyle(.iconOnly)
         }
+        .buttonBorderShape(.circle)
         .allowsWindowActivationEvents(true)
         .help("Stop dictating and insert the text")
     }

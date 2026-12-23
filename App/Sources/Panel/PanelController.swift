@@ -11,7 +11,7 @@ final class DictationPanel: NSPanel {
 
     static func make(content: NSViewController) -> DictationPanel {
         let panel = DictationPanel(
-            contentRect: NSRect(x: 0, y: 0, width: TranscriptView.width, height: 120),
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 40),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: true
@@ -37,20 +37,23 @@ protocol DictationPanelPresenting: AnyObject {
     func hide()
 }
 
-/// Shows the panel near the bottom of the screen and keeps its bottom edge in place while the
-/// transcript grows.
+/// Shows the panel near the bottom of the screen and keeps its bottom center in place while it
+/// changes size.
 ///
 /// Sizing: the hosting controller publishes the SwiftUI content's ideal size as its
 /// `preferredContentSize` (`sizingOptions = [.preferredContentSize]`), and AppKit resizes the
-/// window of a `contentViewController` to that size. AppKit keeps the window's top edge where it
-/// was, so the panel would grow downward, off the bottom of the screen (PanelControllerTests
-/// checks both). Each resize is therefore followed by a move that puts the bottom edge back at
-/// the pinned y: the panel grows upward. Dragging the panel moves the pin with it.
+/// window of a `contentViewController` to that size. AppKit keeps the window's top and left edges
+/// where they were, so the panel would grow downward, off the bottom of the screen, and to the
+/// right (PanelControllerTests checks both). Each resize is therefore followed by a move that puts
+/// the bottom center back at the pin: the panel grows upward and both ways. Dragging the panel
+/// moves the pin with it.
 @MainActor
 final class PanelController: DictationPanelPresenting {
     private(set) var panel: DictationPanel
-    /// Where the bottom edge stays; set by `position()` or by dragging the panel.
-    private var pinnedMinY: CGFloat?
+    /// The bottom center stays here; set by `position()` or by dragging the panel.
+    private var pin: NSPoint?
+    /// The controller itself is moving the panel: not a drag.
+    private var isRepositioning = false
     /// The size the pin was last applied to: a move at this size is the user dragging.
     private var pinnedSize: NSSize = .zero
     private var observers: [any NSObjectProtocol] = []
@@ -65,7 +68,7 @@ final class PanelController: DictationPanelPresenting {
         let center = NotificationCenter.default
         // queue nil: handled synchronously inside AppKit's resize, before the frame is drawn.
         observers.append(center.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keepBottomPinned() }
+            MainActor.assumeIsolated { self?.keepPinned() }
         })
         observers.append(center.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.panelMoved() }
@@ -89,18 +92,22 @@ final class PanelController: DictationPanelPresenting {
         panel.orderOut(nil)
     }
 
-    /// Keeps the bottom edge at `y` from now on.
-    func pinBottom(at y: CGFloat) {
-        pinnedMinY = y
-        keepBottomPinned()
+    /// Keeps the bottom center at `point` from now on.
+    func pinBottomCenter(at point: NSPoint) {
+        pin = point
+        keepPinned()
     }
 
-    /// The bottom edge at `y`, or nil if `frame` is already there.
-    nonisolated static func frame(_ frame: NSRect, pinningBottomTo y: CGFloat) -> NSRect? {
-        guard frame.minY != y else { return nil }
-        var pinned = frame
-        pinned.origin.y = y
-        return pinned
+    /// `frame` moved so its bottom center is at `pin`, or nil if it is already there. Within
+    /// `visible`, it is moved only as far as needed to stay past neither side nor the top.
+    nonisolated static func frame(_ frame: NSRect, pinnedTo pin: NSPoint, within visible: NSRect? = nil) -> NSRect? {
+        var origin = NSPoint(x: (pin.x - frame.width / 2).rounded(), y: pin.y)
+        if let visible {
+            origin.x = max(visible.minX, min(origin.x, visible.maxX - frame.width))
+            origin.y = min(origin.y, visible.maxY - frame.height)
+        }
+        guard frame.origin != origin else { return nil }
+        return NSRect(origin: origin, size: frame.size)
     }
 
     /// If the user clicked the panel (Copy, Dismiss, selecting text), it is the key window and
@@ -112,31 +119,32 @@ final class PanelController: DictationPanelPresenting {
         panel.orderOut(nil)
     }
 
-    private func keepBottomPinned() {
-        guard let y = pinnedMinY else { return }
+    private func keepPinned() {
+        guard let pin else { return }
         pinnedSize = panel.frame.size
-        if let pinned = Self.frame(panel.frame, pinningBottomTo: y) {
+        let screen = NSScreen.screens.first { NSPointInRect(pin, $0.frame) }
+        if let pinned = Self.frame(panel.frame, pinnedTo: pin, within: screen?.visibleFrame) {
+            isRepositioning = true
             panel.setFrameOrigin(pinned.origin)
+            isRepositioning = false
         }
+        panel.invalidateShadow() // the pill and the card have different outlines
     }
 
     private func panelMoved() {
-        // A move without a resize is the user dragging the panel: keep the bottom edge there.
+        // A move without a resize is the user dragging the panel: keep the bottom center there.
         // A move that comes with a resize is AppKit's top-anchored resize; the resize handler
         // pins it back.
-        guard pinnedMinY != nil, panel.frame.size == pinnedSize else { return }
-        pinnedMinY = panel.frame.minY
+        guard pin != nil, !isRepositioning, panel.frame.size == pinnedSize else { return }
+        pin = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
     }
 
     /// Bottom center of the screen under the mouse. The panel grows upward as text arrives.
-    private func position() {
+    func position() {
         panel.layoutIfNeeded() // sizes the window to its content before the first show
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let bottom = visible.minY + 96
-        let width = panel.frame.width > 0 ? panel.frame.width : TranscriptView.width
-        panel.setFrameOrigin(NSPoint(x: visible.midX - width / 2, y: bottom))
-        pinBottom(at: bottom)
+        pinBottomCenter(at: NSPoint(x: visible.midX, y: visible.minY + 96))
     }
 }
