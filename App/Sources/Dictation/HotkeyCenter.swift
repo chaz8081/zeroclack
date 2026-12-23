@@ -19,9 +19,9 @@ final class HotkeyCenter {
         let status: OSStatus
         var description: String {
             if status == OSStatus(eventHotKeyExistsErr) {
-                return "The hotkey is already in use by another app (error \(status))."
+                return "The hotkey is already in use by another app."
             }
-            return "The hotkey could not be registered (error \(status))."
+            return "The hotkey could not be registered."
         }
     }
 

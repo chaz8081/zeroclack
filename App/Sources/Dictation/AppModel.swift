@@ -290,7 +290,7 @@ final class AppModel {
             : hotkeyWarning == nil ? .working
             : hotkeyWarningIsReserved ? .reserved : .sharedWithMacOS
         return MenuStatus(phase: session.phase, needsSetup: needsSetup, speechModelReady: engines.canDictate,
-                          canPaste: permissions.accessibility, hotkey: hotkey)
+                          downloadingSpeechModel: engines.speechModel == .downloading, canPaste: permissions.accessibility, hotkey: hotkey)
     }
 
     /// Not while dictating, and never text a password field blocked: it may be a password. The

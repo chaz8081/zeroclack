@@ -185,7 +185,7 @@ private struct PasteStep: View {
     }
 }
 
-private struct TryItStep: View {
+struct TryItStep: View {
     let model: AppModel
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -219,8 +219,13 @@ private struct TryItStep: View {
         .onAppear { focused = true }
     }
 
+    static func hotkeyNote(error: String?, warning: String?) -> String? {
+        // A warning already says what to do.
+        error.map { "\($0) Choose another in Settings → General." } ?? warning
+    }
+
     private var note: String? {
-        if let problem = model.hotkeyError ?? model.hotkeyWarning { return problem }
+        if let problem = Self.hotkeyNote(error: model.hotkeyError, warning: model.hotkeyWarning) { return problem }
         if !model.engines.canDictate { return "Loading Apple's speech model…" }
         if !model.permissions.accessibility { return "When zclack says \"Copied\", press ⌘V." }
         if model.speechMode == .parakeet, [.notStarted, .preparing].contains(model.engines.refinement) {

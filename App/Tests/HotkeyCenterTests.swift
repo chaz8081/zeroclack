@@ -91,7 +91,7 @@ import Testing
         let other = HotkeyCenter.RegistrationError(status: OSStatus(eventInternalErr)).description
         #expect(inUse.contains("already in use"))
         #expect(!other.contains("in use"))
-        #expect(other.contains("\(eventInternalErr)"))
+        #expect(!other.contains("\(eventInternalErr)")) // a status code tells the user nothing
     }
 
     @Test func systemShortcutConflictAnswersWithoutCrashing() {
