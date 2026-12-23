@@ -20,7 +20,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-003: Distribute directly (Developer ID + notarization)
 - **Date:** 2026-11-29
-- **Status:** Accepted; sandbox question resolved by ADR-008 (keep sandbox, paste-only insertion)
+- **Status:** Accepted; sandbox question resolved by ADR-008 (keep sandbox, paste-only insertion); timing amended by ADR-017
 - **Context:** The Mac App Store requires App Sandbox, which may block Accessibility-based text insertion into other apps.
 - **Decision:** Target direct distribution. Keep App Sandbox on with no network entitlement if AX insertion works under it; otherwise ship non-sandboxed with Hardened Runtime and enforce "no networking" via CI binary checks. The spike decides which (follow-up ADR).
 - **Consequences:** No Mac App Store build for now.
@@ -68,7 +68,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-009: Dictation core slice
 - **Date:** 2026-11-30
-- **Status:** Accepted (owner, 2026-11-30)
+- **Status:** Accepted (owner, 2026-11-30); parts superseded by ADR-018
 - **Context:** First in-app dictation, built on ADR-008 pipeline B. The owner chose a core slice: hotkey, live panel, Apple + Parakeet, paste on stop, first-run setup, bundled models, fallback to Apple-only. Text cleanup (pass 3), history, model import, a settings window and a configurable hotkey get later plans.
 - **Decision:**
   - **Hotkey:** ⌃⌥Space through Carbon `RegisterEventHotKey`. Hold to talk is the default; press-to-toggle is selectable in the menu.
@@ -105,7 +105,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-010: Text cleanup (pass 3)
 - **Date:** 2026-11-30
-- **Status:** Accepted (owner, 2026-11-30)
+- **Status:** Accepted (owner, 2026-11-30); parts superseded by ADR-018
 - **Context:** Pass 2 corrects mis-heard words but leaves fillers, false starts and restarts. Spec §4.3 planned rules plus an optional on-device model with a strict guard. Built in plan `docs/superpowers/plans/2026-11-30-zclack-cleanup.md`, measured in `docs/cleanup/2026-11-30-eval.md`.
 - **Decision:**
   - **Rules (`RuleCleaner`, default on, menu "Clean Up Text"):**
@@ -253,7 +253,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-014: Settings window and configurable hotkey
 - **Date:** 2026-12-02
-- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-013 is reserved for other work.
+- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-013 is reserved for other work. Parts superseded by ADR-018.
 - **Context:** Backlog item 5 and spec §5: settings for the hotkey and its mode, the cleanup switches (menu-only until now), and a model choice; a shortcut recorder to replace the fixed ⌃⌥Space (ADR-009) that warns about clashes with macOS shortcuts. History and model import come later.
 - **Decision:**
   - **Window:** a SwiftUI `Window` scene (id `settings`, launch suppressed), opened by the menu's **Settings…** (⌘,) after `NSApplication.activate()`, like the Privacy and Acknowledgements windows. Not SwiftUI's `Settings` scene: in a menu-bar-only (`LSUIElement`) app it opens behind other apps or not at all without the app menu. Tabs: General (hotkey, hotkey mode), Cleanup (Clean Up Text, AI Cleanup with Apple Intelligence's availability), Speech (refinement), Privacy (opens Privacy and Acknowledgements; says history is off). The menu keeps its hotkey-mode and cleanup controls; both read and write the same `AppModel` properties and `UserDefaults` keys.
@@ -296,7 +296,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 
 ## ADR-016: Verified model import
 - **Date:** 2026-12-02
-- **Status:** Accepted (owner, 2026-12-02), including the `com.apple.security.files.user-selected.read-only` entitlement.
+- **Status:** Accepted (owner, 2026-12-02), including the `com.apple.security.files.user-selected.read-only` entitlement. Its place in Settings is superseded by ADR-018.
 - **Context:** ADR-004 allows importing models verified against a SHA-256 manifest, and spec §3.6 says how: copy into Application Support, verify file by file, refuse unknown or mismatched files. The app has no network entitlement, so a model can only come from a folder the user already has. Which models to offer was open (backlog item 9).
 - **Decision (which models):** only models already approved and registered: Parakeet TDT 0.6B v3 (CC-BY-4.0, ADR-005) and Silero VAD (MIT), exactly the files in `Tools/models/models.sha256`. No new model or license. Uses today: a build made without staged models (the Models resource is optional in `project.yml`) gets its models without rebuilding, and the mechanism is ready for a later model.
 - **Decision (manifest):**
@@ -330,3 +330,36 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - **Known limitation (stale load):** switching copies while Parakeet is still loading the old one doesn't cancel that load (FluidAudio has no cancel used here); it finishes and is thrown away, costing its 12–20 s of compute and its memory until released.
   - **Known limitation (removal under a running dictation):** Remove deletes the files right away, even if a dictation started before still uses the imported Parakeet. Core ML has the model loaded (weights mapped), and an unlinked file stays readable while mapped, so that dictation should finish normally; this was not tried by hand.
   - Not verified by hand yet: the open panel, a real 460 MiB import and the Settings list. See `docs/backlog.md` item 9.
+
+## ADR-017: Local installer
+- **Date:** 2026-12-22
+- **Status:** Accepted (owner, 2026-12-22: "Just me for now"). Amends the timing of ADR-003, not its choice.
+- **Context:** zclack ran from `build/DerivedData`. Installing and updating it should take one command.
+- **Decision:**
+  - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, quits a running zclack without asking, and replaces `/Applications/Zclack.app`. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
+  - The script never creates or trusts a certificate, and leaves the installed app alone if anything fails.
+  - Version 0.2.0. The build number is the git commit count.
+  - ADR-003's choice (Developer ID and notarization) stands; it waits until zclack is shared.
+  - `Tools/ci/test-install.sh` tests the script against temporary folders with a fake app, and `run-all.sh` runs it.
+- **Consequences:** Installing needs the source code, Xcode and XcodeGen. There is no `.dmg` and no auto-update. Uninstall does not turn off Open at Login.
+
+## ADR-018: UX
+- **Date:** 2026-12-22
+- **Status:** Accepted (design approved by the owner, 2026-12-22; panel option A). Design: `docs/superpowers/specs/2026-12-22-ux-and-install-design.md`.
+- **Context:** The app looked like a development build: a dense setup checklist, engine names while dictating, and a long menu.
+- **Decision:**
+  - **Panel:** compact (the owner chose A over a fixed card): a pill that becomes a card when there is text or a problem. No engine names; "Basic accuracy" while Parakeet should refine but can't. A Stop button in every listening state.
+  - **"Pasted" means ⌘V was sent.** macOS does not say whether the app took it.
+  - **Level meter:** one number, computed from the audio already captured, never stored.
+  - **Window sizes are whole points, and never empty.** Fractional or empty sizes made AppKit resize the panel and setup windows without end and crashed zclack.
+  - **Guided setup:** four steps, one window, ending with a real dictation. The current step is stored in preferences (`setupStepAfterRestart`) across **Restart zclack**, because macOS ignores launch arguments from sandboxed apps, so the old restart never reopened setup by itself. `setupFinished` records that **Done** was clicked.
+  - **Apple's speech model is downloaded only after the Download click,** and **Try Again** repeats a download only if Download was clicked in that window.
+  - **Menu:** a status line, at most one item that fixes a problem, Start or Stop Dictation, Copy Last Dictation, History…, Settings…, Quit. The hotkey is text in the item's name, not a menu shortcut, so it can't fire twice.
+  - **Copy Last Dictation** keeps the last text in memory only, and refuses text a password field blocked.
+  - **Settings:** General, Dictation, Privacy, About. Open at Login (`SMAppService.mainApp`) is off by default.
+- **Replaces:**
+  - ADR-009: press-to-toggle is chosen in Settings, not the menu; the setup window is guided steps, not a checklist.
+  - ADR-010: the cleanup toggles are in Settings → Dictation only, not the menu; there is no setup row or Check Again for Apple Intelligence, and the reason it is unavailable shows under the toggle.
+  - ADR-014: the tabs General, Cleanup, Speech and Privacy; the menu's hotkey-mode and cleanup controls; hotkey warning text in the menu and status line (the menu now shows a short line and an item that opens Settings → General); the Privacy tab's buttons for the privacy notice and acknowledgements (now in About); Check Again.
+  - ADR-016: models and import are under Settings → Dictation → Advanced.
+- **Consequences:** Existing installs have no `setupFinished` record, so setup is shown once after updating.

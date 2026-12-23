@@ -109,7 +109,7 @@ CI checks in §6.3 enforce this configuration on every build.
 ### 3.6 Model management
 
 - One default model bundled in `Resources/Models` (Parakeet TDT v3 + Silero VAD), staged at build time from a local folder and verified against `Tools/models/models.sha256` (ADR-009).
-- User-imported models (ADR-016, built 2026-12-02): Settings › Speech › **Import Model…** opens a
+- User-imported models (ADR-016, built 2026-12-02): Settings › Dictation › Advanced › **Import Model…** (ADR-018) opens a
   folder picker (read-only access to that folder only). The chosen model folder is copied into the
   container's Application Support (`Models/<id>/`, the bundle's layout) and verified against the
   import manifest shipped in the app: `Contents/Resources/models.sha256` (byte for byte
@@ -187,20 +187,23 @@ or times out leaves the segment at its best available text.
 
 ## 5. UI
 
-- `MenuBarExtra` with start/stop, settings, acknowledgements, quit.
+- `MenuBarExtra` with a status line, one item that fixes a problem, start/stop, Copy Last Dictation,
+  history, settings, quit (ADR-018).
 - Floating non-activating `NSPanel` (never steals focus): confirmed text in primary color,
   volatile text in gray, cleaned text with a subtle fade-in.
 - Global hotkey via Carbon `RegisterEventHotKey` (press and release events; push-to-talk works
   without Input Monitoring permission). Modes: push-to-talk or toggle.
   Default ⌃⌥Space, hold to talk (ADR-009); configurable in Settings (ADR-014).
-- Settings window (ADR-014, built 2026-12-02), opened from the menu (⌘,):
+- Settings window (ADR-014, built 2026-12-02; tabs reorganized by ADR-018), opened from the menu
+  (⌘,):
   - General: hotkey (recorder: next key-down in zclack's own window, needs ⌃/⌥/⌘ or a
-    function key, Esc cancels, reset to ⌃⌥Space, warns on a macOS shortcut clash) and hotkey mode.
-  - Cleanup: cleanup rules on/off, cleanup LLM on/off (same settings as the menu toggles).
-  - Speech: Parakeet refinement or Apple only (no pass 2), and the models list (§3.6): bundled
-    and imported copies with the one in use, Import Model… and Remove.
-  - Privacy: history on/off, audio on/off, delete all history (§5.1), and links to the
-    privacy notice and acknowledgements.
+    function key, Esc cancels, reset to ⌃⌥Space, warns on a macOS shortcut clash), hotkey mode,
+    Open at Login, permission status, Run Setup Again….
+  - Dictation: cleanup rules on/off, cleanup LLM on/off, Parakeet refinement or Apple only (no
+    pass 2), and under Advanced the models list (§3.6): bundled and imported copies with the one
+    in use, Import Model… and Remove.
+  - Privacy: history on/off, audio on/off, show history, delete all history (§5.1).
+  - About: version and build, privacy notice, acknowledgements.
 - Acknowledgements view renders `THIRD_PARTY_LICENSES.md`.
 
 ### 5.1 History

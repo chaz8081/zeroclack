@@ -2,7 +2,124 @@
 
 Private, offline live dictation for macOS. Words appear instantly as you speak, are refined in place by a stronger on-device model, and are pasted into the app you're typing in. No audio or text ever leaves your Mac. See [PRIVACY.md](PRIVACY.md).
 
-Status: early development. Dictation works (hotkey, live panel, Apple + Parakeet, text cleanup, paste, Settings with a configurable hotkey, opt-in local history, verified model import).
+Status: early development, for personal use. You build it from this source code with one command.
+
+## Install
+
+You need:
+
+- a Mac with Apple Silicon and macOS 26 or later;
+- Xcode 27.2 or later, in `/Applications/Xcode.app`, opened once after installing it;
+- XcodeGen;
+- permission to write to `/Applications` (an administrator account);
+- a signing certificate named `zclack Local Signing` (see [Signing certificate](#signing-certificate); you create it once).
+
+Install XcodeGen with Homebrew:
+
+```bash
+brew install xcodegen
+```
+
+Then, in the folder that holds this source code, run:
+
+```bash
+Tools/install.sh
+```
+
+The script does this, in order:
+
+1. Checks the list above (for Xcode, only that it is there, not its version). If something is missing it says what to do and changes nothing.
+2. If the speech models are not on this Mac yet, tells you they are about 470 MB from huggingface.co, and asks `Download them now? [y/N]`. Anything but yes stops the script. The models are saved in `~/Library/Application Support/zclack-spike/Models`.
+3. Builds zclack and signs it. This takes a few minutes the first time. The first build also fetches the source of the libraries zclack uses from GitHub. macOS may ask for your keychain password so that the build can use the certificate.
+4. Runs the privacy checks on the app it is about to install. If they fail, nothing is installed.
+5. Quits zclack if it is running, **without asking**, so finish any dictation first. This applies to a running zclack from any folder.
+6. Puts the new app at `/Applications/Zclack.app`, replacing the one there. If the replacement fails, the old app stays.
+7. Removes the copy left in the build folder and opens the installed app.
+
+On a first install, zclack then guides you through setup.
+
+### Update
+
+Get the newer source code, then run `Tools/install.sh` again. Settings, history and imported models are kept. macOS should keep the permissions too, because the app's identifier and certificate stay the same. **Settings → About** shows the version and build number you have.
+
+### Uninstall
+
+If you turned on **Open at Login**, turn it off first: the script does not. Then run:
+
+```bash
+Tools/install.sh --uninstall
+```
+
+It quits zclack and removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
+
+It does not remove the signing certificate, the downloaded speech models in `~/Library/Application Support/zclack-spike`, or Apple's speech model.
+
+## Signing certificate
+
+macOS remembers the microphone and paste permissions for each code signature. A self-signed certificate keeps that signature the same from one build to the next. `Tools/install.sh` requires it. Create it once, before the first install:
+
+1. Open Keychain Access and choose **Keychain Access → Certificate Assistant → Create a Certificate…**.
+2. Name it `zclack Local Signing`, set Identity Type to **Self Signed Root** and Certificate Type to **Code Signing**, then click Create.
+3. Check that macOS treats it as a valid code-signing identity. This command should list `zclack Local Signing`:
+
+```bash
+security find-identity -v -p codesigning
+```
+
+If it is not listed, open the certificate in Keychain Access, expand **Trust**, set **Code Signing** to **Always Trust**, close the window (enter your password), and run the command again.
+
+The certificate stays in your keychain and is never uploaded anywhere. To use a certificate with another name, set `ZCLACK_SIGN_IDENTITY` to that name when you run the script.
+
+## Using zclack
+
+zclack lives in the menu bar. It has no Dock icon.
+
+### First run
+
+A window titled **Set Up zclack** walks through four steps. Steps already done are passed over.
+
+1. **Let zclack hear you.** Click **Allow Microphone**. If access was refused before, the button is **Open System Settings**.
+2. **Get Apple's speech model.** Click **Download**. macOS downloads it from Apple, once. **Try Again** appears if it fails.
+3. **Let zclack paste for you.** Click **Open System Settings** and turn on **Zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** on older macOS). If it is not listed, drag it in from the Finder window that opens. Then click **Restart zclack**; setup continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
+4. **Try it.** Dictate into the text field. **Open at Login** is here, off by default. Click **Done**.
+
+Setup opens at each launch until you click **Done** once. After that it opens only when the microphone or the speech model is missing.
+
+### Dictating
+
+Hold the hotkey (⌃⌥Space unless you change it), speak, and let go. The text is pasted into the app you were typing in.
+
+A small panel at the bottom of the screen shows what is happening:
+
+- **Listening**, then your words as they arrive. Grey words may still change. **Stop** is always there.
+- **Finishing**, then **Pasted**. "Pasted" means zclack sent ⌘V; macOS does not say whether the app accepted it.
+- **Didn't catch that** when there were no words.
+- **Copied. Press ⌘V to paste.** when zclack could not paste.
+- **Not pasted: a password field is active.** with **Copy** and **Dismiss**.
+- **Basic accuracy** while the better speech model is still loading (about 20 seconds after a launch) or is unavailable.
+
+If you change microphones in the middle of a dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If it can't, the dictation ends, the text heard so far is pasted or copied, and the panel says why.
+
+### The menu
+
+- The first line is the state, for example **Ready**, **Ready (copies only)** or **Listening**.
+- When something needs you, one more item appears under it: **Finish Setup…**, **Choose Another Hotkey…** or **Fix Hotkey Conflict…**. ⌃⌥Space is also macOS's "Select next source in Input menu" shortcut; if that is on, this item leads to the instructions.
+- **Start Dictation** (with the hotkey in its name) or **Stop Dictation**.
+- **Copy Last Dictation** copies the last text again. zclack keeps it in memory only, until the next dictation or until you quit. It is greyed out for text that a password field blocked.
+- **History…**, while history is on or saved history exists. It lists dictations newest first, with search, **Copy** and **Delete** (and play and **Delete Audio** for entries with audio).
+- **Settings…** (⌘,) and **Quit zclack** (⌘Q).
+
+The menu-bar icon is a waveform. It changes while you dictate, and shows a warning mark when setup is needed or the hotkey does not work.
+
+### Settings
+
+- **General:** the dictation hotkey, **Hold to Talk** or **Press to Toggle**, **Open at Login**, the two permissions with an **Allow…** button when one is off, and **Run Setup Again…**. To change the hotkey, click it and press the new shortcut. It needs ⌃, ⌥ or ⌘ (or is a function key on its own), and ⌘ alone with V, C, X, Z, A, Q or W is refused. Esc cancels, and **Reset to ⌃⌥Space** restores the default. If another app already uses the shortcut, zclack keeps the old one and says so.
+- **Dictation:** **Clean Up Text** and **AI Cleanup (Apple Intelligence)**, both on by default, and **Recognition**: **Parakeet (best accuracy)**, the default, or **Apple only (fastest)**, with no refinement and no AI cleanup. After you release the hotkey, zclack waits at most 0.8 s for AI cleanup still running; anything later keeps the rules' text.
+  Under **Advanced**, **Models** lists each model's copies and the one in use. **Import Model…** takes a model folder (for example `~/Library/Application Support/zclack-spike/Models/parakeet-tdt-0.6b-v3`), copies it into zclack's own storage and checks every file against the fingerprints shipped in the app (ADR-016). Only the models zclack ships can be imported. **Use** switches between copies and **Remove** deletes an imported one.
+- **Privacy:** **Save history** and **Also save audio**, both off by default, **Show History…** and **Delete All History…**. Turning history off asks whether to keep or delete what was saved.
+- **About:** version and build number, **Privacy…** and **Acknowledgements…**.
+
+# For developers
 
 ## How it works
 
@@ -19,64 +136,51 @@ The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/
 | `App/` | macOS menu-bar app (SwiftUI), generated into an Xcode project by XcodeGen |
 | `Packages/ZclackCore` | UI-independent pipeline logic and audio I/O |
 | `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), Apple Intelligence (on-device text cleanup), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
+| `Tools/install.sh` | Installs, updates and uninstalls zclack |
+| `Tools/icon` | Draws the app icon |
+| `Tools/models` | Model fingerprints and the script that stages models into the app |
 | `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
 | `Tools/axprobe` | Text-insertion probe (sandboxed vs not) |
-| `Tools/ci` | Privacy and license checks |
-| `docs/` | Design spec, plans, spike report |
-
-## Requirements
-
-- Apple Silicon Mac, macOS 26 or later
-- Xcode 27.2 or later (selected per command with `DEVELOPER_DIR`; see below)
-- XcodeGen: `brew install xcodegen`
-
-If `swift` on your PATH comes from swiftly or another toolchain, it may shadow Xcode's. Run Swift commands as `xcrun swift …` with `DEVELOPER_DIR` set.
+| `Tools/ci` | Tests and checks. `render-screens.sh` draws the app's screens into `build/screens` |
+| `docs/` | Design specs, plans, spike report, owner checks |
 
 ## Build and run
 
-The app bundles the Parakeet and Silero models, so a build needs them on disk once. The fetch is a dev-only step that uses the network; the app itself never does.
+Requirements are those under [Install](#install); the certificate is optional here. If `swift` on your PATH comes from swiftly or another toolchain, it may shadow Xcode's. Run Swift commands as `xcrun swift …` with `DEVELOPER_DIR` set.
+
+The app bundles the Parakeet and Silero models, so a build needs them on disk once. The fetch is a dev-only step that uses the network; the app itself never does. Set the Xcode to use:
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-xcrun swift run --package-path Tools/spike zclack-spike fetch-models   # once
-Tools/ci/build-app.sh                                                  # checks models against Tools/models/models.sha256, builds Release
-open build/DerivedData/Build/Products/Release/Zclack.app
 ```
 
-For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and `open Zclack.xcodeproj`.
-
-## Using zclack
-
-1. On first launch the setup window asks for the microphone and Accessibility permissions, and for your OK before macOS downloads Apple's speech model. Accessibility is optional: without it, zclack copies the text and you press ⌘V yourself. On macOS 27 the Accessibility list is System Settings → Privacy & Security → **Device Control and Data Access** (called **Accessibility** on older macOS). **Allow…** adds zclack to that list and shows macOS's prompt; turn zclack on there. If zclack is not listed, click **+** below the list, choose the `Zclack.app` you run (`Tools/ci/build-app.sh` prints its path; Xcode builds are under `build/DerivedData/Build/Products/Debug` or Xcode's own DerivedData folder), and turn it on.
-2. Hold the hotkey (⌃⌥Space unless you change it) and speak. Live text appears in a panel at the bottom of the screen and is refined as you pause. If macOS also uses the hotkey (⌃⌥Space is its "Select next source in Input menu" shortcut), zclack's menu and Settings tell you how to turn that off.
-3. Release to paste the text into the app you were typing in. The menu-bar icon switches between hold-to-talk and press-to-toggle.
-   If you switch microphones mid-dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If no microphone is left, or it can't switch, the dictation ends there: the text heard so far is pasted (or copied) and the panel says why.
-4. The menu has two cleanup toggles, both on by default: **Clean Up Text** (the rules) and **AI Cleanup (Apple Intelligence)** (the on-device model; disabled when Apple Intelligence is unavailable on this Mac). After you release and the speech models finish, zclack waits at most 0.8 s for AI cleanup still running; anything later keeps the rules' text.
-5. **Settings…** in the menu (⌘, while the menu is open) has four tabs:
-   - **General:** click the hotkey, then press the new shortcut. It needs ⌃, ⌥ or ⌘ (or is a function key on its own), and ⌘ alone with V, C, X, Z, A, Q or W is refused (zclack pastes with ⌘V); Esc cancels and **Reset to ⌃⌥Space** goes back to the default. If another app already uses the shortcut, zclack keeps the old one and says so. Also hold-to-talk or press-to-toggle.
-   - **Cleanup:** the same two toggles as the menu, with whether Apple Intelligence is available.
-   - **Speech:** **Parakeet (best accuracy)**, the default, or **Apple only (fastest)**: Apple's recognizer alone, with no Parakeet refinement and no AI cleanup. Applies from the next dictation.
-     Below it, **Models** lists each model's copies (inside the app, imported) and the one in use. **Import Model…** asks for a model folder (for example `~/Library/Application Support/zclack-spike/Models/parakeet-tdt-0.6b-v3`, from `fetch-models`), copies it into zclack's container and checks every file against the fingerprints shipped in the app (ADR-016); a folder with an unknown, missing or different file is refused with the reason. Only the models zclack ships (Parakeet TDT 0.6B v3, Silero VAD) can be imported. A successful import becomes the copy in use; **Use** switches between copies and **Remove** deletes an imported one. This also lets a build made without staged models get them.
-   - **Privacy:** **Save history** and **Also save audio**, both off by default, and **Delete All History…**; also opens the privacy notice and the acknowledgements. Turning history off asks whether to keep or delete what was saved.
-6. With history on, **History…** in the menu lists your dictations, newest first, with search, Copy and Delete (and Play and Delete Audio for entries with audio). History stays on this Mac, is never synced or backed up, and never records which app you dictated into. See `PRIVACY.md`.
-
-## Stable local signing
-
-macOS remembers the microphone and Accessibility (Device Control and Data Access on macOS 27) permissions per code signature. The default ad-hoc signature changes on every build, so macOS asks again after each rebuild, and an ad-hoc build must be re-added to Device Control and Data Access each time (remove the old zclack entry with **−**, then add the new build with **+**). To keep the permissions, sign with a self-signed certificate:
-
-1. Open Keychain Access and choose **Keychain Access → Certificate Assistant → Create a Certificate…**.
-2. Name it `zclack Local Signing`, set Identity Type to **Self Signed Root** and Certificate Type to **Code Signing**, then click Create.
-3. Confirm it is a code-signing identity: `security find-identity -p codesigning` should list `zclack Local Signing`. If it is missing, or the build still reports `No certificate matching 'zclack Local Signing' found`, open the certificate in Keychain Access, expand **Trust**, set **Code Signing** to **Always Trust**, close the window (enter your password), and check again.
-4. Build with it:
+Fetch the models, once:
 
 ```bash
-export ZCLACK_SIGN_IDENTITY="zclack Local Signing"
+xcrun swift run --package-path Tools/spike zclack-spike fetch-models
+```
+
+Build the Release app. This checks the models against `Tools/models/models.sha256`:
+
+```bash
 Tools/ci/build-app.sh
 ```
 
-`ZCLACK_SIGN_IDENTITY` only applies to `Tools/ci/build-app.sh`. Builds from Xcode or `xcodebuild test` stay ad-hoc signed, so permissions granted to those builds reset on every rebuild.
+Open it. Quit an installed zclack first, or the two copies compete for the hotkey:
 
-The certificate stays in your keychain and is never uploaded anywhere. The privacy checks pass with either signature.
+```bash
+open build/DerivedData/Build/Products/Release/Zclack.app
+```
+
+For Xcode, run `Tools/models/stage-models.sh` once, then `xcodegen generate` and `open Zclack.xcodeproj`.
+
+`build-app.sh` signs ad hoc unless `ZCLACK_SIGN_IDENTITY` names your certificate:
+
+```bash
+ZCLACK_SIGN_IDENTITY="zclack Local Signing" Tools/ci/build-app.sh
+```
+
+An ad-hoc signature changes on every build, so macOS asks for the permissions again, and you must remove the old zclack entry from Device Control and Data Access with **−** before adding the new build. Builds from Xcode or `xcodebuild test` are always ad-hoc signed. The privacy checks pass with either signature.
 
 ## Test and verify
 
@@ -84,12 +188,19 @@ The certificate stays in your keychain and is never uploaded anywhere. The priva
 Tools/ci/run-all.sh
 ```
 
-This builds the Release app once, then runs:
+To run only the app tests (they build into `build/TestDerivedData`, away from the Release build):
+
+```bash
+xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData test
+```
+
+`run-all.sh` builds the Release app once, then runs:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox, audio input and user-selected read-only file access (for model import, ADR-016), each on (any other key, including any network entitlement, read-write file access or bookmarks, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends on exactly five package products (`ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`), and its Release link inputs contain no WhisperKit or dev-downloader code; no source (app, packages, spike) names Private Cloud Compute and the executable references it neither as a symbol nor as a string, every architecture (Apple Intelligence stays on this Mac; the check fails if a tool fails); the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`; the bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files); and the import manifest in the app (`models.sha256`, `models.json`) is byte for byte `Tools/models`.
 - **License check** (`Tools/ci/check-licenses.sh`): every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL, and every importable model in `Tools/models/models.json` has a row naming its license. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
 - **Check self-test** (`Tools/ci/test-checks.sh`): plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
+- **Installer tests** (`Tools/ci/test-install.sh`): run `Tools/install.sh` against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
 
 ## Licensing
 
