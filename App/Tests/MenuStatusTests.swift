@@ -5,9 +5,10 @@ import ZclackCore
 @Suite struct MenuStatusTests {
     private func status(
         _ phase: DictationSession.Phase = .idle, needsSetup: Bool = false, ready: Bool = true,
-        canPaste: Bool = true, hotkey: MenuStatus.Hotkey = .working
+        canPaste: Bool = true, hotkey: MenuStatus.Hotkey = .working, downloading: Bool = false
     ) -> MenuStatus {
-        MenuStatus(phase: phase, needsSetup: needsSetup, speechModelReady: ready, canPaste: canPaste, hotkey: hotkey)
+        MenuStatus(phase: phase, needsSetup: needsSetup, speechModelReady: ready, downloadingSpeechModel: downloading,
+                   canPaste: canPaste, hotkey: hotkey)
     }
 
     @Test func workingStatesAreShortAndHaveNoProblem() {
@@ -18,6 +19,11 @@ import ZclackCore
         #expect(status(.finishing).line == "Finishing…")
         #expect(status(.draining).line == "Finishing…")
         #expect(status(canPaste: false).problem == nil) // skipping paste is a choice, not a problem
+    }
+
+    @Test func aDownloadIsNotCalledLoading() {
+        #expect(status(ready: false, downloading: true).line == "Downloading speech model…")
+        #expect(status(hotkey: .unavailable, downloading: true).line == "Hotkey not working")
     }
 
     @Test func aProblemIsNamedInTheStatusLine() {

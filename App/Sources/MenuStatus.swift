@@ -29,7 +29,7 @@ struct MenuStatus: Equatable {
     /// The hotkey can't start a dictation at all: the menu-bar icon shows a warning.
     var blocksDictation: Bool { problem == .setup || problem == .chooseHotkey }
 
-    init(phase: DictationSession.Phase, needsSetup: Bool, speechModelReady: Bool, canPaste: Bool, hotkey: Hotkey) {
+    init(phase: DictationSession.Phase, needsSetup: Bool, speechModelReady: Bool, downloadingSpeechModel: Bool = false, canPaste: Bool, hotkey: Hotkey) {
         if needsSetup {
             problem = .setup
         } else {
@@ -45,7 +45,12 @@ struct MenuStatus: Equatable {
         case (.idle, .setup): "Setup needed"
         case (.idle, .chooseHotkey): "Hotkey not working"
         case (.idle, .hotkeyConflict): "Hotkey also used by macOS"
-        case (.idle, nil): !speechModelReady ? "Loading speech model…" : canPaste ? "Ready" : "Ready (copies only)"
+        case (.idle, nil):
+            if speechModelReady {
+                canPaste ? "Ready" : "Ready (copies only)"
+            } else {
+                downloadingSpeechModel ? "Downloading speech model…" : "Loading speech model…"
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 @preconcurrency import Speech
 import SwiftUI
 import Testing
@@ -143,6 +144,18 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         model.skipPasteSetup()
         #expect(world.announcements.last == "Step 4 of 4: Try it")
         #expect(world.announcements.count == 2)
+    }
+
+    /// The last step's note for a hotkey that isn't registered must say what to do.
+    @Test func aHotkeyErrorSaysWhereToFixIt() {
+        let taken = HotkeyCenter.RegistrationError(status: OSStatus(eventHotKeyExistsErr))
+        let other = HotkeyCenter.RegistrationError(status: -50)
+        #expect(String(describing: taken) == "The hotkey is already in use by another app.")
+        #expect(String(describing: other) == "The hotkey could not be registered.")
+        #expect(TryItStep.hotkeyNote(error: String(describing: taken), warning: nil)
+            == "The hotkey is already in use by another app. Choose another in Settings → General.")
+        #expect(TryItStep.hotkeyNote(error: nil, warning: "A warning.") == "A warning.")
+        #expect(TryItStep.hotkeyNote(error: nil, warning: nil) == nil)
     }
 
     @Test func aClosedSetupAnnouncesNothing() {
