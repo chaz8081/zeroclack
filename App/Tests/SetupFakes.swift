@@ -21,6 +21,8 @@ final class SetupWorld {
     private let suiteName = "dev.zclack.setup.\(UUID().uuidString)"
     private let historyFolder = FileManager.default.temporaryDirectory
         .appending(path: "zclack-setup-history-\(UUID().uuidString)/History.noindex")
+    private let modelStore = FileManager.default.temporaryDirectory
+        .appending(path: "zclack-setup-models-\(UUID().uuidString)")
 
     init(
         microphone: Permissions.Microphone = .granted,
@@ -40,6 +42,9 @@ final class SetupWorld {
         model = AppModel(
             defaults: defaults,
             engines: engines,
+            // Imports go to a temporary folder: the app's real one is in the container the
+            // owner's zclack uses.
+            models: ModelLibrary(storeRoot: modelStore, defaults: defaults),
             permissions: Permissions(
                 probe: { [unowned self] in .init(microphone: self.microphone, accessibility: self.paste) },
                 requestPostEventAccess: {}, showManualGrant: {}),
@@ -63,6 +68,7 @@ final class SetupWorld {
     func cleanUp() {
         UserDefaults().removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: historyFolder.deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: modelStore)
     }
 }
 

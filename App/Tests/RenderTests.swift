@@ -137,4 +137,106 @@ struct RenderTests {
         refused.model.loginItem.set(true)
         try Self.setup("4-try-login-error", refused)
     }
+
+    private static func settings(
+        _ name: String, _ world: SetupWorld, _ tab: AppModel.SettingsTab, showsAdvanced: Bool = false
+    ) throws {
+        world.model.settingsTab = tab
+        let view = SettingsView(model: world.model, showsAdvanced: showsAdvanced)
+        for dark in [false, true] {
+            for (suffix, data) in try windowPNGs(view.environment(\.controlActiveState, .key), dark: dark) {
+                Attachment.record(data, named: "settings-\(name)\(suffix)-\(dark ? "dark" : "light").png")
+            }
+        }
+    }
+
+    /// Draws `view` as a window's content, far off every screen: tab bars, forms and scroll views
+    /// only draw fully in a window that is shown. A second image, "-end", shows the bottom of a
+    /// view that scrolls.
+    private static func windowPNGs(_ view: some View, dark: Bool) throws -> [(String, Data)] {
+        let controller = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let size = controller.view.fittingSize
+        #expect(size == NSSize(width: 540, height: 460)) // the Settings window's fixed size
+        window.setContentSize(size)
+        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let content = try #require(window.contentView)
+
+        func snapshot() throws -> Data {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+            let frame = try #require(content.superview) // with the title bar
+            let image = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+            frame.cacheDisplay(in: frame.bounds, to: image)
+            return try #require(image.representation(using: .png, properties: [:]))
+        }
+        var images = [("", try snapshot())]
+
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        var scrolled = false
+        for scroll in scrollViews(in: content) where !scroll.isHiddenOrHasHiddenAncestor {
+            guard let document = scroll.documentView else { continue }
+            let overflow = document.frame.height - scroll.contentView.bounds.height + scroll.contentInsets.bottom
+            guard overflow > 1 else { continue }
+            document.scroll(NSPoint(x: 0, y: document.isFlipped ? overflow : 0))
+            scrolled = true
+        }
+        if scrolled { images.append(("-end", try snapshot())) }
+        return images
+    }
+
+    /// Every Settings tab, and each way it can look.
+    @Test func settings() async throws {
+        var worlds: [SetupWorld] = []
+        defer { worlds.forEach { $0.cleanUp() } }
+        func world(
+            microphone: Permissions.Microphone = .granted, paste: Bool = true, installed: Bool = true,
+            hotkeyConflict: Bool = false
+        ) async -> SetupWorld {
+            let world = SetupWorld(microphone: microphone, paste: paste, installed: installed,
+                                   hotkeyConflict: hotkeyConflict)
+            worlds.append(world)
+            await world.engines.prepareSpeechModel()
+            return world
+        }
+
+        let fine = await world()
+        try Self.settings("general", fine, .general)
+        try Self.settings("general-permissions-off", await world(microphone: .denied, paste: false), .general)
+        let conflict = await world(hotkeyConflict: true)
+        conflict.model.inputSourceChanged()
+        try Self.settings("general-hotkey-conflict", conflict, .general)
+        try Self.settings("general-not-installed", await world(installed: false), .general)
+        let approval = await world()
+        approval.loginService.status = .requiresApproval
+        approval.model.loginItem.refresh()
+        try Self.settings("general-login-approval", approval, .general)
+
+        try Self.settings("dictation", fine, .dictation)
+        try Self.settings("dictation-advanced", fine, .dictation, showsAdvanced: true)
+        // A real import of the small voice-activity model, then one that is refused.
+        let imported = await world()
+        await imported.model.models.importModel(from: ModelLocation.root.appending(path: "Models/silero-vad"))
+        #expect(imported.model.models.message?.isError == false)
+        try Self.settings("dictation-imported", imported, .dictation, showsAdvanced: true)
+        let empty = FileManager.default.temporaryDirectory.appending(path: "zclack-not-a-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        await imported.model.models.importModel(from: empty)
+        #expect(imported.model.models.message?.isError == true)
+        try Self.settings("dictation-import-failed", imported, .dictation, showsAdvanced: true)
+
+        try Self.settings("privacy-history-off", fine, .privacy)
+        let saving = await world()
+        saving.model.history.setEnabled(true)
+        saving.model.history.setSavesAudio(true)
+        try Self.settings("privacy-history-on", saving, .privacy)
+
+        try Self.settings("about", fine, .about)
+    }
 }

@@ -25,6 +25,8 @@ struct ShortcutRecorder: View {
             }
             .disabled(!model.isRecordingShortcut && model.session.phase != .idle)
             .help(model.isRecordingShortcut ? "Click to cancel" : "Click, then press the new shortcut")
+            .accessibilityLabel("Dictation hotkey")
+            .accessibilityValue(label)
             Button("Reset to \(HotkeyCenter.Shortcut.defaultDictation.display)") { model.resetShortcut() }
                 .disabled((model.shortcut == .defaultDictation && !model.isRecordingShortcut)
                     || model.session.phase != .idle)

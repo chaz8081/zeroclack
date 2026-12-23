@@ -78,7 +78,7 @@ final class AppModel {
     }
 
     /// Whether Parakeet refines dictation (pass 2) or Apple's recognizer works alone
-    /// (Settings › Speech, ADR-014). Applies from the next dictation.
+    /// (Settings › Dictation, ADR-014). Applies from the next dictation.
     enum SpeechMode: String, CaseIterable {
         case parakeet
         case appleOnly

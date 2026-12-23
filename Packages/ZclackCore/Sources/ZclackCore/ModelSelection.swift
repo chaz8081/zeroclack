@@ -6,7 +6,7 @@ public enum ModelSource: String, Sendable, Codable, CaseIterable {
     case imported
 }
 
-/// One model from one source, as chosen in Settings › Speech.
+/// One model from one source, as chosen in Settings › Dictation.
 public struct ModelChoice: Hashable, Sendable {
     public let id: String
     public let source: ModelSource
