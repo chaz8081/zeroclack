@@ -327,7 +327,7 @@ PY
 # literals removed first (so text inside them proves nothing):
 # - every ModelConfiguration(...) / ModelConfiguration.init(...) / `: ModelConfiguration = .init(...)`
 #   passes cloudKitDatabase: .none;
-# - every ModelContainer(...) passes configurations: (the convenience initializers without it use
+# - every ModelContainer(...), also one written as .init(for:), passes configurations: (the convenience initializers without it use
 #   a default configuration, which syncs when CloudKit is available), and any `.init(` inside its
 #   arguments passes cloudKitDatabase: .none too;
 # - no SwiftUI `.modelContainer(` modifier (it builds a default configuration);
@@ -338,9 +338,13 @@ python3 -I - "$APP_SOURCES" <<'PY' || FAIL=1
 import os, re, sys
 root = sys.argv[1]
 STRING_START = re.compile(r'(#*)("""|")')
+# A regex literal: #/…/#, or /…/ on one line where an operand can start (not a division).
+EXTENDED_REGEX = re.compile(r"(#+)/(.*?)/\1", re.S)
+BARE_REGEX = re.compile(r"(?<![^\s(\[{,:;=!&|?<>])/(?![\s/*])((?:\\.|[^/\\\n])*)(?<!\s)/")
 
 def strip(text):
-    """Swift source with comments and string literals blanked; newlines kept for line numbers."""
+    """Swift source with comments and string literals blanked; newlines kept for line numbers.
+    Regex literals lose only quotes, parentheses and comment marks, which would confuse the rest."""
     out, i, n = [], 0, len(text)
     while i < n:
         if text.startswith("//", i):
@@ -361,17 +365,28 @@ def strip(text):
                         out.append("\n")
                     i += 1
             continue
+        m = EXTENDED_REGEX.match(text, i)
+        body = m and m.group(2)
+        if not m:
+            m = BARE_REGEX.match(text, i)
+            body = m and m.group(1)
+        if m:
+            out.append(re.sub(r'["()/]', " ", body))
+            i = m.end()
+            continue
         m = STRING_START.match(text, i)
         if m and (m.group(1) or text[i] == '"'):
             hashes, quote = m.group(1), m.group(2)
             close, raw = quote + hashes, bool(hashes)
             j = m.end()
             while j < n and not text.startswith(close, j):
+                if quote == '"' and text[j] == "\n":  # never closed on its line: not a string after all
+                    break
                 if not raw and text[j] == "\\":
                     j += 1
                 j += 1
             out.append('""' + "\n" * text.count("\n", i, j))
-            i = min(n, j + len(close))
+            i = min(n, j + len(close)) if text.startswith(close, j) else j
             continue
         out.append(text[i]); i += 1
     return "".join(out)
@@ -385,8 +400,9 @@ def args(text, start):
     return text[start:i - 1] if depth == 0 else text[start:]
 
 NONE = re.compile(r"\bcloudKitDatabase\s*:\s*\.none\b")
-CONFIG = re.compile(r"\bModelConfiguration\s*(?:\.init)?\s*\(|:\s*ModelConfiguration\s*=\s*\.init\s*\(")
-CONTAINER = re.compile(r"\bModelContainer\s*(?:\.init)?\s*\(")
+CONFIG = re.compile(r"\bModelConfiguration\s*(?:\.init)?\s*\(|:\s*ModelConfiguration\s*[?!]?\s*=\s*\.init\s*\(")
+# ".init(for:" is a container whose type is written elsewhere ("let c: ModelContainer = try .init(for:").
+CONTAINER = re.compile(r"\bModelContainer\s*(?:\.init)?\s*\(|(?<![\w.])\.init\s*\((?=\s*for\s*:)")
 INFERRED_INIT = re.compile(r"(?<![\w.])\.init\s*\(")
 CLOUDKIT_IMPORT = re.compile(r"^\s*(@\w+(\([^)]*\))?\s+)*import\s+(\w+\s+)?CloudKit\b", re.M)
 SWIFTDATA_IMPORT = re.compile(r"^\s*(@\w+(\([^)]*\))?\s+)*import\s+(\w+\s+)?SwiftData\b", re.M)
