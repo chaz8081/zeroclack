@@ -48,7 +48,7 @@ struct TranscriptView: View {
     private var showsTranscript: Bool {
         switch model.panelState {
         case .listening, .finishing, .kept: true
-        case .hidden, .notice: false
+        case .hidden, .pasted, .nothingHeard, .notice: false
         }
     }
 
@@ -57,13 +57,21 @@ struct TranscriptView: View {
         case .listening:
             Label {
                 let listening = Text("Listening").foregroundStyle(.red)
-                let note = Text("· \(model.refinementNote)").foregroundStyle(.secondary)
-                Text("\(listening) \(note)")
+                if let accuracyNote = model.accuracyNote {
+                    let note = Text("· \(accuracyNote)").foregroundStyle(.secondary)
+                    Text("\(listening) \(note)")
+                } else {
+                    listening
+                }
             } icon: {
                 Image(systemName: "mic.fill").foregroundStyle(.red)
             }
         case .finishing:
-            Label("Finishing… · \(model.refinementNote)", systemImage: "ellipsis")
+            Label(model.accuracyNote.map { "Finishing… · \($0)" } ?? "Finishing…", systemImage: "ellipsis")
+        case .pasted:
+            Text("Pasted")
+        case .nothingHeard:
+            Text("Didn't catch that")
         case .notice(let message), .kept(let message):
             Text(message)
                 .foregroundStyle(.secondary)
