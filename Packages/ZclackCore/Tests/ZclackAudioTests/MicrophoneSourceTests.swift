@@ -311,6 +311,11 @@ private func isContiguous(_ chunks: [AudioChunk]) -> Bool {
         source.stop()
     }
 
+    @Test func aMissingMicrophoneIsExplainedInPlainWords() {
+        let error: any Error = AudioIOError.noInputDevice
+        #expect((error as? any LocalizedError)?.errorDescription == "No microphone found. Connect one and try again.")
+    }
+
     // MARK: Level
 
     @Test func levelFollowsTheMicrophoneAndIsZeroWhenOff() async throws {
