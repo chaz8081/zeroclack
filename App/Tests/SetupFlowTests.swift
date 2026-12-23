@@ -49,4 +49,9 @@ import Testing
     @Test func stepsAreNumbered() {
         #expect(SetupFlow.Step.allCases.map(\.number) == [1, 2, 3, 4])
     }
+
+    @Test func stepsHaveTitles() {
+        #expect(SetupFlow.Step.allCases.map(\.title)
+            == ["Let zclack hear you", "Get Apple's speech model", "Let zclack paste for you", "Try it"])
+    }
 }
