@@ -1,7 +1,7 @@
 # UX polish and simple install
 
 - **Date:** 2026-12-22
-- **Status:** Design approved by the owner in chat (2026-12-22: "Just me for now", panel A). Written spec awaiting approval.
+- **Status:** Design approved by the owner in chat (2026-12-22: "Just me for now", panel A). Written spec approved 2026-12-22.
 - **Context:** Dictation, cleanup, settings, history and model import work, but zclack still looks like a development build. It runs from `build/DerivedData`, has no icon, opens on a dense checklist, shows engine names while you talk, and has an 11-item menu.
 - **Goal:** zclack installs and updates with one command, guides a new user to a first successful dictation, and stays quiet and clear in daily use.
 
