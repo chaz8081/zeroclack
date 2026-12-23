@@ -1,7 +1,6 @@
 import AppleIntelligenceEngine
 import Carbon.HIToolbox
 import Foundation
-@preconcurrency import Speech
 import Synchronization
 import Testing
 import ZclackAudio
@@ -283,7 +282,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
                             aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
         let model = makeModel(engines: hub, recognizer: ScriptedRecognizer(refines: true))
         model.aiCleanup = false
-        model.checkAICleanup() // launch and Check Again
+        model.checkAICleanup() // launch
         #expect(hub.aiCleanup == .available)
         #expect(prewarms == 0)
         await startAndHear(model)
@@ -1109,22 +1108,6 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.changeShortcut(Self.rare(kVK_F20)))
     }
 
-    @Test func checkAgainLoadsParakeetOnlyWhenItIsChosen() async {
-        let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let engines = EngineHub(modelRoot: missing, speechEngine: UnsupportedSpeechModel(),
-                                aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {})
-        let model = makeModel(engines: engines)
-        model.speechMode = .appleOnly
-        model.recheck()
-        #expect(await eventually { engines.speechModel == .unsupported })
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(engines.refinement == .notStarted)
-        model.speechMode = .parakeet
-        model.recheck()
-        // The models are missing here, so loading fails at once.
-        #expect(await eventually { if case .unavailable = engines.refinement { true } else { false } })
-    }
-
     @Test func appleOnlyDoesNotLoadAppleIntelligence() {
         var prewarms = 0
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
@@ -1133,7 +1116,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.aiCleanup = false
         model.speechMode = .appleOnly
         model.aiCleanup = true // the toggle
-        model.checkAICleanup() // launch and Check Again
+        model.checkAICleanup() // launch
         #expect(hub.aiCleanup == .available)
         #expect(prewarms == 0)
         model.speechMode = .parakeet // AI cleanup is on: load it now
@@ -1330,12 +1313,4 @@ extension AppModelTests {
         #expect(!model.showsHistory)
         #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
     }
-}
-
-/// Apple's speech model, unsupported: `recheck()` finishes at once and never touches the real one.
-private struct UnsupportedSpeechModel: SpeechModelEngine {
-    func assetStatus() async -> AssetInventory.Status { .unsupported }
-    func prepare() async throws {}
-    func installAssets() async throws {}
-    func reserveAssets() async throws {}
 }

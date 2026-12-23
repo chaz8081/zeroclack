@@ -560,17 +560,6 @@ final class AppModel {
         return defaults.string(forKey: Self.setupStepKey).flatMap(SetupFlow.Step.init(rawValue:))
     }
 
-    func recheck() {
-        permissions.refresh()
-        checkAICleanup()
-        // Apple only: Parakeet is not loaded (ADR-014).
-        if speechMode == .parakeet {
-            Task { await engines.prepare() }
-        } else {
-            Task { await engines.prepareSpeechModel() }
-        }
-    }
-
     /// Starts a fresh zclack and quits this one. macOS gives a running app its paste permission
     /// (post-event status) once, so a change in System Settings applies only after a restart.
     /// Setup reopens there.
@@ -620,7 +609,7 @@ final class AppModel {
         }
     }
 
-    /// Re-reads Apple Intelligence's availability (launch, Check Again). Loads its model only
+    /// Re-reads Apple Intelligence's availability (launch). Loads its model only
     /// when AI cleanup is on and Parakeet refines (Apple only never uses it).
     func checkAICleanup() {
         engines.checkAICleanup(prewarm: aiCleanup && speechMode == .parakeet)

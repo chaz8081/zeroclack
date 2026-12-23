@@ -266,37 +266,6 @@ protocol SpeechModelEngine: Sendable {
 
 extension AppleStreamingRecognizer: SpeechModelEngine {}
 
-extension EngineHub.SpeechModel {
-    var setupDetail: String {
-        switch self {
-        case .unknown, .checking: "Checking…"
-        case .needsDownload: "Not on this Mac yet. macOS downloads it from Apple once, with your OK."
-        case .downloading: "macOS is downloading it…"
-        case .unsupported: "This Mac does not support Apple's on-device English speech model."
-        case .preparing: "Loading…"
-        case .ready: "Installed. Live text comes from this model."
-        case .failed(let message): "Could not load it: \(message)"
-        }
-    }
-}
-
-extension EngineHub.AICleanup {
-    /// The setup row is done only when Apple Intelligence cleans the text: available and on.
-    func setupDone(enabled: Bool) -> Bool {
-        isAvailable && enabled
-    }
-
-    func setupDetail(enabled: Bool, cleanupRules: Bool) -> String {
-        switch self {
-        case .available where enabled: "Apple Intelligence tidies false starts and restarts, on this Mac."
-        case .available: "Available. Turn on AI Cleanup in the menu to use it."
-        case .unavailable(let reason):
-            "\(reason) Dictation still works" + (cleanupRules ? "; zclack uses its cleanup rules." : ".")
-        case .unknown: "Checking…"
-        }
-    }
-}
-
 extension EngineHub.Refinement {
     var setupDetail: String {
         switch self {
