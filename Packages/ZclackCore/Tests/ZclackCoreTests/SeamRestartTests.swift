@@ -56,6 +56,13 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         RestartCase(left: "Can we ship? We can.", right: "We can ship tomorrow.", expected: nil),
         RestartCase(left: "Is it done? It is.", right: "It is done, mostly.", expected: nil),
         RestartCase(left: "We should.", right: "We should also add docs.", afterQuestion: true, expected: nil),
+        // The same when a closing quote or bracket, or a line break, stands between them.
+        RestartCase(left: "She asked \"can we ship?\" We can.", right: "We can ship tomorrow.", expected: nil),
+        RestartCase(left: "\u{201C}Ship?\u{201D}\nWe can.", right: "We can ship tomorrow.", expected: nil),
+        RestartCase(left: "Can we ship?\nWe can.", right: "We can ship tomorrow.", expected: nil),
+        RestartCase(left: "\nWe can.", right: "We can ship tomorrow.", afterQuestion: true, expected: nil),
+        RestartCase(left: "\nWe can.", right: "We can ship tomorrow.", expected: "\n"),
+        RestartCase(left: "Can we ship (today?)\n\nWe can.", right: "We can ship tomorrow.", expected: nil),
         // A complete short sentence (its last word can end one) is kept.
         RestartCase(left: "Thank you.", right: "Thank you so much.", expected: nil),
         RestartCase(left: "I agree.", right: "I agree with Sam.", expected: nil),
@@ -112,6 +119,35 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
     ])
     func restartEnders(_ word: String, _ ender: Bool) {
         #expect(RuleCleaner.seamRestartEnders.contains(word) == ender)
+    }
+
+    @Test(arguments: [
+        ("Ready?", true), ("Ready? ", true), ("Ready?\n\n", true), ("\u{201C}Ready?\u{201D}", true),
+        ("(ready?)\n", true), ("Ready.", false), ("Ready? Yes.", false), ("", false), ("\n", false), ("\"", false),
+    ])
+    func endsWithQuestion(_ text: String, _ ends: Bool) {
+        #expect(RuleCleaner.endsWithQuestion(text) == ends)
+    }
+
+    @Test func aFullRestartCacheForgetsOnlyTheOldestDecision() {
+        let cache = RestartCache(capacity: 3)
+        var computed: [Int] = []
+        func ask(_ index: Int) -> String? {
+            let key = RestartCache.Key(
+                leftIndex: index, rightIndex: index + 1, left: "a", right: "b", continuing: false, afterQuestion: false)
+            return cache.value(for: key) {
+                computed.append(index)
+                return index == 1 ? nil : "\(index)"
+            }
+        }
+        for index in [0, 1, 2, 0, 1, 2] { #expect(ask(index) == (index == 1 ? nil : "\(index)")) }
+        #expect(computed == [0, 1, 2]) // "no restart" is remembered too
+        _ = ask(3) // in place of 0
+        for index in [1, 2, 3] { _ = ask(index) }
+        #expect(computed == [0, 1, 2, 3])
+        _ = ask(0) // in place of 1
+        for index in [2, 3, 0] { _ = ask(index) }
+        #expect(computed == [0, 1, 2, 3, 0])
     }
 
     @Test(arguments: [

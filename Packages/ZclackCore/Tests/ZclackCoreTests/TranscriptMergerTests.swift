@@ -307,6 +307,11 @@ extension TranscriptMergerTests {
         #expect(merged(events, dropsRestarts: true).text == "Do we need tests? We should. We should also add docs.")
         let inOne = [seg(0, "Can we ship? We can.", 0, 1), seg(1, "We can ship tomorrow.", 2, 3)]
         #expect(merged(inOne, dropsRestarts: true).text == "Can we ship? We can. We can ship tomorrow.")
+        // A closing quote or a line break after the question changes nothing.
+        for question in ["She asked \"can we ship?\"", "Can we ship?\n", "\u{201C}Can we ship?\u{201D}\n\n"] {
+            let events = [seg(0, question, 0, 1), seg(1, "We can.", 2, 3), seg(2, "We can ship tomorrow.", 4, 5)]
+            #expect(merged(events, dropsRestarts: true).text.contains("We can. We can ship tomorrow."), "\(question)")
+        }
     }
 
     @Test func theSegmentAfterADropStartsASentence() {

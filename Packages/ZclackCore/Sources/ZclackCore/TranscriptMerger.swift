@@ -152,7 +152,7 @@ public struct TranscriptMerger: Sendable {
                 let before = runs.last?.text ?? ""
                 link = ChainedSegment(
                     index: index, text: "", continues: !RuleCleaner.endsSentence(before),
-                    afterQuestion: before.last { $0 != " " && $0 != "\t" } == "?",
+                    afterQuestion: RuleCleaner.endsWithQuestion(before),
                     runsBefore: runs, runEndedBefore: runEndsWithSegment)
             }
             if joinsSentencesAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
@@ -235,7 +235,7 @@ public struct TranscriptMerger: Sendable {
     static let maxRestartChain = 4
 
     /// A segment as shown, with what a restart drop needs: whether the text before it stopped
-    /// mid-sentence or ended with "?" (before its seam join), and the runs from before it.
+    /// mid-sentence or ended with a question (before its seam join), and the runs from before it.
     private struct ChainedSegment {
         var index: Int
         var text: String
@@ -265,8 +265,9 @@ public struct TranscriptMerger: Sendable {
     }
 }
 
-/// Restart decisions by seam, shared by copies of a merger. Bounded: cleared when full.
-private final class RestartCache: Sendable {
+/// Restart decisions by seam, shared by copies of a merger. Bounded: when full, a new decision
+/// takes the place of the oldest one.
+final class RestartCache: Sendable {
     struct Key: Hashable, Sendable {
         var leftIndex: Int
         var rightIndex: Int
@@ -276,15 +277,32 @@ private final class RestartCache: Sendable {
         var afterQuestion: Bool
     }
 
-    private static let capacity = 1_024
-    private let entries = Mutex<[Key: String?]>([:])
+    private struct Entries {
+        var values: [Key: String?] = [:]
+        /// The keys in `values`, oldest first from `next` once it is full.
+        var keys: [Key] = []
+        var next = 0
+    }
+
+    private let capacity: Int
+    private let entries = Mutex(Entries())
+
+    init(capacity: Int = 1_024) {
+        self.capacity = capacity
+    }
 
     func value(for key: Key, compute: () -> String?) -> String? {
-        if let cached = entries.withLock({ $0[key] }) { return cached }
+        if let cached = entries.withLock({ $0.values[key] }) { return cached }
         let value = compute()
         entries.withLock {
-            if $0.count >= Self.capacity { $0.removeAll(keepingCapacity: true) }
-            $0[key] = value
+            guard $0.values.updateValue(value, forKey: key) == nil else { return }
+            if $0.keys.count < capacity {
+                $0.keys.append(key)
+            } else {
+                $0.values[$0.keys[$0.next]] = nil
+                $0.keys[$0.next] = key
+                $0.next = ($0.next + 1) % capacity
+            }
         }
         return value
     }
