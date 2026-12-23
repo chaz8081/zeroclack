@@ -16,4 +16,5 @@ xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS
 step "Privacy checks";      Tools/ci/check-privacy.sh "$APP"
 step "License checks";      Tools/ci/check-licenses.sh
 step "Check self-test";     Tools/ci/test-checks.sh "$APP"
+step "Installer tests";     Tools/ci/test-install.sh 2>/dev/null
 echo; echo "All checks passed."
