@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds, checks and installs zclack into /Applications, or updates it. Run it again to update.
-# Usage: install.sh [--uninstall]
-# If zclack is running, it waits for Return before quitting it.
+# Usage: install.sh [--uninstall | --version]
+# If zclack is running, it waits for Return before quitting it, or for the user to quit it.
 # Settings, history and imported models live in zclack's container and are kept on update.
 # Test overrides (Tools/ci/test-install.sh): ZCLACK_INSTALL_DIR, ZCLACK_CONTAINER,
 # ZCLACK_BUILD_COMMAND, ZCLACK_CHECK_COMMAND, ZCLACK_OPEN_COMMAND, ZCLACK_MV,
@@ -47,7 +47,15 @@ confirm_quit() {
   if [[ -t 0 ]]; then while read -r -t 1 answer; do :; done; fi
   echo "zclack is running."
   echo "Finish any dictation, then press Return to quit zclack and $1. Press Ctrl-C to stop."
-  read -r answer || die "stopped: could not wait for Return. zclack is still running and nothing was changed. Run this in Terminal, or quit zclack from its menu first."
+  if [[ -t 0 ]]; then
+    # Carries on by itself if the user quits zclack instead.
+    until read -r -t 1 answer; do
+      running || { say "zclack has quit"; return 0; }
+      sleep 0.1 # Control-D ends a read at once
+    done
+  else
+    read -r answer || die "stopped: could not wait for Return. zclack is still running and nothing was changed. Run this in Terminal, or quit zclack from its menu first."
+  fi
   [[ -z "$answer" ]] || die "stopped. zclack is still running and nothing was changed."
 }
 
@@ -148,11 +156,26 @@ install_app() {
   # Keep one Release copy, so macOS never opens or lists the build folder's.
   rm -rf "$built" || echo "Warning: could not delete the build copy: $built" >&2
 
-  local version build
-  version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$TARGET/Contents/Info.plist")" || version="unknown"
-  build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TARGET/Contents/Info.plist")" || build="unknown"
-  say "Installed zclack $version ($build) in $DEST"
+  say "Installed zclack $(version_of "$TARGET") in $DEST"
   "$OPEN" "$TARGET" || echo "zclack is installed but could not be opened. Open $TARGET from Finder."
+}
+
+# version_of <app>: such as "0.2.0 (249)".
+version_of() {
+  local version build
+  version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist" 2>/dev/null)" || version="unknown"
+  build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$1/Contents/Info.plist" 2>/dev/null)" || build="unknown"
+  echo "$version ($build)"
+}
+
+# Compares the installed app with this source code. Uses no network.
+show_versions() {
+  local source installed="not installed"
+  source="$(sed -n 's/^ *MARKETING_VERSION: *//p' "$ROOT/project.yml" | tr -d '"') ($(git -C "$ROOT" rev-list --count HEAD))"
+  if present "$TARGET"; then installed="$(version_of "$TARGET")"; fi
+  echo "Installed:        $installed"
+  echo "This source code: $source"
+  if [[ "$installed" == "$source" ]]; then echo "zclack is up to date with this source code."; else echo "To install this version: Tools/install.sh"; fi
 }
 
 uninstall_app() {
@@ -191,5 +214,6 @@ uninstall_app() {
 case "${1:-}" in
   "") install_app ;;
   --uninstall) uninstall_app ;;
-  *) echo "Usage: install.sh [--uninstall]" >&2; exit 2 ;;
+  --version) show_versions ;;
+  *) echo "Usage: install.sh [--uninstall | --version]" >&2; exit 2 ;;
 esac

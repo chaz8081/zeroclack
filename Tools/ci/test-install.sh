@@ -90,6 +90,19 @@ ctrl_c_at_the_question() {
   BUILD_WITH="$WORK/slowbuild" sandboxed /usr/bin/expect "$WORK/terminal.exp" "$INSTALL" "$@" >"$WORK/out" 2>&1 || got=$?
   [[ $got == 130 ]]
 }
+# The user quits zclack at the question instead of pressing Return: the installer carries on.
+cat >"$WORK/quits.exp" <<'EXP'
+set timeout 20
+set pid [lindex $argv 0]
+spawn -noecho {*}[lrange $argv 1 end]
+expect { "press Return" {} timeout { exit 2 } eof { exit 3 } }
+exec kill -KILL $pid
+expect { timeout { exit 4 } eof {} }
+exit [lindex [wait] 3]
+EXP
+user_quits_at_the_question() {
+  sandboxed /usr/bin/expect "$WORK/quits.exp" "$FAKE_PID" "$INSTALL" >"$WORK/out" 2>&1
+}
 # Starts the fake zclack; with an argument, one that ignores the request to quit.
 start_fake() { "$WORK/$NAME" ${1+"$@"} & FAKE_PID=$!; sleep 0.3; }
 alive() { kill -0 "$FAKE_PID" 2>/dev/null; }
@@ -138,6 +151,17 @@ check "update quits the running zclack" test "$STATUS" = 143
 check "update installs the new version" is_version 2.0
 check "update leaves no temporary files" no_leftovers
 check "update keeps settings" test -f "$WORK/container/settings"
+
+start_fake
+check "the update carries on when the user quits zclack" user_quits_at_the_question
+check "it says so" says "zclack has quit"
+check "and installs" is_version 2.0
+stop_fake
+
+check "--version shows both versions" run n --version
+check "--version names the installed one" says "Installed:        2.0 ("
+check "--version names this source code" says "This source code: $(sed -n 's/^ *MARKETING_VERSION: *//p' "$(dirname "$INSTALL")/../project.yml") ($(git -C "$(dirname "$INSTALL")" rev-list --count HEAD))"
+check "--version says how to update" says "To install this version: Tools/install.sh"
 
 echo 3.0 >"$WORK/version"
 CHECK_WITH=false check "failed privacy check stops the install" fails n
