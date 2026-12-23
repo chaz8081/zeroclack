@@ -51,18 +51,49 @@ cat >"$WORK/hangup" <<'SH'
 #!/usr/bin/env bash
 kill -HUP "$PPID"
 SH
-chmod +x "$WORK/build" "$WORK/badmv" "$WORK/check" "$WORK/hangup"
+# A build slow enough to type during.
+printf '#!/usr/bin/env bash\nsleep 1\nexec "%s"\n' "$WORK/build" >"$WORK/slowbuild"
+chmod +x "$WORK/build" "$WORK/slowbuild" "$WORK/badmv" "$WORK/check" "$WORK/hangup"
 mkdir -p "$WORK/Applications" "$WORK/models/Models/parakeet-tdt-0.6b-v3" "$WORK/models/Models/silero-vad"
 
-# run <answer> <args...>: runs the installer in the sandbox folders.
-run() {
-  local answer="$1"; shift
-  echo "$answer" | env ZCLACK_INSTALL_DIR="$WORK/Applications" ZCLACK_CONTAINER="$WORK/container" \
+# Every run of the installer goes through this: the sandbox folders, and the fake's process name,
+# so it can never reach /Applications or the real zclack.
+sandboxed() {
+  env ZCLACK_INSTALL_DIR="$WORK/Applications" ZCLACK_CONTAINER="$WORK/container" \
     ZCLACK_BUILD_COMMAND="${BUILD_WITH:-$WORK/build}" ZCLACK_CHECK_COMMAND="${CHECK_WITH:-$WORK/check}" \
     ZCLACK_OPEN_COMMAND="${OPEN_WITH:-true}" \
     ZCLACK_MV="${MV_WITH:-mv}" ZCLACK_PROCESS_NAME="$NAME" ZCLACK_QUIT_TIMEOUT=1 ZCLACK_SIGN_IDENTITY=- \
-    ZCLACK_MODELS="$WORK/models" "$INSTALL" "$@" >"$WORK/out" 2>&1
+    ZCLACK_MODELS="$WORK/models" "$@"
 }
+# run <input> <args...>: runs the installer with <input> and a newline on stdin.
+run() {
+  local input="$1"; shift
+  echo "$input" | sandboxed "$INSTALL" "$@" >"$WORK/out" 2>&1
+}
+# The same with no input at all.
+run_unattended() { sandboxed "$INSTALL" "$@" </dev/null >"$WORK/out" 2>&1; }
+stops_unattended() { local got=0; run_unattended "$@" || got=$?; [[ $got == 1 ]]; }
+# In a real terminal (expect): Return typed during the build, then Ctrl-C at the question.
+cat >"$WORK/terminal.exp" <<'EXP'
+set timeout 20
+spawn -noecho {*}$argv
+send "\r"
+expect { "press Return" {} timeout { exit 2 } eof { exit 3 } }
+set timeout 3
+expect { "Quitting zclack" { exit 4 } eof { exit 5 } timeout {} }
+send "\003"
+expect eof
+exit [lindex [wait] 3]
+EXP
+ctrl_c_at_the_question() {
+  local got=0
+  BUILD_WITH="$WORK/slowbuild" sandboxed /usr/bin/expect "$WORK/terminal.exp" "$INSTALL" "$@" >"$WORK/out" 2>&1 || got=$?
+  [[ $got == 130 ]]
+}
+# Starts the fake zclack; with an argument, one that ignores the request to quit.
+start_fake() { "$WORK/$NAME" ${1+"$@"} & FAKE_PID=$!; sleep 0.3; }
+alive() { kill -0 "$FAKE_PID" 2>/dev/null; }
+stop_fake() { kill -KILL "$FAKE_PID" 2>/dev/null || true; wait "$FAKE_PID" 2>/dev/null || true; FAKE_PID=""; }
 installed() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$WORK/Applications/Zclack.app/Contents/Info.plist"; }
 is_version() { [[ "$(installed)" == "$1" ]]; }
 no_leftovers() { [[ ! -e "$WORK/Applications/.Zclack.app.new" && ! -e "$WORK/Applications/.Zclack.app.old" ]]; }
@@ -78,14 +109,28 @@ NEW="$WORK/Applications/.Zclack.app.new"
 echo 1.0 >"$WORK/version"
 check "fresh install succeeds" run n
 check "fresh install puts the app in place" is_version 1.0
+check "without a running zclack there is no question" silent_on "press Return"
 check "the build copy is removed" test ! -e "$WORK/built/Zclack.app"
 check "the privacy check sees the copy that gets installed" grep -qx "$NEW" "$WORK/checked"
 
 mkdir -p "$WORK/container"; echo keep >"$WORK/container/settings"
 echo 2.0 >"$WORK/version"
-"$WORK/$NAME" & FAKE_PID=$!
-sleep 0.3
-check "update succeeds while zclack runs" run n
+start_fake
+check "an update with no one to answer stops" stops_unattended
+check "an unanswered update says what happened" says "zclack is still running and nothing was changed"
+check "an unanswered update leaves zclack running" alive
+check "an unanswered update keeps the old version" is_version 1.0
+check "any other answer than Return stops the update" fails n
+check "a refused update leaves zclack running" alive
+check "a refused update keeps the old version" is_version 1.0
+check "a refused update leaves no temporary files" no_leftovers
+check "Ctrl-C at the question stops the update" ctrl_c_at_the_question
+check "Ctrl-C leaves zclack running" alive
+check "Ctrl-C keeps the old version" is_version 1.0
+check "Ctrl-C leaves no temporary files" no_leftovers
+check "a stop before quitting does not claim zclack was quit" silent_on "zclack was quit"
+check "update succeeds after Return" run ""
+check "the update warns before quitting" says "Finish any dictation, then press Return to quit zclack and install."
 # 143 means the installer's TERM ended it. If it is still running, the KILL here makes it 137.
 kill -KILL "$FAKE_PID" 2>/dev/null || true
 STATUS=0; wait "$FAKE_PID" 2>/dev/null || STATUS=$?; FAKE_PID=""
@@ -102,11 +147,26 @@ check "failed swap says the old version is back" says "The old one is back in pl
 check "failed swap restores the old version" is_version 2.0
 check "failed swap leaves no temporary files" no_leftovers
 
-"$WORK/$NAME" stubborn & FAKE_PID=$!
-sleep 0.3
-check "zclack that won't quit stops the install" fails n
+start_fake stubborn
+check "zclack that won't quit stops the install" fails ""
 check "zclack that won't quit keeps the old version" is_version 2.0
-kill -KILL "$FAKE_PID"; wait "$FAKE_PID" 2>/dev/null || true; FAKE_PID=""
+check "zclack that won't quit is not said to have quit" silent_on "zclack was quit"
+stop_fake
+
+start_fake
+MV_WITH="$WORK/badmv" check "a failure after quitting reports failure" fails ""
+check "it says zclack was quit and how to open it" says "zclack was quit. To open it again: open \"$APP\""
+stop_fake
+
+# A leftover old copy that can't be deleted stops the install before zclack is quit.
+mkdir -p "$OLD/locked"; touch "$OLD/locked/file"; chmod 555 "$OLD/locked"
+start_fake
+check "a stuck old copy stops the install" fails ""
+check "a stuck old copy is named" says "could not delete $OLD"
+check "a stuck old copy leaves zclack running" alive
+check "a stuck old copy is found before asking to quit" silent_on "press Return"
+stop_fake
+chmod -R u+w "$OLD"; rm -rf "$OLD"
 
 check "closing the terminal stops the install" env_hangup
 check "closing the terminal keeps the old version" is_version 2.0
@@ -153,7 +213,20 @@ check "uninstall without write access leaves zclack running" kill -0 "$FAKE_PID"
 kill -KILL "$FAKE_PID"; wait "$FAKE_PID" 2>/dev/null || true; FAKE_PID=""
 chmod 755 "$WORK/Applications"
 
+start_fake
+check "an unanswered uninstall stops" stops_unattended --uninstall
+check "an unanswered uninstall leaves zclack running" alive
+check "an unanswered uninstall keeps the app" test -d "$APP"
+check "Ctrl-C at the question stops the uninstall" ctrl_c_at_the_question --uninstall
+check "Ctrl-C keeps zclack and the app" test -d "$APP" -a -n "$(pgrep -x "$NAME")"
+check "uninstall succeeds after Return" run $'\nn' --uninstall
+check "the uninstall warns before quitting" says "Finish any dictation, then press Return to quit zclack and uninstall."
+check "uninstall quits zclack" test -z "$(pgrep -x "$NAME")"
+stop_fake
+check "uninstall reminds about Login Items" says "System Settings → General → Login Items"
+check "reinstall after that succeeds" run n
 check "uninstall succeeds" run n --uninstall
+check "without a running zclack uninstall asks nothing about it" silent_on "press Return"
 check "uninstall removes leftover copies" no_leftovers
 check "uninstall removes the app" test ! -e "$WORK/Applications/Zclack.app"
 check "uninstall keeps data by default" test -f "$WORK/container/settings"
