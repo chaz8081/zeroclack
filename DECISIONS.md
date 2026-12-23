@@ -212,7 +212,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 - **Consequences:**
   - A device switch loses the audio of the switch itself (the engine rebuild and device start, roughly 0.15–0.3 s, longer for Bluetooth); words spoken across it may be misheard.
   - A dictation can now end, and insert text, without the user stopping it. This only happens when the microphone went away or couldn't be restarted.
-  - Not verified by hand yet: real AirPods connect/disconnect and default-input switches (see `docs/backlog.md` item 2 note).
+  - Not verified by hand yet: real AirPods connect/disconnect and default-input switches (see `docs/verification/open-checks.md`).
   - **Known limitations:** a configuration change or background prepare holds the engine lock for up to ~0.16 s (engine rebuild and start), so a hotkey press or stop on the main thread during that time waits for it. A microphone that fails to start shows the raw error in the panel ("Microphone: noInputDevice"), not a friendly message.
 - **Owner's manual AirPods check (before preparing Bluetooth inputs ahead):**
   1. Connect AirPods and make them the default input. Open Audio MIDI Setup and select the AirPods.
@@ -269,7 +269,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - If Parakeet was loaded before switching to Apple only, it stays in memory until zclack quits (FluidAudio has no unload call used here).
   - The recorder can't capture shortcuts macOS consumes before apps see them; this is by design (no event tap).
   - **Known limitation:** ⌥ with a character key and no ⌃ or ⌘ (⌥E, say) is accepted without a warning, although it takes that ⌥ character (often a dead key for accents, such as ´ on a US layout) from typing in every app.
-  - Not verified by hand yet: the window coming to the front from the menu, recording with real keys (including the current shortcut and a Dvorak layout), and the hotkey working right after a change. See the steps in `docs/backlog.md` item 5.
+  - Not verified by hand yet: the window coming to the front from the menu, recording with real keys (including the current shortcut and a Dvorak layout), and the hotkey working right after a change. See the steps in `docs/verification/open-checks.md`.
 
 ## ADR-015: Opt-in local history
 - **Date:** 2026-12-02
@@ -292,7 +292,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - No retention limit or automatic expiry; the user deletes.
   - Keeping audio holds a second copy of the samples in memory during a dictation (about 64 KB per second; 3.8 MB a minute), only with audio on. There is no cap; a very long dictation holds it all until it is written.
   - The duration is wall-clock microphone time, not the audio length; after a microphone switch they differ by the switch gap (ADR-012).
-  - Not verified by hand yet: the window, the switches, playback, Time Machine and Spotlight exclusion on the real container. See `docs/backlog.md` item 8.
+  - Not verified by hand yet: the window, the switches, playback, Time Machine and Spotlight exclusion on the real container. See `docs/verification/open-checks.md`.
 
 ## ADR-016: Verified model import
 - **Date:** 2026-12-02
@@ -329,7 +329,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - A copy made by a later app version's manifest is re-hashed once after an update that changes the manifest.
   - **Known limitation (stale load):** switching copies while Parakeet is still loading the old one doesn't cancel that load (FluidAudio has no cancel used here); it finishes and is thrown away, costing its 12–20 s of compute and its memory until released.
   - **Known limitation (removal under a running dictation):** Remove deletes the files right away, even if a dictation started before still uses the imported Parakeet. Core ML has the model loaded (weights mapped), and an unlinked file stays readable while mapped, so that dictation should finish normally; this was not tried by hand.
-  - Not verified by hand yet: the open panel, a real 460 MiB import and the Settings list. See `docs/backlog.md` item 9.
+  - Not verified by hand yet: the open panel, a real 460 MiB import and the Settings list. See `docs/verification/open-checks.md`.
 
 ## ADR-017: Local installer
 - **Date:** 2026-12-22
