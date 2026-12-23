@@ -4,6 +4,15 @@ struct SetupFlow: Equatable {
         case microphone, speechModel, paste, tryIt
 
         var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
+
+        var title: String {
+            switch self {
+            case .microphone: "Let zclack hear you"
+            case .speechModel: "Get Apple's speech model"
+            case .paste: "Let zclack paste for you"
+            case .tryIt: "Try it"
+            }
+        }
     }
 
     struct Status: Equatable {

@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import Speech
 import SwiftUI
 import Testing
 import ZclackCore
@@ -54,5 +55,74 @@ struct RenderTests {
                 state: state, hasText: !snapshot.isEmpty, stopHint: stopHint, accuracyNote: "Basic accuracy"))
             try Self.attach("panel-\(name)", PanelBody(content: content, snapshot: snapshot, level: { 0.7 }))
         }
+    }
+
+    private static func setup(_ name: String, _ world: SetupWorld, openedPasteSettings: Bool = false) throws {
+        let view = SetupView(model: world.model, openedPasteSettings: openedPasteSettings)
+        // Draws the buttons as in the front window, so the prominent one shows.
+        try attach("setup-\(name)", view.environment(\.controlActiveState, .key))
+    }
+
+    /// Every step of guided setup, and each way it can look.
+    @Test func setup() async throws {
+        var worlds: [SetupWorld] = []
+        defer { worlds.forEach { $0.cleanUp() } }
+        /// A world whose speech model has been checked.
+        func world(
+            microphone: Permissions.Microphone = .granted, paste: Bool = true, speech: AssetInventory.Status = .installed,
+            installed: Bool = true, hotkeyConflict: Bool = false
+        ) async -> SetupWorld {
+            let world = SetupWorld(microphone: microphone, paste: paste, speech: speech, installed: installed,
+                                   hotkeyConflict: hotkeyConflict)
+            worlds.append(world)
+            await world.engines.prepareSpeechModel()
+            world.model.updateSetup()
+            return world
+        }
+
+        try Self.setup("1-microphone", await world(microphone: .notDetermined, paste: false))
+        try Self.setup("1-microphone-denied", await world(microphone: .denied, paste: false))
+
+        let speech = await world(paste: false, speech: .supported)
+        try Self.setup("2-model-needed", speech)
+        var download = Task { await speech.engines.downloadSpeechModel() }
+        while speech.engines.speechModel != .downloading { try await Task.sleep(for: .milliseconds(5)) }
+        speech.model.updateSetup()
+        try Self.setup("2-model-downloading", speech)
+        // The download asks for the continuation a moment after the state changes.
+        try await Task.sleep(for: .milliseconds(50))
+        speech.speech.failDownload()
+        await download.value
+        speech.model.updateSetup()
+        try Self.setup("2-model-failed", speech)
+        try Self.setup("2-model-unsupported", await world(paste: false, speech: .unsupported))
+
+        try Self.setup("3-paste", await world(paste: false))
+        try Self.setup("3-paste-opened", await world(paste: false), openedPasteSettings: true)
+        let restarted = await world(paste: false)
+        restarted.model.showSetup(resuming: .paste)
+        try Self.setup("3-paste-still-off", restarted)
+        try Self.setup("3-paste-still-off-opened", restarted, openedPasteSettings: true)
+
+        let ready = await world()
+        await ready.engines.prepareRefinement() // fails: no models here, so no "still loading" note
+        try Self.setup("4-try", ready)
+        try Self.setup("4-try-loading-accuracy", await world())
+        let copies = await world(paste: false, installed: false)
+        copies.model.skipPasteSetup()
+        try Self.setup("4-try-no-paste-not-installed", copies)
+        // The most this step can hold: a long hotkey warning and approval needed.
+        let busy = await world(paste: false, hotkeyConflict: true)
+        busy.model.inputSourceChanged()
+        busy.model.skipPasteSetup()
+        busy.loginService.status = .requiresApproval
+        busy.model.loginItem.refresh()
+        busy.model.hotkeyMode = .toggle
+        try Self.setup("4-try-busy", busy)
+        let refused = await world(hotkeyConflict: true)
+        refused.model.inputSourceChanged()
+        refused.loginService.fails = true
+        refused.model.loginItem.set(true)
+        try Self.setup("4-try-login-error", refused)
     }
 }

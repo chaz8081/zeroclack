@@ -526,10 +526,25 @@ final class AppModel {
     func updateSetup() {
         var updated = setup
         updated.update(setupStatus)
-        if updated != setup { setup = updated }
+        moveSetup(to: updated)
     }
 
-    func skipPasteSetup() { setup.skipPaste(setupStatus) }
+    func skipPasteSetup() {
+        var updated = setup
+        updated.skipPaste(setupStatus)
+        moveSetup(to: updated)
+    }
+
+    /// The step can change while the user is looking at the window, so VoiceOver is told. Not
+    /// during a dictation: the microphone would pick up the announcement.
+    private func moveSetup(to updated: SetupFlow) {
+        guard updated != setup else { return }
+        let isNewStep = updated.step != setup.step
+        setup = updated
+        if isNewStep, setupWindow?.isVisible == true, session.phase == .idle {
+            announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
+        }
+    }
 
     func finishSetup() {
         setupUnfinished = false

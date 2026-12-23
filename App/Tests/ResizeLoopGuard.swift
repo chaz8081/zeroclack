@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-/// Stops a resize loop in a shown panel. A size AppKit and SwiftUI can't agree on makes them
+/// Stops a resize loop in a shown panel or window. A size AppKit and SwiftUI can't agree on makes them
 /// resize the window without end, which would crash the test host instead of failing the test.
 ///
 /// The content view's size changes with each window resize, and says so while the resize is
@@ -14,7 +14,7 @@ final class ResizeLoopGuard {
     private var size = NSSize.zero
     private var observer: (any NSObjectProtocol)?
 
-    init(_ panel: NSPanel, limit: Int = 6) throws {
+    init(_ panel: NSWindow, limit: Int = 6) throws {
         let content = try #require(panel.contentView)
         content.postsFrameChangedNotifications = true
         observer = NotificationCenter.default.addObserver(
