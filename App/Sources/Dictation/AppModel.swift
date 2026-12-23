@@ -78,6 +78,13 @@ final class AppModel {
     }
 
     var cleanupRules: Bool { didSet { defaults.set(cleanupRules, forKey: Self.cleanupRulesKey) } }
+    /// Join a dictation to the one pasted just before it (ADR-019, a trial).
+    var joinsDictations: Bool {
+        didSet {
+            defaults.set(joinsDictations, forKey: Self.joinsDictationsKey)
+            joiner.isEnabled = joinsDictations
+        }
+    }
     var aiCleanup: Bool {
         didSet {
             defaults.set(aiCleanup, forKey: Self.aiCleanupKey)
@@ -131,6 +138,7 @@ final class AppModel {
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var inputSourceObserver: InputSourceObserver?
+    @ObservationIgnored private let joiner: DictationJoiner
     /// The keys ⌘ alone must not take under the current layout: `ReservedKeys.current()` except in tests.
     @ObservationIgnored private let reservedKeys: @MainActor () -> HotkeyCenter.Shortcut.ReservedKeys
     /// The character a shortcut takes from typing under the current layout; fixed in tests.
@@ -146,6 +154,7 @@ final class AppModel {
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
+    private static let joinsDictationsKey = "joinsDictations"
     private static let speechModeKey = "speechMode"
     private static let shortcutKeyCodeKey = "hotkeyKeyCode"
     private static let shortcutModifiersKey = "hotkeyModifiers"
@@ -160,6 +169,7 @@ final class AppModel {
         permissions: Permissions? = nil,
         capture: (any AudioCapture)? = nil,
         inserter: (any TextInserter)? = nil,
+        joiner: DictationJoiner? = nil,
         stopDeadline: Duration = .milliseconds(1500),
         makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
@@ -193,6 +203,10 @@ final class AppModel {
         let mode = HotkeyMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .holdToTalk
         hotkeyMode = mode
         cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
+        let joiner = joiner ?? DictationJoiner()
+        self.joiner = joiner
+        joinsDictations = defaults.bool(forKey: Self.joinsDictationsKey)
+        joiner.isEnabled = defaults.bool(forKey: Self.joinsDictationsKey)
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
         setupUnfinished = !defaults.bool(forKey: Self.setupFinishedKey)
@@ -208,7 +222,7 @@ final class AppModel {
         let capture = capture ?? MicrophoneSource()
         self.capture = capture
         session = DictationSession(
-            capture: capture, inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
+            capture: capture, inserter: inserter ?? PasteInserter(joiner: joiner), stopDeadline: stopDeadline)
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         self.makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
@@ -715,6 +729,8 @@ final class AppModel {
     func startDictation() {
         // This copy is about to quit: words spoken now would be lost.
         guard !isRelaunching else { return }
+        // Before the hotkey's own release can be counted.
+        let countsAtStart = joiner.currentCounts()
         // Started from the menu while Settings records a shortcut: the hotkey must work again,
         // or it couldn't stop this dictation.
         cancelRecordingShortcut()
@@ -756,6 +772,7 @@ final class AppModel {
         }
         dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
         lastDictation = nil
+        joiner.dictationStarted(at: countsAtStart, hotkeyPresses: hotkeyMode == .holdToTalk ? 1 : 2)
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)

@@ -25,6 +25,12 @@ struct DictationSettings: View {
                 }
             }
             Section {
+                Toggle("Join Dictations in a Row (Trial)", isOn: Bindable(model).joinsDictations)
+                SettingsNote("When you dictate again in the same app without typing or clicking in between, zclack adds "
+                    + "the missing space, and no capital in the middle of a sentence. For this it asks macOS how many "
+                    + "keys and clicks there were, never which.")
+            }
+            Section {
                 Picker("Recognition", selection: Bindable(model).speechMode) {
                     Text("Parakeet (best accuracy)").tag(AppModel.SpeechMode.parakeet)
                     Text("Apple only (fastest)").tag(AppModel.SpeechMode.appleOnly)

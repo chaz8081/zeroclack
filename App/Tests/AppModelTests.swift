@@ -200,7 +200,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     private func makeModel(
         engines: EngineHub? = nil,
         recognizer: ScriptedRecognizer = ScriptedRecognizer(),
-        inserter: FakeInserter = FakeInserter(outcome: .pasted),
+        inserter: any TextInserter = FakeInserter(outcome: .pasted),
+        joiner: DictationJoiner? = nil,
         microphone: Permissions.Microphone = .granted,
         accessibility: Bool = true,
         stopDeadline: Duration = .milliseconds(1500),
@@ -227,6 +228,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             permissions: permissions ?? Permissions(probe: { status }),
             capture: capture,
             inserter: inserter,
+            joiner: joiner,
             stopDeadline: stopDeadline,
             makeRecognizer: makeRecognizer ?? { _, _ in hasRecognizer() ? recognizer : nil },
             makePanel: { _ in panel },
@@ -269,6 +271,45 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let reloaded = makeModel()
         #expect(!reloaded.cleanupRules)
         #expect(!reloaded.aiCleanup)
+    }
+
+    @Test func joiningDictationsDefaultsOffAndPersists() {
+        let joiner = FakeDesk().makeJoiner()
+        let model = makeModel(joiner: joiner)
+        #expect(!model.joinsDictations)
+        #expect(!joiner.isEnabled)
+        model.joinsDictations = true
+        #expect(joiner.isEnabled)
+        let reloaded = FakeDesk().makeJoiner(enabled: false)
+        #expect(makeModel(joiner: reloaded).joinsDictations)
+        #expect(reloaded.isEnabled)
+    }
+
+    @Test(arguments: [HotkeyMode.holdToTalk, .toggle])
+    func onlyThePastedTextIsJoined(mode: HotkeyMode) async {
+        let desk = FakeDesk()
+        let joiner = desk.makeJoiner()
+        let inserter = PasteInserter(pasteboard: desk.pasteboard, environment: desk, restoreDelay: .zero, joiner: joiner)
+        let model = makeModel(inserter: inserter, joiner: joiner)
+        model.joinsDictations = true
+        model.hotkeyMode = mode
+        for _ in 0..<2 {
+            model.hotkeyPressed()
+            if mode == .toggle {
+                desk.typeKey()
+                model.hotkeyReleased()
+            }
+            #expect(await eventually { !model.session.snapshot.text.isEmpty })
+            if mode == .toggle { model.hotkeyPressed() }
+            desk.typeKey()
+            model.hotkeyReleased()
+            #expect(await eventually { model.session.phase == .idle && model.panelState == .pasted })
+            await joiner.waitUntilSettled()
+        }
+        #expect(desk.pasted == ["Hello world", " Hello world"])
+        #expect(model.session.lastResult?.text == "Hello world")
+        await inserter.waitForPendingRestore()
+        desk.pasteboard.releaseGlobally()
     }
 
     @Test func cleanupPipelineFollowsSettingsAndAvailability() {

@@ -54,3 +54,16 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - Copy the model folder to the Desktop, append a byte to `config.json` (`printf x >> config.json`), import it: refused, "did not match the fingerprint… (config.json)". Add an extra file instead: refused, "… not part of Parakeet TDT 0.6B v3 (…). Remove the extra files and import again."
 - With the imported copy in use, edit a file inside `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models/parakeet-tdt-0.6b-v3` and relaunch: the row says its files changed and zclack uses the copy inside the app.
 - **Use** on the bundled row switches back (Parakeet reloads); **Remove** on the imported row asks first, then deletes it.
+
+## Joining dictations in a row (item 17, ADR-019)
+
+Turn on Settings → Dictation → **Join Dictations in a Row (Trial)**, then use zclack normally for a day. First, in a text field:
+
+- Dictate two sentences with the hotkey, one after the other, touching nothing in between: `First one. Second one.` If there is never a space, macOS counts something zclack did not expect; that ends the trial, or needs another look.
+- Dictate, press Return, dictate: the second starts with no space.
+- Dictate, click somewhere else in the text, dictate: no space is added.
+- Dictate, switch to another app with ⌘Tab, dictate: no space is added.
+- In a chat app: dictate, send with Return, dictate: the empty field gets no space.
+- Repeat the first two with **Press to Toggle**.
+
+During the day, note every space or small letter that was wrong, and in which app.
