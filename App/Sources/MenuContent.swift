@@ -49,9 +49,7 @@ struct MenuContent: View {
         }
     }
 
-    /// A menu-bar-only app must activate itself, or the window opens behind other apps.
     private func show(_ id: String) {
-        NSApplication.shared.activate()
-        openWindow(id: id)
+        WindowFront.open(id) { openWindow(id: $0) }
     }
 }

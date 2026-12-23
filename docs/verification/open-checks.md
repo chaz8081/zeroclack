@@ -22,7 +22,7 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 
 ## Settings and hotkey (item 5, ADR-014)
 
-- Open Settings from the menu while another app is in front: the window must come to the front. Close it and open it again.
+- Open Settings from the menu while another app is in front: the window must come to the front. Close it and open it again. Owner, 2026-12-23: with Ghostty in front it opened behind Ghostty's window. Fixed (`WindowFront`); check again with Ghostty, also with Settings already open behind it, and that typing works in it without a click.
 - Click the hotkey, press ⌃⌥D: the menu's **Start Dictation** item and the panel's stop hint ("⌃⌥D to finish", for a dictation started from the menu) show ⌃⌥D, and holding ⌃⌥D dictates. ⌃⌥Space no longer does.
 - Record the current shortcut again: no dictation starts while recording. Press Esc while recording, and switch to another app while recording: the old hotkey still works afterwards.
 - Try ⇧A, a bare letter, ⌘V or ⌘C: refused with a message. Try F13 alone and ⌘⇧V: accepted.
