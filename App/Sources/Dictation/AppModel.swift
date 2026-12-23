@@ -55,6 +55,11 @@ final class AppModel {
     private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: .working, paste: false))
     /// Setup has never been finished: it opens at launch.
     private(set) var setupUnfinished: Bool
+    /// Restart zclack couldn't start the new copy; cleared by the next try.
+    private(set) var restartFailed = false
+    static let restartFailure = "zclack couldn't restart. Quit it from the menu, then open it again."
+    /// How long the panel's current message stays before hiding by itself; nil if it stays.
+    @ObservationIgnored private(set) var autoHideDelay: Duration?
     /// The hotkey is not registered: zclack can't hear it.
     private(set) var hotkeyError: String?
     /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
@@ -537,6 +542,18 @@ final class AppModel {
 
     var shouldOpenSetup: Bool { needsSetup || setupUnfinished }
 
+    /// Settings' Allow… and Run Setup Again…: unlike the menu and the hotkey, they also move an
+    /// open window to the first step that needs doing, such as a paste step skipped earlier.
+    func runSetupAgain() {
+        permissions.refresh()
+        if setupWindow?.isVisible == true {
+            // A rebuilt setup starts without the consent to download, like a newly opened one.
+            agreedToDownload = false
+            moveSetup(to: SetupFlow(status: setupStatus, resuming: setup.pasteStillOff ? .paste : nil))
+        }
+        showSetup()
+    }
+
     /// Opens setup at the first step that still needs doing, or brings it forward. An open
     /// window keeps its step, and with it a skipped paste step.
     func showSetup(resuming step: SetupFlow.Step? = nil) {
@@ -591,10 +608,11 @@ final class AppModel {
 
     /// Starts a fresh zclack and quits this one. macOS gives a running app its paste permission
     /// (post-event status) once, so a change in System Settings applies only after a restart.
-    /// Setup reopens there.
+    /// Setup reopens there. Not during a dictation, whose words would be lost.
     func relaunch() {
-        guard !isRelaunching else { return }
+        guard !isRelaunching, session.phase == .idle else { return }
         isRelaunching = true
+        restartFailed = false
         rememberSetupStep(setup.step)
         // Both copies run for a moment: the new one must find the hotkey free.
         let hadHotkey = hotkeyActive
@@ -606,6 +624,8 @@ final class AppModel {
                 _ = takeRememberedSetupStep() // the next ordinary launch must not resume it
                 if hadHotkey { activateHotkey() }
                 isRelaunching = false
+                restartFailed = true
+                announce(Self.restartFailure)
             }
         }
     }
@@ -668,6 +688,8 @@ final class AppModel {
     }
 
     func startDictation() {
+        // This copy is about to quit: words spoken now would be lost.
+        guard !isRelaunching else { return }
         // Started from the menu while Settings records a shortcut: the hotkey must work again,
         // or it couldn't stop this dictation.
         cancelRecordingShortcut()
@@ -822,6 +844,7 @@ final class AppModel {
     private func present(_ state: PanelState, hideAfter delay: Duration? = nil) {
         hideTask?.cancel()
         hideTask = nil
+        autoHideDelay = state == .hidden ? nil : delay
         panelState = state
         if let text = state.announcement { announce(text) }
         if panel == nil { panel = makePanel(self) }
