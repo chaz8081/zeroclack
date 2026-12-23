@@ -90,13 +90,17 @@ macOS remembers the microphone and paste permissions for each code signature. A 
 
 1. Open Keychain Access and choose **Keychain Access → Certificate Assistant → Create a Certificate…**.
 2. Name it `zclack Local Signing`, set Identity Type to **Self Signed Root** and Certificate Type to **Code Signing**, then click Create.
-3. Check that macOS treats it as a valid code-signing identity. This command should list `zclack Local Signing`:
+3. Check that macOS treats it as a valid code-signing identity:
 
 ```bash
 security find-identity -v -p codesigning
 ```
 
-If it is not listed, open the certificate in Keychain Access, expand **Trust**, set **Code Signing** to **Always Trust**, close the window (enter your password), and run the command again.
+The output must list `zclack Local Signing` and report at least `1 valid identities found`.
+
+If Keychain Access shows the certificate but the command reports `0 valid identities found`, the certificate is installed but is not trusted for code signing. Double-click the certificate in Keychain Access, expand **Trust**, set only **Code Signing** to **Always Trust**, and close the window (enter your password). Leave the other trust settings unchanged. Then run the command again.
+
+You can run `Tools/doctor.sh --prerequisites` to check the certificate and the other installation requirements.
 
 The certificate stays in your keychain and is never uploaded anywhere. To use a certificate with another name, set `ZCLACK_SIGN_IDENTITY` to that name when you run the script.
 
