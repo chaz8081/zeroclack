@@ -1,11 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// Hosts the setup checklist in a normal window (opened at launch when something is missing).
+/// The setup window as `AppModel` sees it; faked in tests.
+@MainActor
+protocol SetupWindowPresenting: AnyObject {
+    var isVisible: Bool { get }
+    func show()
+    func close()
+}
+
+/// Hosts the setup checklist in a normal window (opened at launch until setup has been finished,
+/// or when something is missing).
 /// While the window is open it re-reads the permissions every second: macOS sends no
 /// notification when Accessibility is granted.
 @MainActor
-final class SetupWindowController: NSObject, NSWindowDelegate {
+final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresenting {
     private unowned let model: AppModel
     private var window: NSWindow?
     private var pollTask: Task<Void, Never>?
@@ -34,6 +43,8 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         startPolling()
     }
 
+    func close() { window?.close() }
+
     func windowWillClose(_ notification: Notification) {
         pollTask?.cancel()
         pollTask = nil
@@ -46,6 +57,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
                 guard let self else { return }
                 let before = (self.model.permissions.microphone, self.model.permissions.accessibility)
                 self.model.permissions.refresh()
+                self.model.updateSetup()
                 let after = (self.model.permissions.microphone, self.model.permissions.accessibility)
                 // A permission changed in System Settings: bring the checklist back into view
                 // (without activating zclack) so the user sees the result after closing Settings.

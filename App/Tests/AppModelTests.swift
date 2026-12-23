@@ -145,6 +145,18 @@ private final class FakePanel: DictationPanelPresenting {
     func hide() { hides += 1 }
 }
 
+/// The setup window, never on screen.
+@MainActor
+private final class FakeSetupWindow: SetupWindowPresenting {
+    private(set) var isVisible = false
+    private(set) var shows = 0
+    func show() {
+        shows += 1
+        isVisible = true
+    }
+    func close() { isVisible = false }
+}
+
 private func final(_ text: String) -> TranscriptEvent {
     let span = TimeSpan(start: 0, end: 1)
     let words = TimedTokenizer.words(from: [.init(text: text, span: span)], fallback: span)
@@ -169,6 +181,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     private lazy var store = UserDefaults(suiteName: suiteName)!
     private let panel = FakePanel()
     private let capture = FakeCapture()
+    private let setupWindow = FakeSetupWindow()
     /// Each test's own history folder (ADR-015): never the app's real one.
     let historyFolder = FileManager.default.temporaryDirectory
         .appending(path: "zclack-model-history-\(UUID().uuidString)/History.noindex")
@@ -189,10 +202,13 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
         announce: @escaping @MainActor (String) -> Void = { _ in },
         copy: @escaping @MainActor (String) -> Void = { _ in },
-        hasRecognizer: @escaping @MainActor () -> Bool = { true }
+        hasRecognizer: @escaping @MainActor () -> Bool = { true },
+        startNewInstance: @escaping @MainActor () async -> Bool = { false },
+        quit: @escaping @MainActor () -> Void = {}
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
+        let setupWindow = setupWindow
         return AppModel(
             defaults: store,
             // Never the real Apple Intelligence: dictation start re-reads its availability.
@@ -208,7 +224,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             reservedKeys: reservedKeys,
             history: HistoryStore(defaults: store, folder: historyFolder),
             announce: announce,
-            copy: copy
+            copy: copy,
+            makeSetupWindow: { _ in setupWindow },
+            // Never the real ones: they would start another zclack and quit the test host.
+            startNewInstance: startNewInstance,
+            quit: quit
         )
     }
 
@@ -370,6 +390,139 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(!needsSetup(.granted, accessibility: false))
         #expect(needsSetup(.denied, accessibility: true))
         #expect(needsSetup(.notDetermined, accessibility: true))
+    }
+
+    // MARK: Setup (ADR-018)
+
+    @Test func setupOpensUntilFinishedOnce() {
+        let model = makeModel()
+        model.permissions.refresh()
+        #expect(!model.needsSetup)
+        #expect(model.shouldOpenSetup) // never finished
+        model.finishSetup()
+        #expect(!model.shouldOpenSetup)
+        #expect(!makeModel().setupUnfinished) // remembered
+    }
+
+    @Test func aMissingPastePermissionNeverReopensFinishedSetup() {
+        let model = makeModel(accessibility: false)
+        model.permissions.refresh()
+        model.finishSetup()
+        #expect(!model.shouldOpenSetup)
+    }
+
+    @Test func restartRemembersTheStepOnce() {
+        let model = makeModel(accessibility: false)
+        model.rememberSetupStep(.paste)
+        let restarted = makeModel(accessibility: false)
+        #expect(restarted.takeRememberedSetupStep() == .paste)
+        #expect(restarted.takeRememberedSetupStep() == nil)
+    }
+
+    @Test func setupOpensOnItsOwnOncePerLaunch() {
+        let model = makeModel()
+        model.permissions.refresh()
+        model.openSetupIfNeeded()
+        #expect(setupWindow.shows == 1)
+        setupWindow.close() // without finishing
+        model.openSetupIfNeeded() // the speech model check ended
+        #expect(setupWindow.shows == 1)
+        model.showSetup() // the user asks
+        #expect(setupWindow.shows == 2)
+    }
+
+    @Test func setupTheUserClosedIsNotReopened() {
+        let model = makeModel()
+        model.permissions.refresh()
+        model.showSetup()
+        setupWindow.close()
+        model.openSetupIfNeeded()
+        #expect(setupWindow.shows == 1)
+    }
+
+    @Test func setupWaitsForTheDictationToEnd() async {
+        let model = makeModel()
+        await startAndHear(model)
+        model.openSetupIfNeeded()
+        #expect(setupWindow.shows == 0)
+        await model.stopDictation()
+        #expect(await eventually { setupWindow.shows == 1 })
+    }
+
+    @Test func anOpenSetupKeepsItsStep() {
+        let model = makeModel(accessibility: false)
+        model.showSetup()
+        #expect(model.setup.step == .paste)
+        model.skipPasteSetup()
+        #expect(model.setup.step == .tryIt)
+        model.showSetup() // the menu, or a dictation that found something missing
+        #expect(model.setup.step == .tryIt)
+        model.updateSetup() // the window's poll
+        #expect(model.setup.step == .tryIt)
+        model.finishSetup()
+        #expect(!setupWindow.isVisible)
+        model.showSetup() // opened anew: from the first step that isn't done
+        #expect(model.setup.step == .paste)
+    }
+
+    @Test func launchCarriesOnAfterARestart() {
+        let model = makeModel(accessibility: false)
+        model.finishSetup() // the restart button works whether or not setup was finished
+        model.rememberSetupStep(.paste)
+        model.permissions.refresh()
+        model.openSetupAtLaunch()
+        #expect(setupWindow.shows == 1)
+        #expect(model.setup.step == .paste && model.setup.pasteStillOff)
+        setupWindow.close()
+        model.openSetupAtLaunch() // the next launch
+        #expect(setupWindow.shows == 1)
+    }
+
+    @Test func restartingLetsGoOfTheHotkeyBeforeTheNewCopyStarts() async {
+        let shortcut = HotkeyCenter.Shortcut(
+            keyCode: UInt32(kVK_F15), modifiers: UInt32(cmdKey | controlKey | optionKey))
+        var freeAtStart: [Bool] = []
+        var quits = 0
+        let model = makeModel(
+            accessibility: false,
+            startNewInstance: {
+                freeAtStart.append(self.isFree(shortcut))
+                return true
+            },
+            quit: { quits += 1 })
+        model.changeShortcut(shortcut)
+        model.activateHotkey()
+        defer { model.deactivateHotkey() }
+        model.showSetup()
+        model.relaunch()
+        model.relaunch() // a second click starts no second copy
+        #expect(await eventually { quits == 1 })
+        #expect(freeAtStart == [true])
+        #expect(makeModel().takeRememberedSetupStep() == .paste) // left for the new copy
+    }
+
+    @Test func aRestartThatFailsForgetsTheStepAndKeepsTheHotkey() async {
+        let shortcut = HotkeyCenter.Shortcut(
+            keyCode: UInt32(kVK_F16), modifiers: UInt32(cmdKey | controlKey | optionKey))
+        var starts = 0
+        var quits = 0
+        let model = makeModel(
+            accessibility: false,
+            startNewInstance: {
+                starts += 1
+                return false
+            },
+            quit: { quits += 1 })
+        model.changeShortcut(shortcut)
+        model.activateHotkey()
+        defer { model.deactivateHotkey() }
+        model.showSetup()
+        model.relaunch()
+        #expect(await eventually { starts == 1 && !isFree(shortcut) })
+        #expect(model.takeRememberedSetupStep() == nil)
+        #expect(quits == 0)
+        model.relaunch() // the button works again
+        #expect(await eventually { starts == 2 && !isFree(shortcut) })
     }
 
     @Test func panelStopButtonStopsTheSession() async {
