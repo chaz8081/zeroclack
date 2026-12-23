@@ -178,6 +178,13 @@ public struct TranscriptMerger: Sendable {
                     afterQuestion: RuleCleaner.endsWithQuestion(before),
                     runsBefore: runs, runEndedBefore: runEndsWithSegment)
             }
+            // A word said again after the pause, inside the sentence: "send the." / "The report."
+            if dropsRestartsAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
+               let single = RepeatedWords.droppingAtSeam(left: last.text, right: text)
+            {
+                runs[runs.count - 1].text = single.left
+                text = single.right
+            }
             if joinsSentencesAtSeams, piece.isSegment, runEndsWithSegment, let last = runs.last,
                let joined = RuleCleaner.joinedAtSeam(left: last.text, right: text)
             {

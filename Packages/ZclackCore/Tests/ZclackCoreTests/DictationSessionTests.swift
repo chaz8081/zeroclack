@@ -525,22 +525,22 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
     }
 
     private static let longSegment =
-        "We tested the the build. " + (0..<95).map { "word\($0)" }.joined(separator: " ") + "."
+        "We really really tested the build. " + (0..<95).map { "word\($0)" }.joined(separator: " ") + "."
 
     @Test func aLongSegmentGetsTheLongerModelBudgetWhileListening() async throws {
-        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "the the", with: "the") }
+        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "really really", with: "really") }
         let session = session()
         session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
                       cleanup: CleanupPipeline(rules: true, model: model))
         capture.send()
-        #expect(await eventually { session.snapshot.text.hasPrefix("We tested the build. ") })
+        #expect(await eventually { session.snapshot.text.hasPrefix("We really tested the build. ") })
         let result = try #require(await session.stop())
-        #expect(result.text.hasPrefix("We tested the build. "))
+        #expect(result.text.hasPrefix("We really tested the build. "))
     }
 
     @Test func stopWaitsAtMostTheCleanupDeadlineForALongSegment() async throws {
         // Within the long segment's 1.4 s budget the model would be used; stop does not wait for it.
-        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "the the", with: "the") }
+        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "really really", with: "really") }
         let session = session() // default cleanupDeadline: 0.8 s
         session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
                       cleanup: CleanupPipeline(rules: true, model: model))
@@ -552,25 +552,25 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let elapsed = clock.now - start
         #expect(elapsed < .milliseconds(1000), "took \(elapsed)")
         #expect(result.text == RuleCleaner.clean(Self.longSegment)) // the rules text
-        #expect(result.text.hasPrefix("We tested the the build. Word0 "))
+        #expect(result.text.hasPrefix("We really really tested the build. Word0 "))
     }
 
     @Test func theModelsAnswerForAnEarlierHearingIsNotUsed() async throws {
         // Pass 2 hears the segment again, with the speech after a pause, while the model still
         // works on the first hearing. Its late answer must not replace the longer text.
         let model = ScriptedCleaner(delay: .milliseconds(400), ignoresCancellation: true) {
-            $0.replacingOccurrences(of: "the the", with: "the")
+            $0.replacingOccurrences(of: "really really", with: "really")
         }
         let session = session()
         session.start(
             with: Scripted(
-                refines: true, perChunk: [segment(0, "We tested the the build because of.", 0, 2)],
-                atEnd: [segment(0, "We tested the the build because of traffic on the bridge.", 0, 6)]),
+                refines: true, perChunk: [segment(0, "We really really tested the build because of.", 0, 2)],
+                atEnd: [segment(0, "We really really tested the build because of traffic on the bridge.", 0, 6)]),
             cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(5)))
         capture.send()
         #expect(await eventually { model.count == 1 })
         let result = try #require(await session.stop())
-        #expect(result.text == "We tested the build because of traffic on the bridge.")
+        #expect(result.text == "We really tested the build because of traffic on the bridge.")
         #expect(model.count == 2) // the outdated work did not hold up the new text's
     }
 
