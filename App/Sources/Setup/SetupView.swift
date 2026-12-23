@@ -167,13 +167,23 @@ private struct PasteStep: View {
                 """)
                 Text("2. Turn on **Zclack**. If it isn't listed, drag it in from the Finder window that opens.")
                 Text("3. Come back and restart zclack. Setup continues right here.")
+                if model.restartFailed {
+                    Label {
+                        Text(AppModel.restartFailure)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
             Button("Skip, I'll Press ⌘V") { model.skipPasteSetup() }
             if openedSettings {
                 Button("Open System Settings") { model.permissions.requestAccessibility() }
-                Button("Restart zclack") { model.relaunch() }.buttonStyle(.borderedProminent)
+                Button("Restart zclack") { model.relaunch() }
+                    .buttonStyle(.borderedProminent)
+                    // A restart now would lose the dictation's words.
+                    .disabled(model.session.phase != .idle)
             } else {
                 Button("Open System Settings") {
                     openedSettings = true

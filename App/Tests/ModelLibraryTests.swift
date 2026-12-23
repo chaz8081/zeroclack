@@ -209,7 +209,8 @@ private final class LibraryFixture {
                                 prewarmAI: {})
         let model = AppModel(defaults: fixture.defaults, engines: engines, models: library,
                              permissions: Permissions(probe: { .init(microphone: .granted, accessibility: true) }),
-                             capture: SilentCapture())
+                             capture: SilentCapture(),
+                             loginItem: LoginItem(service: SetupLoginItem(), appURL: URL(filePath: "/tmp/Zclack.app")))
         await library.importModel(from: try fixture.source())
         #expect(model.engines.modelRoots == EngineHub.ModelRoots(speech: fixture.storeRoot, voiceActivity: fixture.bundleRoot))
         #expect(model.engines.refinement == .notStarted) // loaded at launch or on the next change

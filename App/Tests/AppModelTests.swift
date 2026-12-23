@@ -184,10 +184,14 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     /// Each test's own history folder (ADR-015): never the app's real one.
     let historyFolder = FileManager.default.temporaryDirectory
         .appending(path: "zclack-model-history-\(UUID().uuidString)/History.noindex")
+    /// Imports go to a temporary folder: the app's real one is in the owner's zclack's container.
+    private let modelStore = FileManager.default.temporaryDirectory
+        .appending(path: "zclack-model-store-\(UUID().uuidString)")
 
     deinit {
         UserDefaults().removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: historyFolder.deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: modelStore)
     }
 
     private func makeModel(
@@ -203,7 +207,10 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         copy: @escaping @MainActor (String) -> Void = { _ in },
         hasRecognizer: @escaping @MainActor () -> Bool = { true },
         startNewInstance: @escaping @MainActor () async -> Bool = { false },
-        quit: @escaping @MainActor () -> Void = {}
+        quit: @escaping @MainActor () -> Void = {},
+        permissions: Permissions? = nil,
+        makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
+        makeAICleaner: @escaping @MainActor () -> any TextCleaner = { EchoCleaner() }
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
@@ -212,18 +219,21 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             defaults: store,
             // Never the real Apple Intelligence: dictation start re-reads its availability.
             engines: engines ?? EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
-            permissions: Permissions(probe: { status }),
+            models: ModelLibrary(storeRoot: modelStore, defaults: store),
+            permissions: permissions ?? Permissions(probe: { status }),
             capture: capture,
             inserter: inserter,
             stopDeadline: stopDeadline,
-            makeRecognizer: { _, _ in hasRecognizer() ? recognizer : nil },
+            makeRecognizer: makeRecognizer ?? { _, _ in hasRecognizer() ? recognizer : nil },
             makePanel: { _ in panel },
-            makeAICleaner: { EchoCleaner() },
+            makeAICleaner: makeAICleaner,
             systemShortcutConflict: systemConflict,
             reservedKeys: reservedKeys,
             history: HistoryStore(defaults: store, folder: historyFolder),
             announce: announce,
             copy: copy,
+            // Never macOS's login items.
+            loginItem: LoginItem(service: SetupLoginItem(), appURL: URL(filePath: "/Applications/Zclack.app")),
             makeSetupWindow: { _ in setupWindow },
             // Never the real ones: they would start another zclack and quit the test host.
             startNewInstance: startNewInstance,
@@ -307,17 +317,10 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
                             aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
         hub.checkAICleanup(prewarm: false)
-        let model = AppModel(
-            defaults: store,
+        let model = makeModel(
             engines: hub,
-            permissions: Permissions(probe: { Permissions.Status(microphone: .granted, accessibility: true) }),
-            capture: FakeCapture(),
-            inserter: FakeInserter(outcome: .pasted),
-            stopDeadline: .milliseconds(1500),
             makeRecognizer: { _, _ in ScriptedRecognizer(refines: false) },
-            makePanel: { [panel] _ in panel },
-            makeAICleaner: { cleanersMade += 1; return EchoCleaner() }
-        )
+            makeAICleaner: { cleanersMade += 1; return EchoCleaner() })
         #expect(model.aiCleanup)
         #expect(model.makeCleanup(refines: false)?.model == nil)
         #expect(model.makeCleanup(refines: false)?.rules == true)
@@ -462,6 +465,72 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(!setupWindow.isVisible)
         model.showSetup() // opened anew: from the first step that isn't done
         #expect(model.setup.step == .paste)
+    }
+
+    /// Settings' Allow… and Run Setup Again… go to what needs doing, even from a setup window
+    /// left on "Try it" after a skip.
+    @Test func runningSetupAgainLeavesASkippedStep() {
+        var spoken: [String] = []
+        let model = makeModel(accessibility: false, announce: { spoken.append($0) })
+        model.showSetup()
+        model.skipPasteSetup()
+        spoken = []
+        model.runSetupAgain()
+        #expect(model.setup.step == .paste && !model.setup.pasteStillOff)
+        #expect(setupWindow.shows == 2)
+        #expect(spoken == ["Step 3 of 4: Let zclack paste for you"])
+        model.runSetupAgain() // already there: nothing new to say
+        #expect(spoken.count == 1)
+    }
+
+    @Test func runningSetupAgainKeepsSayingPasteIsStillOff() {
+        let model = makeModel(accessibility: false)
+        model.showSetup(resuming: .paste)
+        model.runSetupAgain()
+        #expect(model.setup.pasteStillOff)
+    }
+
+    @Test func restartWaitsForTheDictationToEnd() async {
+        var starts = 0
+        let model = makeModel(accessibility: false, startNewInstance: {
+            starts += 1
+            return true
+        })
+        model.showSetup()
+        await startAndHear(model)
+        model.relaunch()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(starts == 0)
+        #expect(model.takeRememberedSetupStep() == nil)
+        await model.stopDictation()
+        model.relaunch()
+        #expect(await eventually { starts == 1 })
+    }
+
+    /// The new copy takes a moment to start; words spoken meanwhile would be lost with this one.
+    @Test func noDictationStartsWhileRestarting() {
+        let model = makeModel(accessibility: false, startNewInstance: { true })
+        model.showSetup()
+        model.relaunch()
+        model.startDictation()
+        #expect(model.session.phase == .idle)
+    }
+
+    @Test func aFailedRestartSaysSoUntilTheNextTry() async {
+        var starts = 0
+        var spoken: [String] = []
+        let model = makeModel(accessibility: false, announce: { spoken.append($0) }, startNewInstance: {
+            starts += 1
+            return false
+        })
+        model.showSetup()
+        #expect(!model.restartFailed)
+        model.relaunch()
+        #expect(await eventually { model.restartFailed })
+        #expect(spoken == [AppModel.restartFailure])
+        model.relaunch()
+        #expect(!model.restartFailed) // cleared by the next try
+        #expect(await eventually { starts == 2 && model.restartFailed })
     }
 
     @Test func launchCarriesOnAfterARestart() {
@@ -714,16 +783,12 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         }
         let probe = Probe()
         let inserter = FakeInserter(outcome: .pasted)
-        let model = AppModel(
-            defaults: store,
-            engines: EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
+        let model = makeModel(
+            inserter: inserter,
             permissions: Permissions(probe: {
                 probe.phasesSeen.append(probe.model?.session.phase)
                 return Permissions.Status(microphone: probe.microphone, accessibility: true)
-            }),
-            capture: capture, inserter: inserter,
-            makeRecognizer: { _, _ in ScriptedRecognizer() }, makePanel: { [panel] _ in panel },
-            makeAICleaner: { EchoCleaner() })
+            }))
         probe.model = model
         model.permissions.refresh() // launch() does this in the app
         probe.phasesSeen = []
@@ -875,11 +940,12 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.hasPendingAutoHide)
     }
 
-    @Test func stillLoadingStaysForFourSeconds() async throws {
+    @Test func stillLoadingStaysForFourSeconds() {
         let model = makeModel(hasRecognizer: { false })
         model.startDictation()
-        try await Task.sleep(for: .milliseconds(3500))
         #expect(model.panelState == .notice("Still loading. Try again in a few seconds."))
+        #expect(model.autoHideDelay == .seconds(4))
+        #expect(model.hasPendingAutoHide)
     }
 
     @Test func startingAgainWhilePastedKeepsThePanel() async throws {
@@ -1056,16 +1122,10 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func appleOnlyDictatesWithoutPass2() async {
         var refining: [Bool] = []
-        let model = AppModel(
-            defaults: store,
-            engines: EngineHub(aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {}),
-            permissions: Permissions(probe: { Permissions.Status(microphone: .granted, accessibility: true) }),
-            capture: capture, inserter: FakeInserter(outcome: .pasted),
-            makeRecognizer: { _, refine in
-                refining.append(refine)
-                return ScriptedRecognizer(refines: refine)
-            },
-            makePanel: { [panel] _ in panel }, makeAICleaner: { EchoCleaner() })
+        let model = makeModel(makeRecognizer: { _, refine in
+            refining.append(refine)
+            return ScriptedRecognizer(refines: refine)
+        })
         await startAndHear(model)
         await model.stopDictation()
         model.speechMode = .appleOnly

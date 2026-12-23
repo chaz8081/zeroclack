@@ -168,6 +168,54 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
     }
 }
 
+/// The real window, all but invisible and never activating zclack.
+@MainActor
+@Suite struct SetupWindowControllerTests {
+    private func controller(_ model: AppModel, shown: @escaping @MainActor (NSWindow) -> Void) -> SetupWindowController {
+        SetupWindowController(model: model) { window in
+            window.alphaValue = 0.01
+            window.ignoresMouseEvents = true
+            window.orderFrontRegardless()
+            shown(window)
+        }
+    }
+
+    /// What was dictated into "Try it" must not be there the next time.
+    @Test func aClosedWindowIsLetGoAndTheNextOneStartsClean() async throws {
+        let world = SetupWorld()
+        defer { world.cleanUp() }
+        await world.engines.prepareSpeechModel()
+        world.model.updateSetup()
+        // Weak: a closed window's content must be let go. AppKit may keep the window itself longer.
+        weak var first: NSViewController?
+        weak var latest: NSWindow?
+        let controller = controller(world.model) { window in
+            if first == nil { first = window.contentViewController }
+            latest = window
+        }
+        controller.show()
+        #expect(controller.isVisible && controller.isPolling)
+        try await settle()
+        do {
+            let field = try #require(latest?.firstResponder as? NSTextView)
+            field.insertText("my secret words", replacementRange: field.selectedRange())
+        }
+        latest?.setFrameOrigin(NSPoint(x: 120, y: 140))
+
+        latest?.performClose(nil) // the close button
+        #expect(!controller.isVisible && !controller.isPolling)
+        #expect(await eventually { first == nil })
+
+        controller.show()
+        defer { controller.close() }
+        #expect(controller.isVisible && controller.isPolling)
+        try await settle()
+        let field = try #require(latest?.firstResponder as? NSTextView)
+        #expect(field.string.isEmpty)
+        #expect(latest?.frame.origin == NSPoint(x: 120, y: 140)) // where the user left it
+    }
+}
+
 /// Setup's Download and Try Again buttons, with Apple's speech model faked.
 @MainActor
 @Suite struct SetupSpeechModelTests {
@@ -243,6 +291,22 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         await failADownload(world)
         model.finishSetup() // closes the window
         model.showSetup()
+
+        let retry = Task { await model.retrySpeechModel() }
+        #expect(await eventually { world.engines.speechModel == .needsDownload })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(world.speech.installCalls == 1)
+        world.speech.failDownload()
+        await retry.value
+    }
+
+    /// Run Setup Again… rebuilds an open window: a Download clicked before it no longer counts.
+    @Test func theConsentDoesNotSurviveRunningSetupAgain() async {
+        let world = await onTheSpeechStep()
+        defer { world.cleanUp() }
+        let model: AppModel = world.model
+        await failADownload(world)
+        model.runSetupAgain()
 
         let retry = Task { await model.retrySpeechModel() }
         #expect(await eventually { world.engines.speechModel == .needsDownload })

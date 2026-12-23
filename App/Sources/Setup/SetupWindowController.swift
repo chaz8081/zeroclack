@@ -16,12 +16,24 @@ protocol SetupWindowPresenting: AnyObject {
 @MainActor
 final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresenting {
     private unowned let model: AppModel
+    /// nil once closed, so what was dictated into "Try it" doesn't come back.
     private var window: NSWindow?
+    /// Where the user left the window; kept in memory only.
+    private var lastOrigin: NSPoint?
     private var pollTask: Task<Void, Never>?
 
-    init(model: AppModel) {
+    /// Puts the window in front; tests keep it all but invisible and never activate zclack.
+    private let present: @MainActor (NSWindow) -> Void
+
+    init(model: AppModel, present: (@MainActor (NSWindow) -> Void)? = nil) {
         self.model = model
+        self.present = present ?? { window in
+            NSApplication.shared.activate()
+            window.makeKeyAndOrderFront(nil)
+        }
     }
+
+    var isPolling: Bool { pollTask != nil }
 
     var isVisible: Bool { window?.isVisible ?? false }
 
@@ -35,11 +47,14 @@ final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresen
             // Follow the user to the active Space (System Settings may open on another one).
             window.collectionBehavior = [.moveToActiveSpace]
             window.delegate = self
-            window.center() // once: later shows keep wherever the user moved it
+            if let lastOrigin { window.setFrameOrigin(lastOrigin) }
+            // The first time, or the display it was on is gone.
+            if lastOrigin == nil || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+                window.center()
+            }
             self.window = window
         }
-        NSApplication.shared.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window { present(window) }
         startPolling()
     }
 
@@ -48,6 +63,11 @@ final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresen
     func windowWillClose(_ notification: Notification) {
         pollTask?.cancel()
         pollTask = nil
+        guard let closed = window else { return }
+        lastOrigin = closed.frame.origin
+        window = nil
+        // AppKit is still closing it: the task holds the window until that is done.
+        Task { closed.contentViewController = nil }
     }
 
     private func startPolling() {
