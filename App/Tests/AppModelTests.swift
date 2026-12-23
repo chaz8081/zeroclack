@@ -206,6 +206,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         stopDeadline: Duration = .milliseconds(1500),
         systemConflict: @escaping @MainActor (HotkeyCenter.Shortcut) -> Bool = { _ in false },
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
+        takenCharacter: @escaping @MainActor (HotkeyCenter.Shortcut) -> String? = { _ in nil },
         announce: @escaping @MainActor (String) -> Void = { _ in },
         copy: @escaping @MainActor (String) -> Void = { _ in },
         hasRecognizer: @escaping @MainActor () -> Bool = { true },
@@ -232,6 +233,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             makeAICleaner: makeAICleaner,
             systemShortcutConflict: systemConflict,
             reservedKeys: reservedKeys,
+            takenCharacter: takenCharacter,
             history: HistoryStore(defaults: store, folder: historyFolder),
             announce: announce,
             copy: copy,
@@ -1297,6 +1299,19 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 }
 
 extension AppModelTests {
+    @Test func aHotkeyThatTakesACharacterFromTypingSaysSoButIsNoProblem() {
+        let optionE = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))
+        let model = makeModel(takenCharacter: { $0 == optionE ? "´" : nil })
+        #expect(model.hotkeyNote == nil)
+        let problem = model.menuStatus.problem
+        #expect(model.changeShortcut(optionE))
+        #expect(model.hotkeyNote?.contains("normally types ´") == true)
+        #expect(model.hotkeyWarning == nil)
+        #expect(model.menuStatus.problem == problem)
+        model.resetShortcut()
+        #expect(model.hotkeyNote == nil)
+    }
+
     @Test func aLayoutChangeThatMakesTheHotkeyReservedWarns() {
         let dvorak = HotkeyCenter.Shortcut.ReservedKeys(paste: UInt32(kVK_ANSI_Period), standard: [])
         /// The current layout's reserved keys, switched by the test.

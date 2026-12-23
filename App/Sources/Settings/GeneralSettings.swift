@@ -22,6 +22,9 @@ struct GeneralSettings: View {
                 if let warning = model.hotkeyWarning {
                     SettingsNote(warning, warning: true)
                 }
+                if let note = model.hotkeyNote {
+                    SettingsNote(note, warning: true)
+                }
             }
             Section {
                 Picker("Hotkey mode", selection: Bindable(model).hotkeyMode) {

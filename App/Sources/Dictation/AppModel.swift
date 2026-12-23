@@ -66,6 +66,8 @@ final class AppModel {
     private(set) var hotkeyError: String?
     /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
     private(set) var hotkeyWarning: String?
+    /// The hotkey works, but takes a character from typing (⌥E, say). Shown in Settings only.
+    private(set) var hotkeyNote: String?
     /// The hotkey is down right now (for the panel's stop hint).
     private(set) var hotkeyHeld = false
     var hotkeyMode: HotkeyMode {
@@ -131,6 +133,8 @@ final class AppModel {
     @ObservationIgnored private var inputSourceObserver: InputSourceObserver?
     /// The keys ⌘ alone must not take under the current layout: `ReservedKeys.current()` except in tests.
     @ObservationIgnored private let reservedKeys: @MainActor () -> HotkeyCenter.Shortcut.ReservedKeys
+    /// The character a shortcut takes from typing under the current layout; fixed in tests.
+    @ObservationIgnored private let takenCharacter: @MainActor (HotkeyCenter.Shortcut) -> String?
     /// `hotkeyWarning` says the layout made the hotkey a reserved ⌘ shortcut (not a macOS clash).
     @ObservationIgnored private var hotkeyWarningIsReserved = false
     /// How the current dictation was made, for its history entry.
@@ -162,6 +166,7 @@ final class AppModel {
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
         systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
+        takenCharacter: (@MainActor (HotkeyCenter.Shortcut) -> String?)? = nil,
         history: HistoryStore? = nil,
         announce: (@MainActor (String) -> Void)? = nil,
         copy: (@MainActor (String) -> Void)? = nil,
@@ -193,6 +198,7 @@ final class AppModel {
         setupUnfinished = !defaults.bool(forKey: Self.setupFinishedKey)
         let reservedKeys = reservedKeys ?? { HotkeyCenter.Shortcut.ReservedKeys.current() }
         self.reservedKeys = reservedKeys
+        self.takenCharacter = takenCharacter ?? { $0.takenCharacter(layoutData: PasteKey.currentLayoutData()) }
         let shortcut = Self.storedShortcut(in: defaults)
         self.shortcut = shortcut
         shortcutDisplay = Self.display(shortcut)
@@ -466,6 +472,9 @@ final class AppModel {
     /// Warns when the layout made the hotkey ⌘V (or ⌘C…), or when macOS also uses it. Never
     /// changes the hotkey itself.
     private func updateHotkeyWarning() {
+        hotkeyNote = takenCharacter(shortcut).map {
+            "\(shortcutDisplay) normally types \($0). While zclack is open, you can't type it that way. Add ⌃ or ⌘ to keep it."
+        }
         switch shortcut.problem(reserved: reservedKeys()) {
         case .pasteKey, .standardCommand:
             hotkeyWarningIsReserved = true

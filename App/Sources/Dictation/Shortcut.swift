@@ -61,6 +61,21 @@ extension HotkeyCenter.Shortcut {
         }
     }
 
+    /// The character this shortcut takes from typing under `layoutData`, or nil: ⌥ (or ⌥⇧) with a
+    /// character key types one, such as ´ for accents (⌥E on a US keyboard). With ⌃ or ⌘ too it
+    /// types nothing. Not ⌥Space, whose special space looks like an ordinary one.
+    func takenCharacter(layoutData: Data?) -> String? {
+        guard modifiers & UInt32(optionKey) != 0, modifiers & UInt32(controlKey | cmdKey) == 0,
+              Self.namedKeys[Int(keyCode)] == nil, let layoutData,
+              let typed = PasteKey.translate(
+                keyCode: CGKeyCode(keyCode), modifiers: (modifiers >> 8) & 0xFF, layoutData: layoutData),
+              !typed.unicodeScalars.allSatisfy({
+                  CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespaces.contains($0)
+              })
+        else { return nil }
+        return typed
+    }
+
     /// The Carbon modifier mask for the ⌃ ⌥ ⇧ ⌘ keys in `flags`. Caps Lock, fn and the
     /// numeric-pad flag are not part of a shortcut.
     static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
