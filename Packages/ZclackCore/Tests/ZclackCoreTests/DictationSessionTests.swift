@@ -4,6 +4,11 @@ import Testing
 @testable import ZclackCore
 
 private struct MicFailure: Error {}
+
+/// An error whose description is already written for the user.
+private struct WrittenForUsers: LocalizedError {
+    var errorDescription: String? { "Ask your administrator to allow the microphone." }
+}
 private struct EngineFailure: Error {}
 
 private final class FakeCapture: AudioCapture, @unchecked Sendable {
@@ -14,11 +19,16 @@ private final class FakeCapture: AudioCapture, @unchecked Sendable {
     private var _stops = 0
     private var _interruption: CaptureInterruption?
     var failStart = false
+    /// Thrown by `start()` in place of the usual failure.
+    var startError: (any Error)?
+    /// Reported whether or not the capture runs: the session must gate it.
+    let level: Float = 0.5
 
     var starts: Int { lock.withLock { _starts } }
     var stops: Int { lock.withLock { _stops } }
 
     func start() throws -> AsyncStream<AudioChunk> {
+        if let startError { throw startError }
         if failStart { throw MicFailure() }
         let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
         lock.withLock {
@@ -357,7 +367,7 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(await eventually { session.phase == .idle })
         #expect(capture.stops == 1)
         #expect(inserter.texts.isEmpty)
-        #expect(ended?.failure?.contains("EngineFailure") == true)
+        #expect(ended?.failure == "Speech recognition stopped unexpectedly. Try again.")
         #expect(session.lastResult == ended)
     }
 
@@ -366,7 +376,23 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let session = session()
         #expect(!session.start(with: Scripted()))
         #expect(session.phase == .idle)
-        #expect(session.lastResult?.failure?.contains("Microphone") == true)
+        #expect(session.lastResult?.failure == "The microphone couldn't start. Try again.")
+    }
+
+    @Test func aStartErrorWrittenForUsersIsKeptAsItIs() {
+        capture.startError = WrittenForUsers()
+        let session = session()
+        #expect(!session.start(with: Scripted(atEnd: [])))
+        #expect(session.lastResult?.failure == "Ask your administrator to allow the microphone.")
+    }
+
+    @Test func levelIsTheCapturesOnlyWhileListening() async {
+        let session = session()
+        #expect(session.level == 0)
+        #expect(session.start(with: Scripted(atEnd: [])))
+        #expect(session.level == 0.5)
+        await session.stop()
+        #expect(session.level == 0)
     }
 
     @Test func segmentsAreRuleCleanedWhileListeningAndInserted() async throws {
@@ -593,7 +619,7 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         session.start(with: Scripted(atEnd: [final("hello", 0, 1)], failAfterAtEnd: true))
         capture.interrupt(.inputLost)
         #expect(await eventually { ended != nil })
-        #expect(ended?.failure?.contains("EngineFailure") == true)
+        #expect(ended?.failure == "Speech recognition stopped unexpectedly. Try again.")
         #expect(ended?.outcome == nil)
         #expect(inserter.texts.isEmpty)
     }

@@ -195,7 +195,9 @@ public final class DictationSession {
         do {
             audio = try capture.start()
         } catch {
-            lastResult = DictationResult(text: "", outcome: nil, hitDeadline: false, failure: "Microphone: \(error)")
+            lastResult = DictationResult(
+                text: "", outcome: nil, hitDeadline: false,
+                failure: userSentence(error, otherwise: "The microphone couldn't start. Try again."))
             return false
         }
         startedAt = ContinuousClock.now
@@ -253,7 +255,7 @@ public final class DictationSession {
             do {
                 try await recognizer.run(audio: audio) { sink.yield($0) }
             } catch {
-                failure.record(error)
+                failure.record(userSentence(error, otherwise: recognitionStopped))
             }
             sink.finish()
         }
@@ -391,7 +393,7 @@ public final class DictationSession {
                 text: finalText(),
                 outcome: nil,
                 hitDeadline: false,
-                failure: failure.value ?? "Speech recognition stopped unexpectedly.",
+                failure: failure.value ?? recognitionStopped,
                 duration: listened,
                 audio: audio
             )
@@ -421,9 +423,17 @@ public final class DictationSession {
     }
 }
 
+private let recognitionStopped = "Speech recognition stopped unexpectedly. Try again."
+
+/// `DictationResult.failure` is shown to the user. Only a `LocalizedError`'s description is a
+/// sentence written for them; any other error would read as a type name.
+private func userSentence(_ error: any Error, otherwise fallback: String) -> String {
+    (error as? any LocalizedError)?.errorDescription ?? fallback
+}
+
 /// The pipeline run's error, shared between the run task and the session.
 private final class RunFailure: Sendable {
     private let message = Mutex<String?>(nil)
-    func record(_ error: any Error) { message.withLock { $0 = String(describing: error) } }
+    func record(_ sentence: String) { message.withLock { $0 = sentence } }
     var value: String? { message.withLock { $0 } }
 }

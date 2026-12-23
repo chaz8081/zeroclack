@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Foundation
 import ZclackCore
 
 public enum AudioFormats {
@@ -11,13 +12,18 @@ public enum AudioFormats {
     )!
 }
 
-public enum AudioIOError: Error, Equatable {
+public enum AudioIOError: Error, Equatable, LocalizedError {
     case converterUnavailable
     case conversionFailed(String)
     case bufferAllocationFailed
     case alreadyRunning
     /// No input device (microphone) is available.
     case noInputDevice
+
+    /// Only for what the user can act on; the rest is described by whoever reports it.
+    public var errorDescription: String? {
+        self == .noInputDevice ? "No microphone found. Connect one and try again." : nil
+    }
 }
 
 extension AVAudioPCMBuffer {
