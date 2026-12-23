@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds, checks and installs zclack into /Applications, or updates it. Run it again to update.
 # Usage: install.sh [--uninstall]
+# If zclack is running, it waits for Return before quitting it.
 # Settings, history and imported models live in zclack's container and are kept on update.
 # Test overrides (Tools/ci/test-install.sh): ZCLACK_INSTALL_DIR, ZCLACK_CONTAINER,
 # ZCLACK_BUILD_COMMAND, ZCLACK_CHECK_COMMAND, ZCLACK_OPEN_COMMAND, ZCLACK_MV,
@@ -21,6 +22,7 @@ MODELS="${ZCLACK_MODELS:-$HOME/Library/Application Support/zclack-spike}"
 TARGET="$DEST/Zclack.app"
 NEW="$DEST/.Zclack.app.new"
 OLD="$DEST/.Zclack.app.old"
+QUIT=no # this run has quit zclack
 
 say() { echo "==> $1"; }
 die() { echo "install.sh: $1" >&2; exit 1; }
@@ -36,14 +38,38 @@ present() { [[ -e "$1" || -L "$1" ]]; }
 
 running() { pgrep -x -U "$UID" "$PROCESS" >/dev/null; }
 
+# Quitting loses a running dictation, and the clipboard waiting to be put back: say so and wait.
+# confirm_quit <install|uninstall>
+confirm_quit() {
+  running || return 0
+  local answer=""
+  # Return typed earlier, during the build, is not an answer to this.
+  if [[ -t 0 ]]; then while read -r -t 1 answer; do :; done; fi
+  echo "zclack is running."
+  echo "Finish any dictation, then press Return to quit zclack and $1. Press Ctrl-C to stop."
+  read -r answer || die "stopped: could not wait for Return. zclack is still running and nothing was changed. Run this in Terminal, or quit zclack from its menu first."
+  [[ -z "$answer" ]] || die "stopped. zclack is still running and nothing was changed."
+}
+
+# After a failure, says that zclack is no longer running. report_quit <exit status>
+report_quit() {
+  [[ $1 != 0 && $QUIT == yes ]] || return 0
+  if present "$TARGET"; then
+    echo "zclack was quit. To open it again: open \"$TARGET\"" >&2
+  else
+    echo "zclack was quit. Open it again from where you ran it." >&2
+  fi
+}
+
 # Quits zclack, wherever it runs from: two copies would compete for the hotkey.
 quit_zclack() {
   running || return 0
   say "Quitting zclack"
+  QUIT=yes
   pkill -TERM -x -U "$UID" "$PROCESS" || true
   local waited=0
   while running; do
-    (( waited < QUIT_TIMEOUT * 5 )) || return 1
+    (( waited < QUIT_TIMEOUT * 5 )) || { QUIT=no; return 1; }
     sleep 0.2
     waited=$((waited + 1))
   done
@@ -89,21 +115,22 @@ install_app() {
   built="$("$BUILD")" || die "the build failed. If the message above says model files differ or are missing, delete \"$MODELS/Models\" and run this again."
   [[ "$built" == */Zclack.app && -d "$built" ]] || die "the build did not produce Zclack.app."
 
-  trap cleanup EXIT
+  trap 'status=$?; cleanup; report_quit $status' EXIT
   trap 'exit 130' HUP INT TERM QUIT
   # Also puts back the old version if an earlier run was killed halfway through the swap.
   cleanup
   ! present "$NEW" || die "could not delete $NEW. Delete it, then run this again."
+  # If an old copy were still there, mv would put the installed app inside it.
+  ! present "$OLD" || die "could not delete $OLD. Delete it, then run this again."
   ditto "$built" "$NEW"
   codesign --verify --strict "$NEW" || die "the copied app's signature is not valid. Nothing was installed."
   # Check the copy that gets installed, not the build it came from.
   say "Checking privacy guarantees"
   "$CHECK" "$NEW" || die "the privacy checks failed. Nothing was installed."
 
+  confirm_quit install
   quit_zclack || die "zclack did not quit. Quit it from its menu, then run this again."
   say "Installing to $TARGET"
-  # If an old copy were still there, mv would put the installed app inside it.
-  ! present "$OLD" || die "could not delete $OLD. Delete it, then run this again."
   local had_app=no
   if present "$TARGET"; then
     "$MV" "$TARGET" "$OLD" || die "could not move the installed app aside. Nothing was changed."
@@ -130,9 +157,13 @@ install_app() {
 
 uninstall_app() {
   [[ -w "$DEST" ]] || die "you can't write to $DEST. Use an administrator account."
+  trap 'report_quit $?' EXIT
+  trap 'exit 130' HUP INT TERM QUIT
+  confirm_quit uninstall
   quit_zclack || die "zclack did not quit. Quit it from its menu, then run this again."
   if present "$TARGET"; then
     rm -rf "$TARGET"
+    QUIT=no # nothing left to open again
     say "Removed $TARGET"
   else
     say "zclack is not installed in $DEST"
@@ -153,6 +184,7 @@ uninstall_app() {
       say "Kept your settings, history and imported models"
     fi
   fi
+  echo "If zclack was set to open at login, remove it under System Settings → General → Login Items: this script can't."
   echo "Not removed: the signing certificate, the downloaded speech models in $MODELS, and Apple's speech model."
 }
 
