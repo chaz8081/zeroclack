@@ -154,6 +154,8 @@ private final class FakeSetupWindow: SetupWindowPresenting {
         isVisible = true
     }
     func close() { isVisible = false }
+    private(set) var isAside = false
+    func setAside(_ aside: Bool) { isAside = aside }
 }
 
 private func final(_ text: String) -> TranscriptEvent {
@@ -514,6 +516,38 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.relaunch()
         model.startDictation()
         #expect(model.session.phase == .idle)
+    }
+
+    @Test func turningOnPasteInSystemSettingsContinuesSetupWithoutARestart() async {
+        var starts = 0
+        var granted = false
+        let model = makeModel(
+            startNewInstance: { starts += 1; return true },
+            permissions: Permissions(
+                probe: { .init(microphone: .granted, accessibility: granted) },
+                requestPostEventAccess: {}, showManualGrant: {}))
+        model.showSetup()
+        #expect(!model.openedPasteSettings && !setupWindow.isAside)
+        model.openPasteSettings()
+        #expect(model.openedPasteSettings && setupWindow.isAside)
+        #expect(model.setup.step == .paste)
+        granted = true
+        model.permissions.refresh() // the window's poll
+        model.updateSetup()
+        #expect(model.setup.step == .tryIt)
+        #expect(!setupWindow.isAside)
+        #expect(starts == 0)
+    }
+
+    @Test func skippingPasteAfterOpeningSettingsBringsTheWindowBack() {
+        let model = makeModel(accessibility: false)
+        model.showSetup()
+        model.openPasteSettings()
+        model.skipPasteSetup()
+        #expect(!setupWindow.isAside)
+        setupWindow.close()
+        model.showSetup() // opened anew
+        #expect(!model.openedPasteSettings)
     }
 
     @Test func aFailedRestartSaysSoUntilTheNextTry() async {

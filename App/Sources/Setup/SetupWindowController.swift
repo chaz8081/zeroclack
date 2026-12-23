@@ -7,12 +7,14 @@ protocol SetupWindowPresenting: AnyObject {
     var isVisible: Bool { get }
     func show()
     func close()
+    /// While the user is in System Settings: at the side of the screen, above other apps.
+    func setAside(_ aside: Bool)
 }
 
 /// Hosts guided setup (`SetupView`, one step at a time) in a normal window, opened at launch
 /// until setup has been finished, or when the microphone or speech model is missing.
-/// While the window is open it re-reads the permissions every second: macOS sends no
-/// notification when Accessibility is granted.
+/// While the window is open it re-reads the permissions every second: macOS has no documented
+/// notification for them.
 @MainActor
 final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresenting {
     private unowned let model: AppModel
@@ -59,6 +61,14 @@ final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresen
     }
 
     func close() { window?.close() }
+
+    func setAside(_ aside: Bool) {
+        guard let window else { return }
+        window.level = aside ? .floating : .normal
+        guard aside, let screen = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        window.setFrameOrigin(NSPoint(
+            x: (screen.maxX - window.frame.width - 16).rounded(), y: (screen.midY - window.frame.height / 2).rounded()))
+    }
 
     func windowWillClose(_ notification: Notification) {
         pollTask?.cancel()

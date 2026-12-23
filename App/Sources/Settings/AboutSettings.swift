@@ -19,7 +19,7 @@ struct AboutSettings: View {
                 .resizable().frame(width: 96, height: 96)
                 .accessibilityHidden(true)
             Text("zclack").font(.title.bold()).accessibilityAddTraits(.isHeader)
-            Text(Self.version(Bundle.main.infoDictionary ?? [:]))
+            Text("Version \(Self.version())")
                 .foregroundStyle(.secondary).textSelection(.enabled)
             Text("Private dictation. Your voice and text never leave this Mac.")
                 .multilineTextAlignment(.center)
@@ -32,9 +32,10 @@ struct AboutSettings: View {
         .padding(28)
     }
 
-    static func version(_ info: [String: Any]) -> String {
+    /// Such as "0.2.0 (249)". The build number is how many commits it was built from.
+    static func version(_ info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> String {
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
-        return "Version \(version) (\(build))"
+        return "\(version) (\(build))"
     }
 }

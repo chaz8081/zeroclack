@@ -199,4 +199,5 @@ private final class UnshownSetupWindow: SetupWindowPresenting {
     private(set) var isVisible = false
     func show() { isVisible = true }
     func close() { isVisible = false }
+    func setAside(_ aside: Bool) {}
 }

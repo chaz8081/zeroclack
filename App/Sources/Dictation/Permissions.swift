@@ -87,7 +87,7 @@ final class Permissions {
     /// Asks macOS for the right to post keyboard events, which zclack needs only to send ⌘V,
     /// then re-reads the status. macOS 27 often neither prompts nor lists the app (seen with
     /// this sandboxed app after its entry was removed), so when the right is still missing,
-    /// also open the settings pane and show Zclack.app in Finder to add with + or drag in.
+    /// also open the settings pane, where the user can add zclack with +.
     func requestAccessibility() {
         requestPostEventAccess()
         refresh()
@@ -96,7 +96,6 @@ final class Permissions {
 
     static func showSystemManualGrant() {
         if let url = settingsURL(accessibilityPane) { NSWorkspace.shared.open(url) }
-        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     /// Adds zclack to Device Control and Data Access (Accessibility) and shows macOS's prompt,

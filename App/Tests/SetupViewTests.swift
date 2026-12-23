@@ -180,6 +180,23 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         }
     }
 
+    @Test func whileInSystemSettingsTheWindowStaysAboveAndOnScreen() throws {
+        let world = SetupWorld(paste: false)
+        defer { world.cleanUp() }
+        weak var shown: NSWindow?
+        let controller = controller(world.model) { shown = $0 }
+        controller.show()
+        defer { controller.close() }
+        let window = try #require(shown)
+        let size = window.frame.size
+        controller.setAside(true)
+        #expect(window.level == .floating)
+        #expect(window.frame.size == size)
+        #expect(try #require(window.screen).visibleFrame.contains(window.frame))
+        controller.setAside(false)
+        #expect(window.level == .normal)
+    }
+
     /// What was dictated into "Try it" must not be there the next time.
     @Test func aClosedWindowIsLetGoAndTheNextOneStartsClean() async throws {
         let world = SetupWorld()

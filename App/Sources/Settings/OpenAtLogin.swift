@@ -9,10 +9,11 @@ struct OpenAtLogin: View {
             Toggle("Open at Login", isOn: Binding(get: { loginItem.isOn }, set: { loginItem.set($0) }))
                 .disabled(!loginItem.isInstalled)
             if !loginItem.isInstalled {
-                SettingsNote("Available when zclack is in your Applications folder.")
+                SettingsNote("This copy of zclack isn't in your Applications folder, so it can't open at login. "
+                    + "Quit it and open the one in Applications.", warning: true)
             } else if loginItem.needsApproval {
                 HStack {
-                    SettingsNote("Allow Zclack in Login Items to finish.")
+                    SettingsNote("Allow zclack in Login Items to finish.")
                     Button("Open Login Items") { loginItem.openSystemSettings() }.controlSize(.small)
                 }
             }

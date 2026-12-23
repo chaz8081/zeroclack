@@ -30,6 +30,10 @@ struct MenuContent: View {
         }
         Button("Settings…") { show(WindowID.settings) }
             .keyboardShortcut(",")
+        Button("About zclack \(AboutSettings.version())") {
+            model.settingsTab = .about
+            show(WindowID.settings)
+        }
         Divider()
         Button("Quit zclack") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")

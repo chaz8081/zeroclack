@@ -9,15 +9,13 @@ struct SetupView: View {
     static let size = CGSize(width: 500, height: 460)
 
     let model: AppModel
-    /// The paste step's state after its Open System Settings was clicked; set only to draw it.
-    var openedPasteSettings = false
 
     var body: some View {
         Group {
             switch model.setup.step {
             case .microphone: MicrophoneStep(model: model)
             case .speechModel: SpeechModelStep(model: model)
-            case .paste: PasteStep(model: model, openedSettings: openedPasteSettings)
+            case .paste: PasteStep(model: model)
             case .tryIt: TryItStep(model: model)
             }
         }
@@ -71,7 +69,7 @@ private struct MicrophoneStep: View {
             text: "It listens only while you dictate. Your voice is turned into text on this Mac and never leaves it."
         ) {
             if model.permissions.microphone == .denied {
-                Text("Microphone access is off. Turn on Zclack in System Settings → Privacy & Security → Microphone.")
+                Text("Microphone access is off. Turn on zclack in System Settings → Privacy & Security → Microphone.")
                     .fixedSize(horizontal: false, vertical: true)
             }
         } buttons: {
@@ -140,57 +138,41 @@ private struct SpeechModelStep: View {
 
 private struct PasteStep: View {
     let model: AppModel
-    @State private var openedSettings: Bool
-
-    init(model: AppModel, openedSettings: Bool) {
-        self.model = model
-        _openedSettings = State(initialValue: openedSettings)
-    }
 
     var body: some View {
         SetupStep(
             step: .paste, symbol: "text.cursor",
-            text: "zclack pastes your words into the app you're using. macOS asks you to allow that, and applies it "
-                + "when zclack restarts."
+            text: "zclack pastes your words into the app you're using. macOS needs your permission for that."
         ) {
             VStack(alignment: .leading, spacing: 6) {
-                if model.setup.pasteStillOff {
-                    Label {
-                        Text("Pasting is still off.")
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                }
-                Text("""
-                1. Open System Settings. zclack takes you to **Device Control and Data Access** \
-                (**Accessibility** on older versions of macOS).
-                """)
-                Text("2. Turn on **Zclack**. If it isn't listed, drag it in from the Finder window that opens.")
-                Text("3. Come back and restart zclack. Setup continues right here.")
-                if model.restartFailed {
-                    Label {
-                        Text(AppModel.restartFailure)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                }
+                if model.setup.pasteStillOff { warning("Pasting is still off.") }
+                Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
+                Text("2. Turn on **zclack** in the list.")
+                Text(model.openedPasteSettings
+                    ? "Setup then continues by itself. If it doesn't, click **Restart zclack**."
+                    : "Setup then continues by itself.")
+                Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
+                    .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+                if model.restartFailed { warning(AppModel.restartFailure) }
             }
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
             Button("Skip, I'll Press ⌘V") { model.skipPasteSetup() }
-            if openedSettings {
-                Button("Open System Settings") { model.permissions.requestAccessibility() }
+            if model.openedPasteSettings {
                 Button("Restart zclack") { model.relaunch() }
-                    .buttonStyle(.borderedProminent)
                     // A restart now would lose the dictation's words.
                     .disabled(model.session.phase != .idle)
-            } else {
-                Button("Open System Settings") {
-                    openedSettings = true
-                    model.permissions.requestAccessibility()
-                }
-                .buttonStyle(.borderedProminent)
             }
+            Button("Open System Settings") { model.openPasteSettings() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
     }
 }
