@@ -98,16 +98,25 @@ final class PanelController: DictationPanelPresenting {
         keepPinned()
     }
 
-    /// `frame` moved so its bottom center is at `pin`, or nil if it is already there. Within
-    /// `visible`, it is moved only as far as needed to stay past neither side nor the top.
+    /// `frame` moved so its bottom center is at `pin`, or nil if it is already there. It is moved
+    /// from there only as far as needed to be inside `visible`, so its buttons can be reached.
     nonisolated static func frame(_ frame: NSRect, pinnedTo pin: NSPoint, within visible: NSRect? = nil) -> NSRect? {
         var origin = NSPoint(x: (pin.x - frame.width / 2).rounded(), y: pin.y)
         if let visible {
             origin.x = max(visible.minX, min(origin.x, visible.maxX - frame.width))
-            origin.y = min(origin.y, visible.maxY - frame.height)
+            origin.y = max(visible.minY, min(origin.y, visible.maxY - frame.height))
         }
         guard frame.origin != origin else { return nil }
         return NSRect(origin: origin, size: frame.size)
+    }
+
+    /// The visible part of the screen that `point` is on, or else of the nearest one: a pin
+    /// dragged off every screen must still bring the panel back onto one.
+    nonisolated static func visibleFrame(nearest point: NSPoint, of screens: [(frame: NSRect, visible: NSRect)]) -> NSRect? {
+        func distance(_ frame: NSRect) -> CGFloat {
+            hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
+        }
+        return screens.min { distance($0.frame) < distance($1.frame) }?.visible
     }
 
     /// If the user clicked the panel (Copy, Dismiss, selecting text), it is the key window and
@@ -122,8 +131,8 @@ final class PanelController: DictationPanelPresenting {
     private func keepPinned() {
         guard let pin else { return }
         pinnedSize = panel.frame.size
-        let screen = NSScreen.screens.first { NSPointInRect(pin, $0.frame) }
-        if let pinned = Self.frame(panel.frame, pinnedTo: pin, within: screen?.visibleFrame) {
+        let visible = Self.visibleFrame(nearest: pin, of: NSScreen.screens.map { ($0.frame, $0.visibleFrame) })
+        if let pinned = Self.frame(panel.frame, pinnedTo: pin, within: visible) {
             isRepositioning = true
             panel.setFrameOrigin(pinned.origin)
             isRepositioning = false

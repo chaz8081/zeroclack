@@ -19,4 +19,5 @@ for test in json.load(open(os.path.join(out, "manifest.json"))):
         name = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.png$)", "", a["suggestedHumanReadableName"])
         os.replace(os.path.join(out, a["exportedFileName"]), os.path.join(out, os.path.basename(name)))
 PY
+if ! compgen -G "$OUT/*.png" >/dev/null; then echo "No screens were written." >&2; exit 1; fi
 ls "$OUT"

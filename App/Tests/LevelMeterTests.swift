@@ -40,6 +40,13 @@ import Testing
         var envelope = LevelEnvelope()
         #expect(envelope.follow(0.6, at: 500) == 0.6)
         #expect(envelope.follow(0, at: 500) == 0.6)
-        #expect(envelope.follow(0, at: 499) == 0.6) // a clock that steps back
+    }
+
+    /// The clock can be set back. The meter holds for that frame, then moves on from the new time.
+    @Test func aClockThatStepsBackDoesNotFreezeTheMeter() {
+        var envelope = LevelEnvelope()
+        #expect(envelope.follow(0.6, at: 500) == 0.6)
+        #expect(envelope.follow(0, at: 400) == 0.6)
+        #expect(envelope.follow(0, at: 400.05) < 0.6)
     }
 }
