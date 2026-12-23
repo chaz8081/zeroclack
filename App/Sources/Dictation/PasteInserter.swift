@@ -70,6 +70,8 @@ final class PasteInserter: TextInserter {
         await pending?.timer.value
     }
 
+    var isSecureInputActive: Bool { environment.isSecureInputActive }
+
     func insert(_ text: String) async -> InsertionOutcome {
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
         guard environment.canPostEvents else { return copyOnly(text) }

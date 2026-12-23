@@ -81,10 +81,10 @@ struct RenderTests {
         /// A world whose speech model has been checked.
         func world(
             microphone: Permissions.Microphone = .granted, paste: Bool = true, speech: AssetInventory.Status = .installed,
-            installed: Bool = true, hotkeyConflict: Bool = false
+            installed: Bool = true, hotkeyConflict: Bool = false, hearsText: Bool = false
         ) async -> SetupWorld {
             let world = SetupWorld(microphone: microphone, paste: paste, speech: speech, installed: installed,
-                                   hotkeyConflict: hotkeyConflict)
+                                   hotkeyConflict: hotkeyConflict, hearsText: hearsText)
             worlds.append(world)
             await world.engines.prepareSpeechModel()
             world.model.updateSetup()
@@ -130,6 +130,10 @@ struct RenderTests {
         restarted.model.relaunch()
         while !restarted.model.restartFailed { try await Task.sleep(for: .milliseconds(5)) }
         try Self.setup("3-paste-restart-failed", restarted, openedPasteSettings: true)
+        let waiting = await world(paste: false, hearsText: true)
+        waiting.model.showSetup(resuming: .paste)
+        try await waiting.leaveUnpastedText()
+        try Self.setup("3-paste-unpasted-text", waiting, openedPasteSettings: true)
 
         let ready = await world()
         await ready.engines.prepareRefinement() // fails: no models here, so no "still loading" note

@@ -153,15 +153,18 @@ private struct PasteStep: View {
                     : "Setup then continues by itself.")
                 Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
                     .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
-                if model.restartFailed { warning(AppModel.restartFailure) }
+                if model.openedPasteSettings, model.hasUnpastedText {
+                    warning("To restart, copy or dismiss the text in zclack's panel first. A restart would lose it.")
+                } else if model.restartFailed {
+                    warning(AppModel.restartFailure)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
             Button("Skip, I'll Press ⌘V") { model.skipPasteSetup() }
             if model.openedPasteSettings {
                 Button("Restart zclack") { model.relaunch() }
-                    // A restart now would lose the dictation's words.
-                    .disabled(model.session.phase != .idle)
+                    .disabled(!model.canRelaunch)
             }
             Button("Open System Settings") { model.openPasteSettings() }
                 .buttonStyle(.borderedProminent)

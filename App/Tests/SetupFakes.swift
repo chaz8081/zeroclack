@@ -29,7 +29,8 @@ final class SetupWorld {
         paste: Bool = true,
         speech: AssetInventory.Status = .installed,
         installed: Bool = true,
-        hotkeyConflict: Bool = false
+        hotkeyConflict: Bool = false,
+        hearsText: Bool = false
     ) {
         self.microphone = microphone
         self.paste = paste
@@ -50,6 +51,7 @@ final class SetupWorld {
                 requestPostEventAccess: {}, showManualGrant: {}),
             capture: SilentCapture(),
             inserter: NoInserter(),
+            makeRecognizer: hearsText ? Self.hearOneSentence : nil,
             makePanel: { _ in NoPanel() },
             systemShortcutConflict: { _ in hotkeyConflict },
             history: HistoryStore(defaults: defaults, folder: historyFolder),
@@ -63,6 +65,15 @@ final class SetupWorld {
             quit: {})
         model.permissions.refresh()
         model.updateSetup()
+    }
+
+    private static func hearOneSentence(_: EngineHub, _: Bool) -> (any DictationRecognizer)? { OneSentence() }
+
+    /// Leaves unpasted text in the panel: the recognizer ends right after one sentence, which
+    /// zclack treats as a failure. Needs `hearsText`.
+    func leaveUnpastedText() async throws {
+        model.startDictation()
+        while !model.hasUnpastedText { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     func cleanUp() {
@@ -184,7 +195,17 @@ private final class SilentCapture: AudioCapture {
 
 @MainActor
 private final class NoInserter: TextInserter {
+    let isSecureInputActive = false
     func insert(_ text: String) async -> InsertionOutcome { .copiedOnly }
+}
+
+/// Hears one sentence, whatever is said.
+private struct OneSentence: DictationRecognizer {
+    let refines = false
+    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
+        let span = TimeSpan(start: 0, end: 1)
+        emit(.pass1(Pass1Result(text: "Hello.", words: [], span: span, isFinal: true)))
+    }
 }
 
 @MainActor

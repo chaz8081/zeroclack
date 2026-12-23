@@ -52,12 +52,16 @@ public enum InsertionOutcome: Sendable, Equatable {
 
 @MainActor
 public protocol TextInserter: AnyObject {
+    /// A password field (or similar) has turned on secure input, so text heard now may be a password.
+    var isSecureInputActive: Bool { get }
     func insert(_ text: String) async -> InsertionOutcome
 }
 
 public struct DictationResult: Sendable, Equatable {
     public var text: String
     /// nil when nothing was inserted (no text, or the pipeline failed while listening).
+    /// `.blockedBySecureInput` also after such a failure, if a password field was active then:
+    /// the text may be a password, so it is treated like one that could not be pasted.
     public var outcome: InsertionOutcome?
     /// True when the stop deadline passed first, so unconfirmed audio used pass-1 text.
     public var hitDeadline: Bool
@@ -389,9 +393,10 @@ public final class DictationSession {
             // so this audio can miss up to ~100 ms at the end.
             let audio = audioKeeper?.value
             audioKeeper = nil
+            let text = finalText()
             let result = DictationResult(
-                text: finalText(),
-                outcome: nil,
+                text: text,
+                outcome: !text.isEmpty && inserter.isSecureInputActive ? .blockedBySecureInput : nil,
                 hitDeadline: false,
                 failure: failure.value ?? recognitionStopped,
                 duration: listened,

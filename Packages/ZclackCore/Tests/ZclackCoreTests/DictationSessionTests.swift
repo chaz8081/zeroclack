@@ -142,6 +142,7 @@ private struct Scripted: DictationRecognizer {
 private final class RecordingInserter: TextInserter {
     var texts: [String] = []
     var outcome: InsertionOutcome = .pasted
+    var isSecureInputActive = false
     func insert(_ text: String) async -> InsertionOutcome {
         texts.append(text)
         return outcome
@@ -357,6 +358,21 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         try await Task.sleep(for: .milliseconds(700))
         #expect(done.value == stepsAtIdle) // the tail stopped instead of running on unseen
         #expect(session.lastResult == result) // the cancelled run does not report a failure
+    }
+
+    /// The words heard before the failure may be a password: the result says a password field was
+    /// active, and nothing is inserted either way.
+    @Test(arguments: [true, false]) func pipelineFailureNotesAnActivePasswordField(_ secure: Bool) async {
+        inserter.isSecureInputActive = secure
+        let session = session()
+        var ended: DictationResult?
+        session.onUnexpectedEnd = { ended = $0 }
+        session.start(with: Scripted(atEnd: [final("hello", 0, 1)], failAfterAtEnd: true))
+        #expect(await eventually { ended != nil })
+        #expect(ended?.text == "hello")
+        #expect(ended?.outcome == (secure ? .blockedBySecureInput : nil))
+        #expect(session.lastResult?.outcome == ended?.outcome)
+        #expect(inserter.texts.isEmpty)
     }
 
     @Test func pipelineFailureWhileListeningStopsTheMicAndInsertsNothing() async {

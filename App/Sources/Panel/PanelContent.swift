@@ -108,7 +108,9 @@ struct PanelReport: Equatable {
         if result.text.isEmpty {
             self.init(state: .notice(failure), hideAfter: .seconds(5))
         } else {
-            self.init(state: .kept("\(failure) Your text was not pasted."), hideAfter: nil)
+            let blocked = result.outcome == .blockedBySecureInput
+            self.init(state: .kept(failure + (blocked ? " Not pasted: a password field is active." : " Your text was not pasted.")),
+                      hideAfter: nil)
         }
     }
 
