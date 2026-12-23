@@ -1,0 +1,80 @@
+# Shortcuts for installing and checking zclack. Needs Task: brew install go-task
+# The work is in the scripts under Tools/, which also run without Task.
+version: '3'
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install missing tools and say what is left to do by hand
+    cmds:
+      - task: xcodegen
+      - cmd: Tools/doctor.sh --prerequisites
+        silent: true
+
+  install:
+    desc: Build zclack and install it (or install it again)
+    deps: [xcodegen]
+    interactive: true
+    cmds:
+      - cmd: Tools/install.sh
+        silent: true
+
+  update:
+    desc: Get newer source code if there is any, then install it if it differs
+    interactive: true
+    silent: true
+    cmds:
+      - |
+        if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
+          git pull --ff-only
+        else
+          echo "This branch has no remote to update from: using the source code in this folder."
+        fi
+      # The version only counts commits, so changes that are not committed always install.
+      - |
+        if [ -z "$(git status --porcelain)" ] && Tools/install.sh --version | grep -q 'up to date'; then
+          Tools/install.sh --version
+        else
+          {{.TASK_EXE}} install
+        fi
+
+  uninstall:
+    desc: Remove zclack; asks before deleting settings and history
+    interactive: true
+    cmds:
+      - cmd: Tools/install.sh --uninstall
+        silent: true
+
+  version:
+    desc: Compare the installed version with this source code
+    cmds:
+      - cmd: Tools/install.sh --version
+        silent: true
+
+  doctor:
+    desc: Check the tools, certificate, speech models and installed app; changes nothing
+    cmds:
+      - cmd: Tools/doctor.sh
+        silent: true
+
+  test:
+    desc: Run every test and check (several minutes; does not touch the installed app)
+    deps: [xcodegen]
+    cmds:
+      - cmd: Tools/ci/run-all.sh
+        silent: true
+
+  xcodegen:
+    internal: true
+    status:
+      - command -v xcodegen
+    preconditions:
+      - sh: command -v brew
+        msg: "XcodeGen is missing, and so is Homebrew to install it. Get Homebrew from https://brew.sh, then run this again."
+    cmds:
+      - brew install xcodegen
