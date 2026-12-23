@@ -11,24 +11,42 @@ You need:
 - a Mac with Apple Silicon and macOS 26 or later;
 - Xcode 27.2 or later, in `/Applications/Xcode.app`, opened once after installing it;
 - XcodeGen;
-- permission to write to `/Applications` (an administrator account);
+- permission to write to `/Applications`: an administrator account is enough, and nothing here uses `sudo`;
 - a signing certificate named `zclack Local Signing` (see [Signing certificate](#signing-certificate); you create it once).
 
-Install XcodeGen with Homebrew:
+The commands below use [Task](https://taskfile.dev), a small command runner, and [Homebrew](https://brew.sh). Install Task once:
 
 ```bash
-brew install xcodegen
+brew install go-task
 ```
 
-Then, in the folder that holds this source code, run:
+Then, in the folder that holds this source code, install XcodeGen if it is missing, and see what is left to do by hand (Xcode and the certificate):
 
 ```bash
-Tools/install.sh
+task setup
 ```
 
-The script does this, in order:
+When nothing is marked `FIX`, install zclack:
 
-1. Checks the list above (for Xcode, only that it is there, not its version). If something is missing it says what to do and changes nothing.
+```bash
+task install
+```
+
+Without Task, run `brew install xcodegen` and then `Tools/install.sh`. `task` on its own lists every task:
+
+| Task | Does | Without Task |
+|---|---|---|
+| `task setup` | Installs XcodeGen, then checks what installing needs | `Tools/doctor.sh --prerequisites` (checks only) |
+| `task install` | Builds, checks and installs zclack | `Tools/install.sh` |
+| `task update` | Pulls newer source code if the branch has a remote, then installs it if it differs | `git pull`, `Tools/install.sh` |
+| `task uninstall` | Removes zclack | `Tools/install.sh --uninstall` |
+| `task version` | Compares the installed version with this source code | `Tools/install.sh --version` |
+| `task doctor` | Checks the tools, certificate, speech models and installed app; changes nothing | `Tools/doctor.sh` |
+| `task test` | Runs every test and check | `Tools/ci/run-all.sh` |
+
+The install script does this, in order:
+
+1. Checks the list above. If something is missing, it lists everything to fix and changes nothing. An older Xcode is only a note.
 2. If the speech models are not on this Mac yet, tells you they are about 470 MB from huggingface.co, and asks `Download them now? [y/N]`. Anything but yes stops the script. The models are saved in `~/Library/Application Support/zclack-spike/Models`.
 3. Builds zclack and signs it. This takes a few minutes the first time. The first build also fetches the source of the libraries zclack uses from GitHub. macOS may ask for your keychain password so that the build can use the certificate.
 4. Runs the privacy checks on the app it is about to install. If they fail, nothing is installed.
@@ -40,12 +58,16 @@ On a first install, zclack then guides you through setup.
 
 ### Update
 
-Get the newer source code, then run `Tools/install.sh` again. Settings, history and imported models are kept. macOS should keep the permissions too, because the app's identifier and certificate stay the same.
+```bash
+task update
+```
+
+Settings, history and imported models are kept. macOS should keep the permissions too, because the app's identifier and certificate stay the same.
 
 The menu's **About zclack** item shows the version and build number you have. To compare it with the source code in this folder:
 
 ```bash
-Tools/install.sh --version
+task version
 ```
 
 It changes nothing. The build number counts git commits, so changes that are not committed yet don't show.
@@ -55,7 +77,7 @@ It changes nothing. The build number counts git commits, so changes that are not
 If you turned on **Open at Login**, turn it off first: the script can't. If you forget, remove zclack under System Settings → General → Login Items. Then run:
 
 ```bash
-Tools/install.sh --uninstall
+task uninstall
 ```
 
 If zclack is running, it waits for Return before quitting it, as the install does. It removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
@@ -144,7 +166,9 @@ The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/
 | `App/` | macOS menu-bar app (SwiftUI), generated into an Xcode project by XcodeGen |
 | `Packages/ZclackCore` | UI-independent pipeline logic and audio I/O |
 | `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), Apple Intelligence (on-device text cleanup), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
+| `Taskfile.yml` | Shortcuts (`task`) for the scripts below |
 | `Tools/install.sh` | Installs, updates and uninstalls zclack |
+| `Tools/doctor.sh` | Checks what installing needs, and the installed app |
 | `Tools/icon` | Draws the app icon |
 | `Tools/models` | Model fingerprints and the script that stages models into the app |
 | `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
@@ -208,7 +232,7 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app: the code signature is valid; the entitlements are exactly App Sandbox, audio input and user-selected read-only file access (for model import, ADR-016), each on (any other key, including any network entitlement, read-write file access or bookmarks, fails); hardened runtime is on; the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries; the app depends on exactly five package products (`ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`), and its Release link inputs contain no WhisperKit or dev-downloader code; no source (app, packages, spike) names Private Cloud Compute and the executable references it neither as a symbol nor as a string, every architecture (Apple Intelligence stays on this Mac; the check fails if a tool fails); the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`; the bundled model files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files); and the import manifest in the app (`models.sha256`, `models.json`) is byte for byte `Tools/models`.
 - **License check** (`Tools/ci/check-licenses.sh`): every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL, and every importable model in `Tools/models/models.json` has a row naming its license. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
 - **Check self-test** (`Tools/ci/test-checks.sh`): plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
-- **Installer tests** (`Tools/ci/test-install.sh`): run `Tools/install.sh` against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
+- **Installer tests** (`Tools/ci/test-install.sh`): run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
 
 ## Licensing
 
