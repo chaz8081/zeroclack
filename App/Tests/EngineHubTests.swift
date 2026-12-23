@@ -115,7 +115,7 @@ private actor FakeSpeechEngine: SpeechModelEngine {
         await engine.configure(prepareGate: gate)
         let hub = hub(engine)
         let first = Task { await hub.prepareSpeechModel() }
-        let second = Task { await hub.prepare() }
+        let second = Task { await hub.prepareSpeechModel() }
         let third = Task { await hub.prepareSpeechModel() }
         #expect(await eventually { await engine.prepareCalls == 1 })
         try? await Task.sleep(for: .milliseconds(50))
@@ -137,7 +137,7 @@ private actor FakeSpeechEngine: SpeechModelEngine {
 
         // macOS reporting something else later must not take a loaded model away.
         await engine.setStatuses([.supported])
-        let recheck = Task { await hub.prepare() }
+        let recheck = Task { await hub.prepareSpeechModel() }
         for _ in 0..<20 {
             #expect(hub.canDictate)
             await Task.yield()
