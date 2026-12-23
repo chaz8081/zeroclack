@@ -13,6 +13,7 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 
 - Say half a sentence, wait 2 to 4 seconds, finish it: one sentence, no word twice, no capital in the middle.
 - Say a short sentence, wait about 3 seconds, then stop: the sentence is there once. Look at the panel during the wait too.
+- Say a word, wait 1 to 3 seconds, say it again and go on ("send the… the report", "restart the server… server and check"): the word is there once, also with AI Cleanup off (ADR-021).
 - Talk for about a minute with several pauses. Note any wrong sentence break and roughly where it was.
 
 ## Microphones (items 2 and 3, ADR-012)

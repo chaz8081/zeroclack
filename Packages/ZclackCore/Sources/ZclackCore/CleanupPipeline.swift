@@ -93,7 +93,7 @@ public struct CleanupPipeline: Sendable {
         let cleaned = RuleCleaner.droppingRestarts(
             in: RuleCleaner.clean(text, continuing: context.continuesSentence), continuing: context.continuesSentence,
             afterQuestion: RuleCleaner.endsWithQuestion(context.previousText))
-        return CleanupOutcome(text: cleaned, source: .rules, rejection: nil)
+        return CleanupOutcome(text: RepeatedWords.dropping(in: cleaned), source: .rules, rejection: nil)
     }
 
     /// Step 2: the model within `budget(for: base)`, on `base` (the output of `rulesOnly`). Returns `base`

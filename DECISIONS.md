@@ -390,3 +390,18 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - Text already shown as confirmed can change when the speaker goes on after a pause.
   - After about 15 s of speech a new segment starts at the next pause, and that seam can still get a wrong sentence break.
   - A number split by a pause can be read as one number ("twenty… five" as "20.5"; before, "20. Five.").
+
+## ADR-021: A word said again after a pause is written once
+
+- **Date:** 2026-12-23
+- **Status:** Accepted for a branch; the owner tries it.
+- **Context:** The owner reported a doubled word after saying a word, pausing and saying it again. Reproduced with 12 synthetic sentences and pauses of 1 and 2.5 s. This time both words were really spoken, so the merge (ADR-020) is right to keep them. ADR-013 drops only a restart that is a sentence of its own. Everything else was left to the model, which removed "the the", but not a noun after the false period that Parakeet writes at the pause ("restart the server. Server and check the logs."). With the model off, late or rejected, "the the" stayed too.
+- **Decision:** A rule, `RepeatedWords`, in the cleanup rules and between adjacent segments. It drops the second copy of 1 to 4 words, and the mark between the copies, when the repeat cannot be meant:
+  - words that cannot end a sentence ("the", "my", "and", "it's"), also across a period;
+  - "I", "we", "they", "he", "she", not across a period and not where one can end a clause ("so do we, we…");
+  - "to", "of", "for", "with" and a few more, only without a mark ("I'd love to, to be honest" stays);
+  - a singular noun with an article before the first copy and a word like "and" or "for" after the second ("the server. Server and check");
+  - "The problem is. Is that…".
+- **Kept:** "had had", "that that", "very, very", "no, no", numbers, names, plurals ("the tests. Tests for…"), "I called Sam. Sam said no.", and anything across a line break, "?" or "!".
+- **Not chosen:** dropping every doubled word (it breaks correct English), and relying on the model (it can be off or late, and misses the nouns).
+- **Consequences:** Other repeated nouns and verbs stay unless the model removes them. In rare cases a meant repeat goes ("I drank the coffee. Coffee and tea are…").

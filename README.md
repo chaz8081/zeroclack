@@ -159,7 +159,7 @@ The menu-bar icon is a waveform. It changes while you dictate, and shows a warni
 
 - Pass 1 (live): Apple `SpeechAnalyzer` streams gray hypothesis text.
 - Pass 2 (revision): Silero VAD closes each utterance, and Parakeet TDT 0.6B v3 (via FluidAudio) re-transcribes it as confirmed text.
-- Pass 3 (cleanup): rules remove fillers ("um", "so yeah"), fix spacing and capitals, and turn a spoken "new line" or "new paragraph" into a line break, as each segment arrives, and drop a restart that a pause split across two segments ("I want to. / I want to say thanks.", ADR-013). Then, if available and on, Apple Intelligence's on-device model removes false starts and restarts, kept only when a guard confirms it changed little and kept every number, name and negation. Never Private Cloud Compute. See ADR-010 in [DECISIONS.md](DECISIONS.md) and [docs/cleanup/2026-11-30-eval.md](docs/cleanup/2026-11-30-eval.md).
+- Pass 3 (cleanup): rules remove fillers ("um", "so yeah"), fix spacing and capitals, and turn a spoken "new line" or "new paragraph" into a line break, as each segment arrives, and drop a restart that a pause split across two segments ("I want to. / I want to say thanks.", ADR-013) and a word said again after a pause ("send the the report", ADR-021). Then, if available and on, Apple Intelligence's on-device model removes false starts and restarts, kept only when a guard confirms it changed little and kept every number, name and negation. Never Private Cloud Compute. See ADR-010 in [DECISIONS.md](DECISIONS.md) and [docs/cleanup/2026-11-30-eval.md](docs/cleanup/2026-11-30-eval.md).
 
 The stack was chosen by a measured spike. See [docs/spike/report.md](docs/spike/report.md) and ADR-008 in [DECISIONS.md](DECISIONS.md).
 
