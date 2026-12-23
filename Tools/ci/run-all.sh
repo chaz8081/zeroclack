@@ -12,7 +12,7 @@ step "ZclackCore tests";    xcrun swift test --package-path Packages/ZclackCore 
 step "ZclackEngines tests"; xcrun swift test --package-path Packages/ZclackEngines --skip transcribesSmokeFixture 2>&1 | grep -E "$FAILURES"
 step "Build app (Release)"; APP="$(Tools/ci/build-app.sh)"; echo "$APP"
 step "App tests"
-xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/DerivedData test 2>&1 | grep -E "$FAILURES|\*\* TEST"
+xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData test 2>&1 | grep -E "$FAILURES|\*\* TEST"
 step "Privacy checks";      Tools/ci/check-privacy.sh "$APP"
 step "License checks";      Tools/ci/check-licenses.sh
 step "Check self-test";     Tools/ci/test-checks.sh "$APP"

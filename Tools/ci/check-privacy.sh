@@ -190,16 +190,21 @@ done
 # Apple Intelligence runs on this Mac only (ADR-010). Private Cloud Compute would send prompts
 # off the Mac, so no source may name it and the executable must not reference it.
 # The spike's evaluation code must use the on-device model only too.
-CLOUD_SCAN_ROOTS="${ZCLACK_CLOUD_SCAN_ROOTS:-$ROOT/App/Sources $ROOT/Packages/ZclackCore/Sources $ROOT/Packages/ZclackEngines/Sources $ROOT/Tools/spike/Sources}"
+# The override is space-separated; the defaults are an array, so a space in $ROOT is safe.
+if [[ -n "${ZCLACK_CLOUD_SCAN_ROOTS:-}" ]]; then
+  read -r -a CLOUD_SCAN_ROOTS <<<"$ZCLACK_CLOUD_SCAN_ROOTS"
+else
+  CLOUD_SCAN_ROOTS=("$ROOT/App/Sources" "$ROOT/Packages/ZclackCore/Sources"
+                    "$ROOT/Packages/ZclackEngines/Sources" "$ROOT/Tools/spike/Sources")
+fi
 # grep exits 0 on a match, 1 on none, and >1 when a root is missing or unreadable: only 1 passes.
 rc=0
-# shellcheck disable=SC2086  # word-split the roots into arguments
-grep -rIl "PrivateCloudCompute" $CLOUD_SCAN_ROOTS >"$WORK/cloud-src.txt" 2>"$WORK/cloud-src.err" || rc=$?
+grep -rIl "PrivateCloudCompute" "${CLOUD_SCAN_ROOTS[@]}" >"$WORK/cloud-src.txt" 2>"$WORK/cloud-src.err" || rc=$?
 sed 's/^/      /' "$WORK/cloud-src.txt" "$WORK/cloud-src.err"
 case $rc in
   0) fail "Private Cloud Compute referenced in sources" ;;
   1) pass "no source references Private Cloud Compute" ;;
-  *) fail "cannot scan sources for Private Cloud Compute (grep exit $rc; roots: $CLOUD_SCAN_ROOTS)" ;;
+  *) fail "cannot scan sources for Private Cloud Compute (grep exit $rc; roots: ${CLOUD_SCAN_ROOTS[*]})" ;;
 esac
 # nm's output goes to a file, never into `grep -q` through a pipe: under pipefail, grep -q exits
 # at the first match, nm dies of SIGPIPE writing the rest, and the pipeline reads as "no match".
