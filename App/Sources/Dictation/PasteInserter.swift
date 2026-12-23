@@ -49,17 +49,20 @@ final class PasteInserter: TextInserter {
     private let pasteboard: NSPasteboard
     private let environment: any InsertionEnvironment
     private let restoreDelay: Duration
+    private let joiner: DictationJoiner?
     private var pending: PendingRestore?
     private var nextRestoreID = 0
 
     init(
         pasteboard: NSPasteboard = .general,
         environment: any InsertionEnvironment = SystemInsertionEnvironment(),
-        restoreDelay: Duration = PasteInserter.defaultRestoreDelay
+        restoreDelay: Duration = PasteInserter.defaultRestoreDelay,
+        joiner: DictationJoiner? = nil
     ) {
         self.pasteboard = pasteboard
         self.environment = environment
         self.restoreDelay = restoreDelay
+        self.joiner = joiner
     }
 
     /// A restore is waiting for its delay.
@@ -73,6 +76,12 @@ final class PasteInserter: TextInserter {
     var isSecureInputActive: Bool { environment.isSecureInputActive }
 
     func insert(_ text: String) async -> InsertionOutcome {
+        let outcome = await paste(text)
+        if outcome != .pasted { joiner?.forget() }
+        return outcome
+    }
+
+    private func paste(_ text: String) async -> InsertionOutcome {
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
         guard environment.canPostEvents else { return copyOnly(text) }
         // A still-held ⌃⌥ would turn ⌘V into ⌃⌥⌘V, which may trigger something else.
@@ -84,12 +93,18 @@ final class PasteInserter: TextInserter {
         // snapshot never captures our own text.
         finishPendingRestore()
         let saved = PasteboardSnapshot(pasteboard)
+        // Only what is pasted changes: the panel, history and a copy keep the text as it was said.
+        let text = joiner?.joined(text) ?? text
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         for type in Self.transientTypes { item.setData(Data(), forType: type) }
         let ours = pasteboard.writeLocal([item])
 
-        environment.postCommandV()
+        if let joiner {
+            joiner.paste(text) { environment.postCommandV() }
+        } else {
+            environment.postCommandV()
+        }
         scheduleRestore(saved, ours: ours)
         return .pasted
     }

@@ -28,12 +28,10 @@ The status is the one each entry records. The entry has the details.
 | [016](#adr-016-verified-model-import) | Verified model import | 2026-12-02 | Accepted. Its place in Settings superseded by ADR-018 |
 | [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003 |
 | [018](#adr-018-ux) | UX | 2026-12-22 | Accepted |
-| 019 | Joining dictations in a row (trial) | 2026-12-22 | Proposed, on the branch `poc/join-dictations` |
+| [019](#adr-019-joining-dictations-in-a-row-trial) | Joining dictations in a row (trial) | 2026-12-22 | Trial, off by default |
 | [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
-
-**ADR-019 is not in this file yet.** It is a trial on the branch `poc/join-dictations` ([backlog](docs/backlog.md), item 17) and arrives here if that branch is merged. To read it: `git show poc/join-dictations:DECISIONS.md`. Its number stays reserved.
 
 ---
 
@@ -403,6 +401,26 @@ The status is the one each entry records. The entry has the details.
   - ADR-014: the tabs General, Cleanup, Speech and Privacy; the menu's hotkey-mode and cleanup controls; hotkey warning text in the menu and status line (the menu now shows a short line and an item that opens Settings → General); the Privacy tab's buttons for the privacy notice and acknowledgements (now in About); Check Again.
   - ADR-016: models and import are under Settings → Dictation → Advanced.
 - **Consequences:** Existing installs have no `setupFinished` record, so setup is shown once after updating.
+
+## ADR-019: Joining dictations in a row (trial)
+- **Date:** 2026-12-22
+- **Status:** Trial. In `main` and off by default since 2026-12-23, so that the owner can try it together with the later fixes (owner's decision; the first plan was to merge it only after the trial). Accepted or removed after the owner has used it for a day (backlog item 17).
+- **Context:** Two dictations in a row are pasted as `First one.Second one.` Reading the text before the cursor would tell zclack what to do, but App Sandbox blocks it (-25204, `docs/spike/report.md`), and leaving the sandbox gives up macOS's block on network access (ADR-008).
+- **Decision:**
+  - zclack remembers how its last paste ended and which app it went to. If a new dictation starts with the same app in front, nothing typed or clicked since, and within five minutes, the cursor is still where the paste left it. The new text then gets a space before it, unless a space, line break or opening bracket is already there or the text starts with a line break or a mark such as a comma. If the earlier text stopped in the middle of a sentence, the first word also loses its capital.
+  - **Any doubt means pasting as before:** a key, a click (also the click that starts or stops a dictation from the menu or panel), another app, a paste less than 150 ms ago, or text that was copied instead of pasted.
+  - **Only words that are never names lose their capital** (`DictationJoin.lowercasedWords`: "the", "and", "we", …). A wrong "sam" is worse than a wrong "Went". The recognizer usually ends a dictation with a period, so the case is rare.
+  - **Counting without Input Monitoring:** `CGEventSource.counterForEventType` gives the number of key releases and clicks since login, not which keys. It works in the sandboxed app with no permission.
+  - **zclack's own keys stay out of the count,** which was the open question. Key releases are counted instead of presses. When the hotkey is pressed, its own release has not happened, so the count must be exactly the one after the last paste. The count after a paste is read 150 ms after ⌘V was sent, with zclack's own release already in it. Whether macOS counts that release makes no difference; both are tested. While the user speaks, the count may grow by the hotkey's own releases: one for hold to talk, two for press to toggle.
+  - Only what is pasted changes. The panel, history, **Copy Last Dictation** and copied text keep the dictation as it was said.
+  - The pure rule is `DictationJoin` in ZclackCore; `DictationJoiner` in the app decides when it applies.
+- **Privacy:** in memory only: the kind of ending (one of three), the app's process number, two counts and a time. Never the text. Off means nothing is counted or remembered.
+- **Known limits:**
+  - Not checked with real keys, because sending test keys would have typed into the owner's apps.
+  - A program can move the cursor or change the text by itself, with no key or click. Then a space can be wrong.
+  - One key typed in the 150 ms after a paste goes unnoticed if macOS does not count zclack's own ⌘V. In press-to-toggle mode, so does one key typed while speaking if the hotkey is still down when the text is pasted.
+  - A hotkey press that hears nothing counts as a key, so the next dictation is pasted as before.
+- **Success:** the owner sees the joins as right for a day, with a wrong space or small letter no more than rarely.
 
 ## ADR-020: Pass 2 hears the speech around a pause together
 - **Date:** 2026-12-23

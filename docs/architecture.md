@@ -170,6 +170,7 @@ The package files (`Package.swift`) and `project.yml` set these directions. The 
 | Text of the last dictation | Memory | The next dictation starts, or zclack quits |
 | Text being pasted | Clipboard, kept to this Mac | Shortly after the paste, when zclack puts the earlier contents back. A copied password, or anything else its app marked as temporary, is not put back: zclack clears the clipboard instead |
 | Text you paste yourself (copied) | Clipboard, kept to this Mac | Something else is copied |
+| How the last paste ended, in which app and when, and counts of keys and clicks (a trial, off by default) | Memory | The next paste, or zclack quits |
 | History: text, and audio with a second switch | zclack's container, only if you switch it on | You delete it |
 | Settings | zclack's container | You delete the container |
 | Imported models | zclack's container | You remove them in Settings |

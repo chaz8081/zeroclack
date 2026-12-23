@@ -10,16 +10,17 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 
 | # | Item | Size | Unattended |
 |---|---|---|---|
-| 17 | PoC: join back-to-back dictations | M | Build and tests; the owner tries it |
+| 17 | PoC: join back-to-back dictations | M | Built, off by default (ADR-019); the owner tries it |
 
 - **17. PoC: join back-to-back dictations.** Asked for by the owner 2026-12-22. Two dictations in a row are pasted as `First one.Second one.`
     - **Idea:** remember how the last paste ended and which app it went to. If the same app is in front and nothing was typed or clicked since, the cursor is still there: put a space before the new text, and start it with a small letter when the earlier text did not end a sentence. In every other case paste as today.
     - **No new permission.** `CGEventSource.counterForEventType` gives the number of key presses and clicks, not which keys. It works in the sandboxed app without Input Monitoring (checked 2026-12-22). Nothing about what was typed is read or stored, and the ending is kept in memory only.
     - **Not possible:** reading the text around the cursor. App Sandbox blocks it even with the paste permission (-25204, `docs/spike/report.md`), and leaving the sandbox gives up macOS's block on network access (ADR-008). So after a manual edit zclack can't know what is there.
-    - **Questions to answer first:** whether zclack's own ⌘V and the hotkey (including its repeats while held) can be left out of the count reliably; what starting or stopping from the menu or the panel does to it.
-    - **Known risks:** another program can move the cursor or change the text without a key or click (autocomplete, a chat app that clears the field after sending). A space at the start of an empty field is the likely mistake.
-    - **Success:** in a day of normal use the owner sees the joins as right, and no wrong space or small letter that has to be fixed by hand more than rarely. Otherwise drop it and record why.
-    - **Shape:** its own branch, off by default behind a switch in Settings → Dictation, the decision in one pure function with a table of tests. Merged only after the owner has tried it.
+    - **Answered:** zclack's own ⌘V and the hotkey stay out of the count, because key releases are counted instead of presses (ADR-019). Starting or stopping from the menu or the panel is a click, so that dictation is pasted as before.
+    - **To try:** turn on **Join Dictations in a Row (Trial)** in Settings → Dictation. The steps are in `docs/verification/open-checks.md`.
+    - **Known risks:** another program can move the cursor or change the text without a key or click (autocomplete, a page that clears its field by itself). A space at the start of an empty field is the likely mistake. Sending a message with Return or a click is noticed.
+    - **Success:** in a day of normal use the owner sees the joins as right, and no wrong space or small letter that has to be fixed by hand more than rarely. Otherwise remove the code and the switch, and record why in ADR-019.
+    - **Shape:** off by default behind a switch in Settings → Dictation, the decision in one pure function with a table of tests. In `main` since 2026-12-23, before the trial, by the owner's decision: the branch lacked the later fixes.
 
 ## Later
 
