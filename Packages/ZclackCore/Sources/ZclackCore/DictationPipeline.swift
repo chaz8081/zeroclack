@@ -19,6 +19,9 @@ public protocol DictationRecognizer: Sendable {
 /// fallback), pass-1 final text is the final text. Spec §4.1: a failed pass-2 segment is skipped
 /// and keeps its pass-1 words, and so is one where pass 2 heard no words; a failed detector stops
 /// refining. Pass 2 never blocks pass 1.
+///
+/// After a pause, pass 2 hears the speech before it again together with the new speech, up to
+/// `joinLimit` seconds in all, and the result replaces the earlier segment (ADR-020).
 public struct DictationPipeline: DictationRecognizer {
     public struct Refinement: Sendable {
         public let detector: any UtteranceDetector
@@ -34,17 +37,24 @@ public struct DictationPipeline: DictationRecognizer {
     let refinement: Refinement?
     let padding: TimeInterval
     let maxSegment: TimeInterval
+    let joinLimit: TimeInterval
+
+    /// Parakeet's window is 15 s. It takes the same time for any shorter audio, so hearing the
+    /// earlier speech again costs nothing; longer audio is split and put together again.
+    public static let defaultJoinLimit: TimeInterval = 15
 
     public init(
         pass1: any TimedStreamingRecognizer,
         refinement: Refinement?,
         padding: TimeInterval = 0.2,
-        maxSegment: TimeInterval = 20
+        maxSegment: TimeInterval = 20,
+        joinLimit: TimeInterval = DictationPipeline.defaultJoinLimit
     ) {
         self.pass1 = pass1
         self.refinement = refinement
         self.padding = padding
         self.maxSegment = maxSegment
+        self.joinLimit = joinLimit
     }
 
     public var refines: Bool { refinement != nil }
@@ -59,6 +69,7 @@ public struct DictationPipeline: DictationRecognizer {
         let (jobs, jobInput) = AsyncStream<SegmentJob>.makeStream()
         let padding = self.padding
         let maxSegment = self.maxSegment
+        let joinLimit = self.joinLimit
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
@@ -85,7 +96,7 @@ public struct DictationPipeline: DictationRecognizer {
                     jobInput.finish()
                 }
                 var buffer = SampleBuffer()
-                var cutter = SegmentCutter(padding: padding, maxDuration: maxSegment)
+                var cutter = SegmentCutter(padding: padding, maxDuration: maxSegment, joinLimit: joinLimit)
                 var detecting = true
                 for await chunk in audio {
                     pass1Input.yield(chunk)

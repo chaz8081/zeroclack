@@ -90,8 +90,10 @@ public struct CleanupPipeline: Sendable {
     /// Step 1, instant: the rules alone (or the text unchanged when rules are off).
     public func rulesOnly(_ text: String, context: CleanupContext) -> CleanupOutcome {
         guard rules else { return CleanupOutcome(text: text, source: .none, rejection: nil) }
-        return CleanupOutcome(
-            text: RuleCleaner.clean(text, continuing: context.continuesSentence), source: .rules, rejection: nil)
+        let cleaned = RuleCleaner.droppingRestarts(
+            in: RuleCleaner.clean(text, continuing: context.continuesSentence), continuing: context.continuesSentence,
+            afterQuestion: RuleCleaner.endsWithQuestion(context.previousText))
+        return CleanupOutcome(text: cleaned, source: .rules, rejection: nil)
     }
 
     /// Step 2: the model within `budget(for: base)`, on `base` (the output of `rulesOnly`). Returns `base`

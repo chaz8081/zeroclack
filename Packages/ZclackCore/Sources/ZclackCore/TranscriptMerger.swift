@@ -3,7 +3,10 @@ import Synchronization
 
 /// Builds what the panel shows and what gets inserted (spec §4.2). Pass-2 segments replace the
 /// pass-1 words whose midpoint falls inside the audio pass 2 heard; every other pass-1 word
-/// stays. Segments are ordered by time, so out-of-order pass-2 results land in place.
+/// stays, unless it is a word pass 2 has already written next to a pause (`isHeard`). Segments
+/// are ordered by time, so out-of-order pass-2 results land in place. A segment sent again with
+/// the same index (pass 2 heard it once more, with the speech after a pause) replaces the
+/// earlier one and its cleaned text.
 ///
 /// Refinement mode shows a pass-1 final word as tentative only while pass 2 may still replace
 /// it. A word no segment covers, but which lies before the end of the latest coverage, fell in
@@ -40,10 +43,14 @@ public struct TranscriptMerger: Sendable {
         case .pass1(let result) where result.isFinal:
             finalWords.append(contentsOf: result.words)
             finalEnd = max(finalEnd, result.span.end)
-            volatileWords.removeAll { $0.span.midpoint < finalEnd }
+            // A final result replaces the unfinished one for its audio. Apple times every word of
+            // an unfinished result with the span of all of it, which runs on into a pause, so go
+            // by where the words start: by midpoint a whole sentence could stay and be repeated.
+            volatileWords.removeAll { $0.span.start < finalEnd - Self.sameTime }
         case .pass1(let result):
             volatileWords = result.words.filter { $0.span.midpoint >= finalEnd }
         case .pass2(let segment):
+            if segments[segment.index]?.text != segment.text { cleaned[segment.index] = nil }
             segments[segment.index] = segment
         }
     }
@@ -52,6 +59,12 @@ public struct TranscriptMerger: Sendable {
     public mutating func applyCleaned(index: Int, text: String) {
         guard segments[index] != nil else { return }
         cleaned[index] = text
+    }
+
+    /// A segment's text as it is now (cleaned, where available); nil for an unknown segment. A
+    /// slow cleanup result is out of date when this is no longer the text it started from.
+    public func currentText(ofSegment index: Int) -> String? {
+        cleaned[index] ?? segments[index]?.text
     }
 
     /// The (cleaned, where available) text of the segments before `segmentIndex`, at most the last
@@ -71,8 +84,18 @@ public struct TranscriptMerger: Sendable {
         isFinished = true
     }
 
+    private var orderedSegments: [ConfirmedSegment] {
+        segments.values.sorted { ($0.coverage.start, $0.index) < ($1.coverage.start, $1.index) }
+    }
+
+    /// The pass-1 final words shown because pass 2 did not hear them.
+    public var wordsOnlyPass1Heard: [TimedWord] {
+        let ordered = orderedSegments
+        return finalWords.filter { !Self.isHeard($0, by: ordered) }
+    }
+
     public var snapshot: TranscriptSnapshot {
-        let ordered = segments.values.sorted { ($0.coverage.start, $0.index) < ($1.coverage.start, $1.index) }
+        let ordered = orderedSegments
         let refinedThrough = ordered.map(\.coverage.end).max() ?? -.infinity
         func finalStyle(_ word: TimedWord) -> TranscriptSnapshot.Style {
             pass1FinalIsConfirmed || isFinished || word.span.midpoint < refinedThrough ? .confirmed : .tentative
@@ -84,12 +107,12 @@ public struct TranscriptMerger: Sendable {
                 start: $0.coverage.start, end: $0.coverage.end, tokens: Self.tokens(cleaned[$0.index] ?? $0.text),
                 style: .confirmed, isSegment: true, index: $0.index)
         }
-        for word in finalWords where !Self.isCovered(word, by: ordered) {
+        for word in finalWords where !Self.isHeard(word, by: ordered) {
             pieces.append(Piece(
                 start: word.span.start, end: word.span.end, tokens: [word.text], style: finalStyle(word),
                 isSegment: false))
         }
-        for word in volatileWords where !Self.isCovered(word, by: ordered) {
+        for word in Self.unheard(volatileWords, by: ordered) {
             pieces.append(Piece(
                 start: word.span.start, end: word.span.end, tokens: [word.text], style: volatileStyle,
                 isSegment: false))
@@ -212,6 +235,69 @@ public struct TranscriptMerger: Sendable {
 
     private static func tokens(_ text: String) -> [String] {
         text.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    }
+
+    /// Two times this close are the same time.
+    private static let sameTime: TimeInterval = 0.001
+
+    /// How many words at the edge of a segment `isHeard` compares.
+    private static let edgeWords = 3
+
+    /// Whether pass 2 has a pass-1 final word: its midpoint is covered, or it is a word at the
+    /// edge of a segment that pass 1 stretched over the pause next to it. Apple's words follow
+    /// each other without gaps, so a word next to a pause gets all of it ("and" 4.1–6.4 s, said
+    /// at 6.0), and its midpoint can fall between two segments that both leave it out of their
+    /// audio. A word that reaches into a segment without being at that edge of its text stays:
+    /// pass 2 did not hear it.
+    private static func isHeard(_ word: TimedWord, by segments: [ConfirmedSegment]) -> Bool {
+        if isCovered(word, by: segments) { return true }
+        let text = comparable(word.text)
+        guard !text.isEmpty else { return false }
+        return segments.contains { segment in
+            guard word.span.start < segment.coverage.end, word.span.end > segment.coverage.start else { return false }
+            let words = tokens(segment.text)
+            let edge = word.span.midpoint < segment.coverage.start ? words.prefix(edgeWords) : words.suffix(edgeWords)
+            if edge.contains(where: { comparable($0) == text }) { return true }
+            // The passes write numbers differently: "2" and "two".
+            guard (text + edge.joined()).contains(where: \.isNumber) else { return false }
+            let spoken = TextNormalizer.words(word.text)
+            return !spoken.isEmpty && TextNormalizer.words(edge.joined(separator: " ")).contains(spoken)
+        }
+    }
+
+    /// The unfinished words pass 2 has not confirmed yet. When every word has the same span (an
+    /// unfinished result as Apple sends it), the span says nothing about single words: the words
+    /// that match the end of the confirmed text go, and the rest (said since) stay, after it.
+    private static func unheard(_ words: [TimedWord], by segments: [ConfirmedSegment]) -> [TimedWord] {
+        if let span = words.first?.span, words.allSatisfy({ $0.span == span }) {
+            let overlapping = segments.filter { $0.coverage.start < span.end && $0.coverage.end > span.start }
+            let confirmed = overlapping.flatMap { tokens($0.text) }.suffix(words.count + 8).map(comparable)
+            let heard = confirmedPrefix(of: words.map { comparable($0.text) }, endOf: Array(confirmed))
+            if heard > 0, let end = overlapping.map(\.coverage.end).max() {
+                let rest = TimeSpan(start: max(span.start, end), end: max(span.end, end))
+                return words.dropFirst(heard).map { TimedWord(text: $0.text, span: rest) }
+            }
+        }
+        return words.filter { !isCovered($0, by: segments) }
+    }
+
+    /// How many words at the start of `words` say the same as the end of `confirmed`, allowing for
+    /// words the two passes heard differently: the length whose best alignment scores highest (a
+    /// match is 1, a different, missing or extra word -1). 0 when nothing scores above 0.
+    static func confirmedPrefix(of words: [String], endOf confirmed: [String]) -> Int {
+        // scores[j]: the best alignment of the words so far with confirmed text ending at j.
+        var scores = [Int](repeating: 0, count: confirmed.count + 1)
+        var best = (length: 0, score: 0)
+        for (index, word) in words.enumerated() {
+            var next = [-(index + 1)]
+            for (column, other) in confirmed.enumerated() {
+                let same = !word.isEmpty && word == other
+                next.append(max(scores[column] + (same ? 1 : -1), scores[column + 1] - 1, next[column] - 1))
+            }
+            scores = next
+            if let score = scores.last, score > 0, score >= best.score { best = (index + 1, score) }
+        }
+        return best.length
     }
 
     private static func isCovered(_ word: TimedWord, by segments: [ConfirmedSegment]) -> Bool {

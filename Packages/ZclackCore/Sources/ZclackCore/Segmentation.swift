@@ -21,28 +21,39 @@ public struct SampleBuffer: Sendable {
     }
 }
 
-/// One closed utterance, ready for pass 2.
+/// One closed utterance, ready for pass 2, or several with short pauses in between.
 public struct SegmentJob: Sendable, Equatable {
+    /// A job with the index of an earlier one takes its place: the same speech and what followed.
     public let index: Int
     /// Speech span reported by the detector (or the forced cut).
     public let span: TimeSpan
     /// The audio range in `samples`: the span plus padding, clipped to earlier cuts and the buffer.
     public let coverage: TimeSpan
-    /// Padded audio for pass 2.
+    /// Padded audio for pass 2. The silence between two joined utterances is left out.
     public let samples: [Float]
 }
 
 /// Turns detector boundaries into padded, non-overlapping audio segments.
+///
+/// With a `joinLimit`, an utterance that follows a pause is joined to the segment before while
+/// both fit in that many seconds: the job has the earlier job's index and the audio of both, with
+/// the pause shortened to the padding around it. Pass 2 then hears the sentence as a whole. Cut at
+/// the pause, it ends the first half with a period, starts the second with a capital, and mishears
+/// words at the cut (ADR-020).
 public struct SegmentCutter: Sendable {
     public let padding: TimeInterval
     /// Spec §4.2: an utterance still open this long is force-cut at its quietest frame.
     public let maxDuration: TimeInterval
+    /// The most audio, in seconds, a joined segment may hold; 0 never joins.
+    public let joinLimit: TimeInterval
     private var openStart: TimeInterval?
+    private var latest: SegmentJob?
     private var lastCutEnd: TimeInterval = 0
     private var nextIndex = 0
 
-    public init(padding: TimeInterval = 0.2, maxDuration: TimeInterval = 20) {
+    public init(padding: TimeInterval = 0.2, maxDuration: TimeInterval = 20, joinLimit: TimeInterval = 0) {
         precondition(maxDuration > 0, "maxDuration must be positive")
+        self.joinLimit = joinLimit
         self.padding = padding
         self.maxDuration = maxDuration
     }
@@ -88,14 +99,62 @@ public struct SegmentCutter: Sendable {
         // Never inverted, so lastCutEnd never moves back and coverages never overlap.
         let to = max(min(padEnd ? end + padding : end, buffer.duration), from)
         lastCutEnd = to
-        let job = SegmentJob(
-            index: nextIndex,
-            span: TimeSpan(start: start, end: end),
-            coverage: TimeSpan(start: from, end: to),
-            samples: buffer.slice(from: from, to: to)
-        )
-        nextIndex += 1
+        let audio = buffer.slice(from: from, to: to)
+        let job: SegmentJob
+        if let latest, let joined = join(audio, from: from, to: latest, buffer: buffer) {
+            job = SegmentJob(
+                index: latest.index,
+                span: TimeSpan(start: latest.span.start, end: end),
+                coverage: TimeSpan(start: latest.coverage.start, end: to),
+                samples: joined
+            )
+        } else {
+            job = SegmentJob(
+                index: nextIndex,
+                span: TimeSpan(start: start, end: end),
+                coverage: TimeSpan(start: from, end: to),
+                samples: audio
+            )
+            nextIndex += 1
+        }
+        if joinLimit > 0 { latest = job }
         return job
+    }
+
+    /// `previous`'s audio with `audio` after it, or nil when that is longer than `joinLimit`. The
+    /// pause in between is left out, unless something can be heard in it: the detector misses
+    /// quiet words, and pass 2 must hear them, because its text replaces everything pass 1 heard
+    /// up to the end of the segment.
+    private func join(
+        _ audio: [Float], from start: TimeInterval, to previous: SegmentJob, buffer: SampleBuffer
+    ) -> [Float]? {
+        let room = Int(joinLimit * Double(AudioChunk.sampleRate)) - previous.samples.count - audio.count
+        guard room >= 0 else { return nil }
+        let pause = buffer.slice(from: previous.coverage.end, to: start)
+        guard Self.hasSound(pause, comparedTo: previous.samples.suffix(3 * AudioChunk.sampleRate) + audio) else {
+            return previous.samples + audio
+        }
+        return pause.count <= room ? previous.samples + pause + audio : nil
+    }
+
+    /// Whether at least 0.1 s of `pause` stands out from the room noise and is not far quieter
+    /// than the speech around it. Quick to say yes: that only keeps a pause at full length.
+    static func hasSound(_ pause: [Float], comparedTo speech: [Float]) -> Bool {
+        let quiet = frameEnergies(pause)
+        let loud = frameEnergies(speech).sorted()
+        guard !quiet.isEmpty, !loud.isEmpty else { return false }
+        let noise = min(quiet.sorted()[quiet.count / 10], loud[loud.count / 10])
+        // 9 dB above the noise, and at most 25 dB below the speech.
+        let threshold = max(noise * 8, loud[loud.count * 3 / 4] * 0.003)
+        return quiet.count { $0 > threshold } >= 5
+    }
+
+    /// The mean energy of each 20 ms of `samples`.
+    private static func frameEnergies(_ samples: [Float]) -> [Float] {
+        let frame = AudioChunk.sampleRate / 50
+        return stride(from: 0, to: samples.count - frame + 1, by: frame).map { start in
+            samples[start..<(start + frame)].reduce(0) { $0 + $1 * $1 } / Float(frame)
+        }
     }
 }
 

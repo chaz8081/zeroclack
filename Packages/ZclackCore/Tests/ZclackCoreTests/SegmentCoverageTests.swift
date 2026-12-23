@@ -180,4 +180,59 @@ import Testing
         }
         #expect(jobs[2].coverage.end == 45)
     }
+
+    // MARK: Joining across a pause (ADR-020)
+
+    /// Tone from 1 to 2 s and 5 to 6 s; between them `pause` (quiet room noise unless given).
+    private func twoUtterances(pause: Float = 0.001) -> SampleBuffer {
+        let samples: [Float] = (0..<(7 * AudioChunk.sampleRate)).map { index in
+            let time = Double(index) / Double(AudioChunk.sampleRate)
+            if (1..<2).contains(time) || (5..<6).contains(time) { return index % 2 == 0 ? 0.3 : -0.3 }
+            if (3..<3.5).contains(time) { return index % 2 == 0 ? pause : -pause }
+            return index % 2 == 0 ? 0.001 : -0.001
+        }
+        var buffer = SampleBuffer()
+        for chunk in AudioChunk.split(samples) { buffer.append(chunk) }
+        return buffer
+    }
+
+    private func jobs(_ buffer: SampleBuffer, joinLimit: Double) -> [SegmentJob] {
+        var cutter = SegmentCutter(padding: 0.2, joinLimit: joinLimit)
+        return [UtteranceBoundary.speechStart(1), .speechEnd(2), .speechStart(5), .speechEnd(6)]
+            .compactMap { cutter.handle($0, buffer: buffer) }
+    }
+
+    @Test func speechAfterAPauseIsHeardTogetherWithTheSpeechBefore() throws {
+        let buffer = twoUtterances()
+        let jobs = jobs(buffer, joinLimit: 15)
+        try #require(jobs.count == 2)
+        #expect(jobs.map(\.index) == [0, 0]) // the second takes the first one's place
+        #expect(abs(jobs[1].coverage.start - 0.8) < 1e-9 && abs(jobs[1].coverage.end - 6.2) < 1e-9)
+        #expect(jobs[1].span == TimeSpan(start: 1, end: 6))
+        // Both utterances with their padding; the 2.6 s of silence in between is left out.
+        #expect(jobs[1].samples == buffer.slice(from: 0.8, to: 2.2) + buffer.slice(from: 4.8, to: 6.2))
+    }
+
+    @Test func aPauseWithAQuietSoundIsHeardInFull() throws {
+        // 20 dB below the speech: too quiet for the detector, but maybe a word.
+        let buffer = twoUtterances(pause: 0.03)
+        let jobs = jobs(buffer, joinLimit: 15)
+        try #require(jobs.count == 2)
+        #expect(jobs[1].index == 0)
+        #expect(jobs[1].samples == buffer.slice(from: 0.8, to: 6.2))
+    }
+
+    @Test func utterancesThatDoNotFitTogetherStayApart() {
+        #expect(jobs(twoUtterances(), joinLimit: 2.5).map(\.index) == [0, 1])
+        #expect(jobs(twoUtterances(), joinLimit: 0).map(\.index) == [0, 1])
+        // Together they fit only without the pause, and the pause must be heard: pass 1 keeps it.
+        #expect(jobs(twoUtterances(pause: 0.03), joinLimit: 4).map(\.index) == [0, 1])
+    }
+
+    @Test func steadyNoiseInAPauseIsNotASound() {
+        let speech = [Float](repeating: 0.3, count: 16_000)
+        #expect(!SegmentCutter.hasSound([Float](repeating: 0.02, count: 16_000), comparedTo: speech + [Float](repeating: 0.02, count: 8_000)))
+        #expect(!SegmentCutter.hasSound([], comparedTo: speech))
+        #expect(!SegmentCutter.hasSound([Float](repeating: 0, count: 16_000), comparedTo: speech))
+    }
 }

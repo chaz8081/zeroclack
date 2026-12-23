@@ -145,6 +145,28 @@ public enum RuleCleaner {
         return verdict == .accepted ? String(kept) : nil
     }
 
+    /// `droppingRestartAtSeam` between the sentences of one segment. Pass 2 hears the speech
+    /// around a pause together (ADR-020), so a restart is usually inside a segment: "I want to. I
+    /// want to say thanks." → "I want to say thanks." The same careful conditions apply; the
+    /// sentence after a dropped one gets a capital.
+    static func droppingRestarts(in text: String, continuing: Bool = false, afterQuestion: Bool = false) -> String {
+        var text = text
+        var index = text.startIndex
+        while let period = text[index...].firstIndex(of: ".") {
+            index = text.index(after: period)
+            let right = text[index...].drop { $0 == " " || $0 == "\t" }
+            guard right.startIndex != index, !right.isEmpty,
+                  let kept = droppingRestartAtSeam(
+                    left: String(text[..<index]), right: String(right), continuing: continuing, afterQuestion: afterQuestion)
+            else { continue }
+            let start = kept.isEmpty ? !continuing : endsSentence(kept)
+            text = TranscriptSnapshot.join([kept, start ? TranscriptMerger.capitalizingFirst(String(right)) : String(right)])
+            // The sentence before may be the same restart: look at its period again.
+            index = kept.lastIndex(of: ".").flatMap { $0.samePosition(in: text) } ?? text.startIndex
+        }
+        return text
+    }
+
     /// `text` ends a sentence, so text after it starts one: it is empty, or ends (before trailing
     /// spaces) with a line break, "!", "?", or a "." that does not close an abbreviation.
     static func endsSentence(_ text: String) -> Bool {
