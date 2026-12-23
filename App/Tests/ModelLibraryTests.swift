@@ -179,6 +179,7 @@ private final class LibraryFixture {
         await relaunched.checkChangedCopies()
         let imported = EngineHub.ModelRoots(speech: fixture.storeRoot, voiceActivity: fixture.bundleRoot)
         #expect(changes == [imported])
+        #expect(relaunched.refusedChoiceNotice == nil)
 
         // Different bytes: refused, and the bundle is used.
         try Data("{\"x\": 1}\n".utf8).write(to: config)
@@ -190,6 +191,13 @@ private final class LibraryFixture {
         #expect(reason.contains("config.json"))
         #expect(tampered.activeRoots == EngineHub.ModelRoots(both: fixture.bundleRoot))
         #expect(tampered.rows.first { $0.id == "imported:tiny-asr" }?.isUsable == false)
+
+        // Said where it is always visible, until the user chooses another copy or removes this one.
+        let name = try #require(tampered.manifest?.model(id: "tiny-asr")?.displayName)
+        #expect(tampered.refusedChoiceNotice == "Your imported copy of \(name) failed a check and is not used. "
+            + "zclack uses the one inside the app instead. See Advanced.")
+        tampered.select(ModelChoice(id: "tiny-asr", source: .bundled))
+        #expect(tampered.refusedChoiceNotice == nil)
     }
 
     @Test func aMissingManifestTurnsImportOff() {

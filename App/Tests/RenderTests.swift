@@ -268,6 +268,15 @@ struct RenderTests {
         await imported.model.models.importModel(from: empty)
         #expect(imported.model.models.message?.isError == true)
         try Self.settings("dictation-import-failed", imported, .dictation, showsAdvanced: true)
+        // At the next launch a file of the imported copy has changed.
+        let file = try #require(FileManager.default.enumerator(at: imported.modelStore, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.path.contains("Models/silero-vad/") && $0.pathExtension == "json" })
+        try Data("changed".utf8).write(to: file)
+        let relaunched = SetupWorld(relaunching: imported)
+        worlds.append(relaunched)
+        await relaunched.model.models.checkChangedCopies()
+        #expect(relaunched.model.models.refusedChoiceNotice != nil)
+        try Self.settings("dictation-model-refused", relaunched, .dictation)
 
         try Self.settings("privacy-history-off", fine, .privacy)
         let saving = await world()

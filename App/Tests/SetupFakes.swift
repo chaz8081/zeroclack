@@ -2,13 +2,15 @@ import Foundation
 import ServiceManagement
 @preconcurrency import Speech
 import Synchronization
+import Testing
 import ZclackAudio
 import ZclackCore
 @testable import Zclack
 
 /// An `AppModel` for showing and drawing setup, with every real thing faked: no permission
 /// prompt, microphone, pasteboard, login item, history folder, preferences domain, relaunch or
-/// quit. The test sets what macOS "allows", and calls `cleanUp()` when it is done.
+/// quit. The test sets what macOS "allows", and calls `cleanUp()` when it is done. `relaunching`
+/// another world keeps its preferences and imported models, like the next launch.
 @MainActor
 final class SetupWorld {
     var microphone: Permissions.Microphone
@@ -18,11 +20,10 @@ final class SetupWorld {
     let loginService = SetupLoginItem()
     private(set) var announcements: [String] = []
     private(set) var model: AppModel!
-    private let suiteName = "dev.zclack.setup.\(UUID().uuidString)"
+    private let suiteName: String
     private let historyFolder = FileManager.default.temporaryDirectory
         .appending(path: "zclack-setup-history-\(UUID().uuidString)/History.noindex")
-    private let modelStore = FileManager.default.temporaryDirectory
-        .appending(path: "zclack-setup-models-\(UUID().uuidString)")
+    let modelStore: URL
 
     init(
         microphone: Permissions.Microphone = .granted,
@@ -30,8 +31,12 @@ final class SetupWorld {
         speech: AssetInventory.Status = .installed,
         installed: Bool = true,
         hotkeyConflict: Bool = false,
-        hearsText: Bool = false
+        hearsText: Bool = false,
+        relaunching old: SetupWorld? = nil
     ) {
+        suiteName = old?.suiteName ?? "dev.zclack.setup.\(UUID().uuidString)"
+        modelStore = old?.modelStore ?? FileManager.default.temporaryDirectory
+            .appending(path: "zclack-setup-models-\(UUID().uuidString)")
         self.microphone = microphone
         self.paste = paste
         let speech = ScriptedSpeechModel(speech)
@@ -73,7 +78,8 @@ final class SetupWorld {
     /// zclack treats as a failure. Needs `hearsText`.
     func leaveUnpastedText() async throws {
         model.startDictation()
-        while !model.hasUnpastedText { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<600 where !model.hasUnpastedText { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(model.hasUnpastedText)
     }
 
     func cleanUp() {
@@ -204,7 +210,8 @@ private struct OneSentence: DictationRecognizer {
     let refines = false
     func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
         let span = TimeSpan(start: 0, end: 1)
-        emit(.pass1(Pass1Result(text: "Hello.", words: [], span: span, isFinal: true)))
+        let words = TimedTokenizer.words(from: [.init(text: "Hello.", span: span)], fallback: span)
+        emit(.pass1(Pass1Result(text: "Hello.", words: words, span: span, isFinal: true)))
     }
 }
 

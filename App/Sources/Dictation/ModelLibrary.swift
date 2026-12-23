@@ -134,6 +134,20 @@ final class ModelLibrary {
         }
     }
 
+    /// Says that an imported copy the user chose failed its re-check, for the part of Settings that
+    /// is always visible. The copy's row under Advanced has the reason.
+    var refusedChoiceNotice: String? {
+        guard let manifest else { return nil }
+        let refused = manifest.models.filter { model in
+            guard case .refused? = imported[model.id] else { return false }
+            return preferred(for: model.role) == ModelChoice(id: model.id, source: .imported)
+        }
+        guard !refused.isEmpty else { return nil }
+        let names = refused.map(\.displayName).formatted(.list(type: .and, width: .standard).locale(Locale(identifier: "en_US")))
+        let instead = refused.allSatisfy { bundled.contains($0.id) } ? " zclack uses the one inside the app instead." : ""
+        return "Your imported copy of \(names) failed a check and is not used.\(instead) See Advanced."
+    }
+
     func select(_ choice: ModelChoice) {
         guard let role = manifest?.model(id: choice.id)?.role else { return }
         defaults.set(choice.storedValue, forKey: Self.choiceKey(role))

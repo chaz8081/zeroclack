@@ -41,6 +41,10 @@ struct DictationSettings: View {
                 SettingsNote("Applies from the next dictation. Both run on this Mac.")
             }
             Section {
+                // Under Advanced, the copy's own row says it, with the reason.
+                if !showsAdvanced, let notice = model.models.refusedChoiceNotice {
+                    SettingsNote(notice, warning: true)
+                }
                 DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
                     ModelsSection(models: model.models)
                 }
