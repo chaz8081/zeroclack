@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 LOG="$(mktemp /tmp/zclack-build.XXXXXX)"
-# Optional stable identity (README "Stable local signing"); default is ad-hoc ("-").
+# Optional stable identity (README "Signing certificate"); default is ad-hoc ("-").
 SIGN_ARGS=()
 if [[ -n "${ZCLACK_SIGN_IDENTITY:-}" ]]; then SIGN_ARGS=(CODE_SIGN_IDENTITY="$ZCLACK_SIGN_IDENTITY"); fi
 "$ROOT/Tools/models/stage-models.sh" >&2

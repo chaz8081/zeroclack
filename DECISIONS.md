@@ -336,12 +336,12 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 - **Status:** Accepted (owner, 2026-12-22: "Just me for now"). Amends the timing of ADR-003, not its choice.
 - **Context:** zclack ran from `build/DerivedData`. Installing and updating it should take one command.
 - **Decision:**
-  - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, quits a running zclack without asking, and replaces `/Applications/Zclack.app`. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
+  - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, warns that a running zclack will quit and waits for Return (quitting loses a running dictation), and replaces `/Applications/Zclack.app`. With no input to wait for, it stops. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
   - The script never creates or trusts a certificate, and leaves the installed app alone if anything fails.
   - Version 0.2.0. The build number is the git commit count.
   - ADR-003's choice (Developer ID and notarization) stands; it waits until zclack is shared.
   - `Tools/ci/test-install.sh` tests the script against temporary folders with a fake app, and `run-all.sh` runs it.
-- **Consequences:** Installing needs the source code, Xcode and XcodeGen. There is no `.dmg` and no auto-update. Uninstall does not turn off Open at Login.
+- **Consequences:** Installing needs the source code, Xcode and XcodeGen. There is no `.dmg` and no auto-update. Installing over a running zclack, or uninstalling it, needs someone to press Return. Uninstall can't turn off Open at Login; it says where to remove it.
 
 ## ADR-018: UX
 - **Date:** 2026-12-22
@@ -351,8 +351,9 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - **Panel:** compact (the owner chose A over a fixed card): a pill that becomes a card when there is text or a problem. No engine names; "Basic accuracy" while Parakeet should refine but can't. A Stop button in every listening state.
   - **"Pasted" means ⌘V was sent.** macOS does not say whether the app took it.
   - **Level meter:** one number, computed from the audio already captured, never stored.
-  - **Window sizes are whole points, and never empty.** Fractional or empty sizes made AppKit resize the panel and setup windows without end and crashed zclack.
+  - **Window sizes are whole points, and never empty.** Fractional or empty sizes made AppKit resize the panel window without end and crashed zclack; setup and Settings use fixed whole-point sizes to avoid the same.
   - **Guided setup:** four steps, one window, ending with a real dictation. The current step is stored in preferences (`setupStepAfterRestart`) across **Restart zclack**, because macOS ignores launch arguments from sandboxed apps, so the old restart never reopened setup by itself. `setupFinished` records that **Done** was clicked.
+  - **Settings → General's Allow… and Run Setup Again…** move an open setup window to the first step that needs doing; the menu and the hotkey leave its step alone. A closed setup window is let go, so nothing dictated into "Try it" stays.
   - **Apple's speech model is downloaded only after the Download click,** and **Try Again** repeats a download only if Download was clicked in that window.
   - **Menu:** a status line, at most one item that fixes a problem, Start or Stop Dictation, Copy Last Dictation, History…, Settings…, Quit. The hotkey is text in the item's name, not a menu shortcut, so it can't fire twice.
   - **Copy Last Dictation** keeps the last text in memory only, and refuses text a password field blocked.
