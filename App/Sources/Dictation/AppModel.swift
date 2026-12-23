@@ -1,3 +1,4 @@
+import Accessibility
 import AppKit
 import AppleIntelligenceEngine
 import Observation
@@ -12,6 +13,10 @@ final class AppModel {
         case hidden
         case listening
         case finishing
+        /// zclack sent ⌘V. macOS doesn't say whether the app took it.
+        case pasted
+        /// The dictation ended without any words.
+        case nothingHeard
         /// A short message; hides by itself.
         case notice(String)
         /// Text was not pasted: it stays in the panel with Copy and Dismiss.
@@ -104,6 +109,8 @@ final class AppModel {
     @ObservationIgnored private var hotkeyWarningIsReserved = false
     /// How the current dictation was made, for its history entry.
     @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
+    /// Speaks an outcome through VoiceOver; recorded in tests.
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -125,9 +132,11 @@ final class AppModel {
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
         systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
-        history: HistoryStore? = nil
+        history: HistoryStore? = nil,
+        announce: (@MainActor (String) -> Void)? = nil
     ) {
         self.defaults = defaults
+        self.announce = announce ?? { AccessibilityNotification.Announcement($0).post() }
         let models = models ?? ModelLibrary(defaults: defaults)
         self.models = models
         // Never the real history folder while hosting tests.
@@ -255,16 +264,15 @@ final class AppModel {
         }
     }
 
-    /// Whether Parakeet refines the current dictation, for the panel header. Parakeet's first
-    /// load takes about 20 s; dictations started before then use Apple's model alone.
-    var refinementNote: String {
-        if session.isRefining { return "refined by Parakeet" }
-        if speechMode == .appleOnly { return "Apple only (chosen in Settings)" }
-        switch engines.refinement {
-        case .notStarted, .preparing: return "Apple only (Parakeet loading)"
-        case .unavailable: return "Apple only (Parakeet unavailable)"
-        case .ready: return "Apple only (Parakeet ready next time)"
-        }
+    /// Shown while Parakeet should refine this dictation but can't: it is still loading (about
+    /// 20 s after launch) or unavailable. Nothing when it refines, or when Apple only is chosen.
+    var accuracyNote: String? {
+        session.isRefining || speechMode == .appleOnly ? nil : "Basic accuracy"
+    }
+
+    /// nil while the panel is hidden.
+    var panelContent: PanelContent? {
+        PanelContent(state: panelState, hasText: !session.snapshot.isEmpty, stopHint: stopHint, accuracyNote: accuracyNote)
     }
 
     /// True while a panel message is waiting to hide itself.
@@ -298,7 +306,8 @@ final class AppModel {
     /// Shown next to the panel's Stop button. In hold-to-talk mode, a dictation started from the
     /// menu also stops when the hotkey is pressed and released.
     var stopHint: String {
-        hotkeyMode == .holdToTalk && hotkeyHeld ? "or release \(shortcutDisplay)" : "or press \(shortcutDisplay)"
+        guard hotkeyMode == .holdToTalk, hotkeyHeld else { return "\(shortcutDisplay) to finish" }
+        return permissions.accessibility ? "Release to paste" : "Release to copy"
     }
 
     // MARK: Hotkey (ADR-014)
@@ -546,7 +555,7 @@ final class AppModel {
         guard let recognizer = makeRecognizer(engines, speechMode == .parakeet) else {
             switch engines.speechModel {
             case .unknown, .checking, .preparing:
-                present(.notice("zclack is still loading its speech model…"), hideAfter: .seconds(3))
+                present(.notice("Still loading. Try again in a few seconds."), hideAfter: .seconds(3))
             default:
                 present(.notice("Finish setup to start dictating."), hideAfter: .seconds(3))
                 showSetup()
@@ -585,7 +594,7 @@ final class AppModel {
         prepareMicrophone() // releases the prepared engine once this dictation ends
         Task {
             _ = await session.stop(inserting: false)
-            present(.notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."),
+            present(.notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."),
                     hideAfter: .seconds(5))
         }
     }
@@ -625,69 +634,20 @@ final class AppModel {
             audio: result.audio)
     }
 
-    /// Panel text for a microphone that ended the dictation (ADR-012).
-    static func message(for interruption: CaptureInterruption) -> String {
-        switch interruption {
-        case .inputChanged: "The microphone changed; dictation stopped."
-        case .inputLost: "The microphone was disconnected; dictation stopped."
-        }
-    }
-
     /// Shows how a finished dictation went: after a stop, or after the microphone ended it.
     private func show(_ result: DictationResult) {
-        let reason = result.interruption.map(Self.message(for:))
-        let lead = reason.map { $0 + " " } ?? ""
-        switch result.outcome {
-        case .pasted:
-            if let reason {
-                present(.notice(reason), hideAfter: .seconds(4))
-            } else {
-                present(.hidden)
-            }
-        case .copiedOnly:
-            // PasteInserter copies instead of pasting without Accessibility, or when the
-            // hotkey's modifiers were still held.
-            permissions.refresh()
-            let message: String
-            if !permissions.accessibility {
-                message = "Copied. Press ⌘V to paste. To paste automatically, allow zclack in Privacy & Security → "
-                    + "Device Control and Data Access (Accessibility)."
-            } else if reason != nil {
-                // The microphone ended it: the hotkey may well still be held.
-                message = "Copied. Press ⌘V to paste."
-            } else {
-                message = "Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."
-            }
-            present(.kept(lead + message), hideAfter: .seconds(10))
-        case .blockedBySecureInput:
-            // Not on the clipboard either: keep it until Copy, Dismiss or the next dictation.
-            present(.kept(lead + "Not inserted: a password field is active."))
-        case nil:
-            if let failure = result.failure {
-                present(.notice("Dictation stopped: \(failure)"), hideAfter: .seconds(4))
-            } else if let reason {
-                present(.notice(reason), hideAfter: .seconds(4))
-            } else {
-                present(.hidden)
-            }
-        }
+        permissions.refresh()
+        let report = PanelReport(result: result, canPaste: permissions.accessibility)
+        present(report.state, hideAfter: report.hideAfter)
     }
 
     /// The dictation ended by itself while listening. After an engine failure the text heard so
     /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
         saveToHistory(result)
-        if result.interruption != nil {
-            show(result)
-            return
-        }
-        var failure = result.failure ?? "unknown error"
-        if failure.hasSuffix(".") { failure.removeLast() }
-        if result.text.isEmpty {
-            present(.notice("Dictation stopped: \(failure)"), hideAfter: .seconds(5))
-        } else {
-            present(.kept("Dictation stopped: \(failure). The text was not inserted."))
-        }
+        guard result.interruption == nil else { return show(result) }
+        let report = PanelReport(failed: result)
+        present(report.state, hideAfter: report.hideAfter)
     }
 
     /// Opens setup unprompted if it is still needed, but never during a dictation: activating
@@ -715,6 +675,7 @@ final class AppModel {
         hideTask?.cancel()
         hideTask = nil
         panelState = state
+        if let text = state.announcement { announce(text) }
         if panel == nil { panel = makePanel(self) }
         guard state != .hidden else {
             panel?.hide()

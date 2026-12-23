@@ -181,7 +181,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         accessibility: Bool = true,
         stopDeadline: Duration = .milliseconds(1500),
         systemConflict: @escaping @MainActor (HotkeyCenter.Shortcut) -> Bool = { _ in false },
-        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil
+        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
+        announce: @escaping @MainActor (String) -> Void = { _ in }
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
@@ -198,7 +199,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             makeAICleaner: { EchoCleaner() },
             systemShortcutConflict: systemConflict,
             reservedKeys: reservedKeys,
-            history: HistoryStore(defaults: store, folder: historyFolder)
+            history: HistoryStore(defaults: store, folder: historyFolder),
+            announce: announce
         )
     }
 
@@ -367,7 +369,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: inserter)
         await startAndHear(model)
         model.stopFromPanel()
-        #expect(await eventually { model.session.phase == .idle && model.panelState == .hidden })
+        #expect(await eventually { model.session.phase == .idle && model.panelState == .pasted })
         #expect(inserter.texts == ["Hello world"])
     }
 
@@ -383,28 +385,29 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func stopHintNamesTheHotkeyGesture() async {
         let model = makeModel()
+        model.permissions.refresh() // launch() does this in the app
         model.hotkeyMode = .toggle
-        #expect(model.stopHint == "or press \(model.shortcutDisplay)")
+        #expect(model.stopHint == "\(model.shortcutDisplay) to finish")
         model.hotkeyMode = .holdToTalk
         model.hotkeyPressed() // starts dictating; the keys are held
-        #expect(model.stopHint == "or release \(model.shortcutDisplay)")
+        #expect(model.stopHint == "Release to paste")
         model.hotkeyReleased()
         #expect(await eventually { model.session.phase == .idle })
         // Started from the menu in hold mode: pressing (and releasing) the hotkey stops.
-        #expect(model.stopHint == "or press \(model.shortcutDisplay)")
+        #expect(model.stopHint == "\(model.shortcutDisplay) to finish")
     }
 
     @Test func panelSaysWhetherParakeetRefinesThisDictation() async {
         let refined = makeModel(recognizer: ScriptedRecognizer(refines: true))
         await startAndHear(refined)
         #expect(refined.session.isRefining)
-        #expect(refined.refinementNote == "refined by Parakeet")
+        #expect(refined.accuracyNote == nil)
         await refined.stopDictation()
 
         let loading = makeModel(recognizer: ScriptedRecognizer(refines: false))
         await startAndHear(loading)
         #expect(!loading.session.isRefining)
-        #expect(loading.refinementNote == "Apple only (Parakeet loading)")
+        #expect(loading.accuracyNote == "Basic accuracy")
         await loading.stopDictation()
 
         let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -412,18 +415,31 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await engines.prepareRefinement()
         let unavailable = makeModel(engines: engines, recognizer: ScriptedRecognizer(refines: false))
         await startAndHear(unavailable)
-        #expect(unavailable.refinementNote == "Apple only (Parakeet unavailable)")
+        #expect(unavailable.accuracyNote == "Basic accuracy")
         await unavailable.stopDictation()
     }
 
-    @Test func pastedTextHidesThePanel() async {
+    @Test func pastedTextShowsPastedThenHides() async {
         let inserter = FakeInserter(outcome: .pasted)
         let model = makeModel(inserter: inserter)
         await startAndHear(model)
         await model.stopDictation()
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .hidden)
+        #expect(model.panelState == .pasted)
+        #expect(model.hasPendingAutoHide)
+        #expect(await eventually { model.panelState == .hidden })
         #expect(panel.hides == 1)
+    }
+
+    @Test func voiceOverHearsTheOutcomeOnly() async {
+        var spoken: [String] = []
+        let model = makeModel(announce: { spoken.append($0) })
+        await startAndHear(model)
+        #expect(spoken.isEmpty) // the microphone would hear it
+        await model.stopDictation()
+        #expect(spoken == ["Pasted"])
+        #expect(await eventually { model.panelState == .hidden })
+        #expect(spoken == ["Pasted"]) // hiding says nothing
     }
 
     @Test func secureInputKeepsTheTextWithoutAutoHide() async {
@@ -447,13 +463,13 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             Issue.record("expected .kept, got \(withoutAccessibility.panelState)")
             return
         }
-        #expect(message.contains("Accessibility"))
+        #expect(message == "Copied. Press ⌘V to paste.")
         #expect(withoutAccessibility.hasPendingAutoHide)
 
         let keysHeld = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: true)
         await startAndHear(keysHeld)
         await keysHeld.stopDictation()
-        #expect(keysHeld.panelState == .kept("Copied. Release the hotkey keys sooner to paste automatically. Press ⌘V to paste."))
+        #expect(keysHeld.panelState == .kept("Copied. Press ⌘V to paste. To paste automatically, release the hotkey sooner."))
     }
 
     @Test func pipelineFailureWithTextKeepsIt() async {
@@ -464,7 +480,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             Issue.record("expected .kept, got \(model.panelState)")
             return
         }
-        #expect(message.hasSuffix("The text was not inserted."))
+        #expect(message.hasSuffix("Your text was not pasted."))
         #expect(!model.hasPendingAutoHide)
         #expect(model.session.lastResult?.text == "Hello world") // the final rules pass runs on an unexpected end too
     }
@@ -487,7 +503,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         capture.interrupt(.inputChanged)
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .notice("The microphone changed; dictation stopped."))
+        #expect(model.panelState == .notice("The microphone changed, so dictation stopped. Your text was pasted."))
         #expect(model.hasPendingAutoHide)
     }
 
@@ -498,7 +514,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         capture.interrupt(.inputChanged)
         #expect(await eventually { model.panelState == .finishing })
         gate.open()
-        #expect(await eventually { model.panelState == .notice("The microphone changed; dictation stopped.") })
+        #expect(await eventually { model.panelState == .notice("The microphone changed, so dictation stopped. Your text was pasted.") })
     }
 
     @Test func microphoneLossWhileCopyOnlyKeepsTheTextWithTheReason() async {
@@ -507,7 +523,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         capture.interrupt(.inputLost)
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         // The hotkey may still be held in hold-to-talk mode: no advice to release it sooner.
-        #expect(model.panelState == .kept("The microphone was disconnected; dictation stopped. Copied. Press ⌘V to paste."))
+        #expect(model.panelState == .kept("The microphone was disconnected, so dictation stopped. Copied. Press ⌘V to paste."))
     }
 
     @Test func microphoneLossWithSecureInputKeepsTheText() async {
@@ -516,7 +532,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         capture.interrupt(.inputLost)
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         #expect(model.panelState == .kept(
-            "The microphone was disconnected; dictation stopped. Not inserted: a password field is active."))
+            "The microphone was disconnected, so dictation stopped. Not pasted: a password field is active."))
         #expect(!model.hasPendingAutoHide)
     }
 
@@ -527,7 +543,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         capture.interrupt(.inputLost)
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         #expect(inserter.texts.isEmpty)
-        #expect(model.panelState == .notice("The microphone was disconnected; dictation stopped."))
+        #expect(model.panelState == .notice("The microphone was disconnected, so dictation stopped."))
     }
 
     @Test func aKnownMicrophoneGrantIsReReadOnlyOnceListening() async {
@@ -563,7 +579,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.startDictation()
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .notice("Microphone access is off. Allow zclack in Privacy & Security → Microphone."))
+        #expect(model.panelState == .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."))
     }
 
     @Test func microphoneIsPreparedOnlyWithPermission() {
@@ -591,7 +607,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.hasPendingAutoHide)
         gate.open()
         await stop.value
-        #expect(model.panelState == .hidden)
+        #expect(model.panelState == .pasted)
         #expect(model.session.phase == .idle)
     }
 
@@ -601,7 +617,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await startAndHear(model)
         await model.stopDictation()
         #expect(model.session.phase == .draining)
-        #expect(model.panelState == .hidden)
+        #expect(model.panelState == .pasted)
         model.hotkeyPressed()
         model.hotkeyReleased()
         #expect(model.panelState == .notice("Finishing the previous dictation…"))
@@ -683,7 +699,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel()
         model.hotkeyMode = .toggle
         model.changeShortcut(Self.rare(kVK_F20))
-        #expect(model.stopHint == "or press ⌃⌥⇧⌘F20")
+        #expect(model.stopHint == "⌃⌥⇧⌘F20 to finish")
     }
 
     @Test func changingTheShortcutMovesTheRegisteredHotkey() {
@@ -792,7 +808,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         model.speechMode = .appleOnly
         await startAndHear(model)
-        #expect(model.refinementNote == "Apple only (chosen in Settings)")
+        #expect(model.accuracyNote == nil)
         await model.stopDictation()
         #expect(refining == [true, false])
     }
