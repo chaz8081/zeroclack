@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import Speech
 import SwiftUI
 import Testing
 @testable import Zclack
@@ -151,5 +152,103 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         world.model.permissions.refresh()
         world.model.updateSetup()
         #expect(world.announcements.isEmpty)
+    }
+}
+
+/// Setup's Download and Try Again buttons, with Apple's speech model faked.
+@MainActor
+@Suite struct SetupSpeechModelTests {
+    /// Clicks Download and lets the download fail.
+    private func failADownload(_ world: SetupWorld) async {
+        let model: AppModel = world.model
+        let click = Task { await model.downloadSpeechModel() }
+        #expect(await eventually { world.speech.isDownloading })
+        world.speech.failDownload()
+        await click.value
+        model.updateSetup()
+    }
+
+    private func onTheSpeechStep(_ speech: AssetInventory.Status = .supported) async -> SetupWorld {
+        let world = SetupWorld(speech: speech)
+        await world.engines.prepareSpeechModel()
+        world.model.showSetup()
+        return world
+    }
+
+    @Test func oneTryAgainDownloadsAfterAFailedDownloadWithoutLeavingTheStep() async {
+        let world = await onTheSpeechStep()
+        defer { world.cleanUp() }
+        let model: AppModel = world.model
+        await failADownload(world)
+
+        world.speech.holdStatus()
+        let retry = Task { await model.retrySpeechModel() }
+        #expect(await eventually { world.engines.speechModel == .checking })
+        model.updateSetup()
+        #expect(model.setup.step == .speechModel)
+        world.speech.release()
+
+        #expect(await eventually { world.speech.isDownloading })
+        #expect(world.speech.installCalls == 2)
+        model.updateSetup()
+        world.speech.holdPrepare()
+        world.speech.finishDownload()
+        #expect(await eventually { world.engines.speechModel == .preparing })
+        model.updateSetup()
+        #expect(model.setup.step == .speechModel)
+        #expect(world.announcements.isEmpty)
+        world.speech.release()
+        await retry.value
+        model.updateSetup()
+        #expect(model.setup.step == .tryIt)
+        #expect(world.announcements == ["Step 4 of 4: Try it"])
+    }
+
+    /// Download is the consent: a failure the user never agreed to a download for stops there.
+    @Test func tryAgainNeverDownloadsWithoutAClickOnDownload() async {
+        let world = SetupWorld(speech: .installed)
+        defer { world.cleanUp() }
+        let model: AppModel = world.model
+        world.speech.failPrepare()
+        await world.engines.prepareSpeechModel()
+        model.showSetup()
+        #expect(model.setup.step == .speechModel)
+
+        world.speech.setStatus(.supported) // macOS no longer has it
+        let retry = Task { await model.retrySpeechModel() }
+        #expect(await eventually { world.engines.speechModel == .needsDownload })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(world.speech.installCalls == 0)
+        world.speech.failDownload() // only so a wrong download can't hang the test
+        await retry.value
+    }
+
+    @Test func theConsentDoesNotOutliveTheWindow() async {
+        let world = await onTheSpeechStep()
+        defer { world.cleanUp() }
+        let model: AppModel = world.model
+        await failADownload(world)
+        model.finishSetup() // closes the window
+        model.showSetup()
+
+        let retry = Task { await model.retrySpeechModel() }
+        #expect(await eventually { world.engines.speechModel == .needsDownload })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(world.speech.installCalls == 1)
+        world.speech.failDownload()
+        await retry.value
+    }
+
+    @Test func aFailureSaysOnceWhatFailed() async {
+        let world = await onTheSpeechStep()
+        defer { world.cleanUp() }
+        await failADownload(world)
+        #expect(world.engines.speechModel == .failed("Download failed: The network connection was lost."))
+
+        let loading = SetupWorld(speech: .installed)
+        defer { loading.cleanUp() }
+        loading.speech.failPrepare()
+        await loading.engines.prepareSpeechModel()
+        #expect(loading.engines.speechModel == .failed("Loading failed: The network connection was lost."))
     }
 }

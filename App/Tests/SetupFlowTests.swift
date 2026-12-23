@@ -3,7 +3,30 @@ import Testing
 
 @Suite struct SetupFlowTests {
     private func status(_ microphone: Bool, _ speechModel: Bool, _ paste: Bool) -> SetupFlow.Status {
-        SetupFlow.Status(microphone: microphone, speechModel: speechModel, paste: paste)
+        SetupFlow.Status(microphone: microphone, speechModel: speechModel ? .ready : .needsUser, paste: paste)
+    }
+
+    private func working(_ microphone: Bool, paste: Bool = false) -> SetupFlow.Status {
+        SetupFlow.Status(microphone: microphone, speechModel: .working, paste: paste)
+    }
+
+    @Test func checkingOrLoadingDoesNotHoldSetupUp() {
+        #expect(SetupFlow(status: working(true)).step == .paste)
+        #expect(SetupFlow(status: working(true, paste: true)).step == .tryIt)
+        var flow = SetupFlow(status: status(false, false, false))
+        flow.update(working(true)) // the microphone step was showing
+        #expect(flow.step == .paste)
+    }
+
+    @Test func theSpeechModelStepStaysUntilTheModelIsReady() {
+        var flow = SetupFlow(status: status(true, false, false))
+        flow.update(working(true)) // Try Again, or the load after a download
+        #expect(flow.step == .speechModel)
+        flow.update(status(true, false, false))
+        #expect(flow.step == .speechModel)
+        flow.update(working(true))
+        flow.update(status(true, true, false))
+        #expect(flow.step == .paste)
     }
 
     @Test func startsAtTheFirstUnfinishedStep() {

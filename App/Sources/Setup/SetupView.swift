@@ -99,33 +99,41 @@ private struct SpeechModelStep: View {
         SetupStep(
             step: .speechModel, symbol: "arrow.down.circle.fill",
             text: "macOS downloads Apple's English speech model from Apple, once. After that, dictation works "
-                + "without the internet. zclack itself never connects to it."
+                + "offline. zclack itself never goes online."
         ) {
             switch model.engines.speechModel {
+            case .unknown, .checking:
+                progress("Checking…")
             case .downloading:
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Downloading. This can take a few minutes.")
-                }
+                progress("Downloading. This can take a few minutes.")
+            case .preparing:
+                progress("Loading…")
             case .failed(let message):
-                Text("That didn't work: \(message)").fixedSize(horizontal: false, vertical: true)
+                Text(message).fixedSize(horizontal: false, vertical: true)
             case .unsupported:
                 Text("This Mac doesn't support Apple's English speech model, so zclack can't dictate here.")
                     .fixedSize(horizontal: false, vertical: true)
-            default:
+            case .needsDownload, .ready:
                 EmptyView()
             }
         } buttons: {
             switch model.engines.speechModel {
-            case .downloading, .unsupported:
-                EmptyView()
+            case .needsDownload:
+                Button("Download") { Task { await model.downloadSpeechModel() } }
+                    .buttonStyle(.borderedProminent)
             case .failed:
-                Button("Try Again") { Task { await model.engines.prepareSpeechModel() } }
+                Button("Try Again") { Task { await model.retrySpeechModel() } }
                     .buttonStyle(.borderedProminent)
-            default:
-                Button("Download") { Task { await model.engines.downloadSpeechModel() } }
-                    .buttonStyle(.borderedProminent)
+            case .unknown, .checking, .downloading, .preparing, .unsupported, .ready:
+                EmptyView()
             }
+        }
+    }
+
+    private func progress(_ label: String) -> some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(label)
         }
     }
 }
