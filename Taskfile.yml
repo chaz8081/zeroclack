@@ -63,7 +63,7 @@ tasks:
         silent: true
 
   test:
-    desc: Run every test and check (several minutes; does not touch the installed app)
+    desc: Run every test and check (about 90 seconds after the first run; does not touch the installed app)
     deps: [xcodegen]
     cmds:
       - cmd: Tools/ci/run-all.sh

@@ -9,30 +9,55 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 if [[ $# -ge 1 ]]; then APP="$1"; else APP="$("$ROOT/Tools/ci/build-app.sh")"; fi
 PRIVACY="$ROOT/Tools/ci/check-privacy.sh"
 LICENSES="$ROOT/Tools/ci/check-licenses.sh"
-WORK="$(mktemp -d /tmp/zclack-checks.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d /tmp/zclack-checks.XXXXXX)"; trap 'wait; chmod -R u+rwx "$WORK"; rm -rf "$WORK"' EXIT
 FAIL=0
 
+# The checks only read their inputs, so they run in the background, a few at a time, while the
+# next inputs are prepared. Each one's result goes to its own numbered file; settle waits for
+# all of them and prints the results in order. Call settle before changing or deleting an input
+# that a check may still be reading.
+JOBS="${ZCLACK_CHECK_JOBS:-6}"
+COUNT=0
+PRINTED=0
+section() { settle; echo "--- $1"; }
+start() {  # start <function> <args...>
+  while [[ "$(jobs -rp | wc -l)" -ge "$JOBS" ]]; do sleep 0.05; done
+  COUNT=$((COUNT + 1))
+  "$1" "$WORK/output.$COUNT" "${@:2}" >"$WORK/result.$COUNT" 2>&1 &
+}
+settle() {
+  wait
+  while [[ $PRINTED -lt $COUNT ]]; do
+    PRINTED=$((PRINTED + 1))
+    cat "$WORK/result.$PRINTED"
+    # Anything but a PASS counts as a failure, also a check that ended without saying anything.
+    head -1 "$WORK/result.$PRINTED" | grep -q '^PASS  ' || { echo "FAIL  check $PRINTED did not pass"; FAIL=1; }
+  done
+}
+
 # expect_fail <description> <regex the FAIL line must match> <command...>
-expect_fail() {
-  local desc="$1" pattern="$2"; shift 2
-  if "$@" >"$WORK/out" 2>&1; then
-    echo "FAIL  check did not catch: $desc"; sed 's/^/      /' "$WORK/out"; FAIL=1
-  elif ! grep -Eq "^FAIL  .*($pattern)" "$WORK/out"; then
+expect_fail() { start caught "$@"; }
+caught() {
+  local out="$1" desc="$2" pattern="$3"; shift 3
+  if "$@" >"$out" 2>&1; then
+    echo "FAIL  check did not catch: $desc"; sed 's/^/      /' "$out"
+  elif ! grep -Eq "^FAIL  .*($pattern)" "$out"; then
     echo "FAIL  check failed, but not with the expected message for: $desc (wanted /$pattern/)"
-    sed 's/^/      /' "$WORK/out"; FAIL=1
+    sed 's/^/      /' "$out"
   else
     echo "PASS  caught: $desc"
   fi
 }
 
 # expect_pass <description> <regex a PASS line must match> <command...>
-expect_pass() {
-  local desc="$1" pattern="$2"; shift 2
-  if ! "$@" >"$WORK/out" 2>&1; then
-    echo "FAIL  should pass: $desc"; sed 's/^/      /' "$WORK/out"; FAIL=1
-  elif ! grep -Eq "^PASS  .*($pattern)" "$WORK/out"; then
+expect_pass() { start passed "$@"; }
+passed() {
+  local out="$1" desc="$2" pattern="$3"; shift 3
+  if ! "$@" >"$out" 2>&1; then
+    echo "FAIL  should pass: $desc"; sed 's/^/      /' "$out"
+  elif ! grep -Eq "^PASS  .*($pattern)" "$out"; then
     echo "FAIL  passed without the expected PASS line for: $desc (wanted /$pattern/)"
-    sed 's/^/      /' "$WORK/out"; FAIL=1
+    sed 's/^/      /' "$out"
   else
     echo "PASS  passes: $desc"
   fi
@@ -57,7 +82,7 @@ resign_with() {
   sign --options runtime --entitlements "$WORK/$name.entitlements" "$WORK/$name.app"
 }
 
-echo "--- privacy: entitlements"
+section "privacy: entitlements"
 resign_with NetClient "Add :com.apple.security.network.client bool true"
 expect_fail "network.client entitlement" "not allowed: com.apple.security.network.client" "$PRIVACY" "$WORK/NetClient.app"
 
@@ -94,7 +119,7 @@ expect_fail "sandbox removed" "com.apple.security.app-sandbox must be true" "$PR
 resign_with SandboxFalse "Set :com.apple.security.app-sandbox false"
 expect_fail "sandbox set to false" "com.apple.security.app-sandbox must be true" "$PRIVACY" "$WORK/SandboxFalse.app"
 
-echo "--- privacy: signature, executable and nested code"
+section "privacy: signature, executable and nested code"
 copy_app NoRuntime
 sign --entitlements "$WORK/base.entitlements" "$WORK/NoRuntime.app"
 expect_fail "hardened runtime off" "hardened runtime not enabled" "$PRIVACY" "$WORK/NoRuntime.app"
@@ -153,7 +178,7 @@ copy_app MissingExe
 rm "$WORK/MissingExe.app/Contents/MacOS/Zclack"
 expect_fail "missing executable" "executable missing" "$PRIVACY" "$WORK/MissingExe.app"
 
-echo "--- privacy: link inputs and launch-time offline mode"
+section "privacy: link inputs and launch-time offline mode"
 PBXPROJ="$ROOT/Zclack.xcodeproj/project.pbxproj"
 awk '/End XCSwiftPackageProductDependency section/ {
        print "\t\tDEADBEEFDEADBEEFDEADBEEF /* FluidModelDownload */ = {"
@@ -197,7 +222,7 @@ expect_fail "NSPasteboard.general.setString outside writeLocal" "pasteboard writ
 expect_fail "writeLocal no longer current-host-only" "no longer prepares current-host-only" \
   env ZCLACK_APP_SOURCES="$WORK/unlocal-helper" "$PRIVACY" "$APP"
 
-echo "--- privacy: history never syncs"
+section "privacy: history never syncs"
 expect_pass "the real sources keep every store local" "local stores never sync" \
   env ZCLACK_APP_SOURCES="$ROOT/App/Sources" "$PRIVACY" "$APP"
 SYNC_CASES="synced-history string-none comment-none container-default container-inferred modifier exported-import ck-container no-config"
@@ -247,7 +272,7 @@ sed 's/productName = AppleIntelligenceEngine;/productName = ZclackCore;/' "$PBXP
 expect_fail "Apple Intelligence product missing from the project" "expected package product: AppleIntelligenceEngine" \
   env ZCLACK_PBXPROJ="$WORK/missing-ai.pbxproj" "$PRIVACY" "$APP"
 
-echo "--- privacy: on-device AI"
+section "privacy: on-device AI"
 cp -R "$ROOT/App/Sources" "$WORK/cloud-src"
 printf 'let model = PrivateCloudComputeLanguageModel()\n' >"$WORK/cloud-src/PlantedCloud.swift"
 expect_fail "source names Private Cloud Compute" "Private Cloud Compute referenced in sources" \
@@ -259,9 +284,10 @@ printf 'let model = PrivateCloudComputeLanguageModel()\n' >"$WORK/unreadable-src
 chmod 000 "$WORK/unreadable-src"
 expect_fail "unreadable source scan root" "cannot scan sources for Private Cloud Compute" \
   env ZCLACK_CLOUD_SCAN_ROOTS="$ROOT/App/Sources $WORK/unreadable-src" "$PRIVACY" "$APP"
+settle
 chmod 755 "$WORK/unreadable-src"
 
-echo "--- licenses"
+section "licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
 # A workspace state with only a local package, so each case below controls the remote set.
 cat >"$WORK/local-only.json" <<'JSON'
@@ -330,7 +356,7 @@ JSON
 expect_fail "unlisted package in the app's own resolution" "github.com/example/app-only has no row" \
   licenses_with "" "$WORK/app-unlisted.json" "$REGISTER"
 
-echo "--- privacy: bundled models"
+section "privacy: bundled models"
 MODEL_FILE="$(awk 'NR==1{print $2}' "$ROOT/Tools/models/models.sha256")"
 copy_app ModelTampered
 printf 'x' >>"$WORK/ModelTampered.app/Contents/Resources/$MODEL_FILE"
@@ -359,7 +385,7 @@ expect_fail "bundled models removed" "bundled models missing" "$PRIVACY" "$WORK/
 printf '' >"$WORK/empty.sha256"
 expect_fail "empty model manifest" "model manifest missing or empty" env ZCLACK_MODELS_MANIFEST="$WORK/empty.sha256" "$PRIVACY" "$APP"
 
-echo "--- privacy: import manifest"
+section "privacy: import manifest"
 copy_app ImportManifestAltered
 echo "0000000000000000000000000000000000000000000000000000000000000000  Models/other-model/weights.bin" \
   >>"$WORK/ImportManifestAltered.app/Contents/Resources/models.sha256"
@@ -375,7 +401,7 @@ sed 's/"Silero VAD"/"Silero VAD 2"/' "$ROOT/Tools/models/models.json" >"$WORK/re
 expect_fail "published model identities differ from the app's" "import manifest in the app differs from .*models.json" \
   env ZCLACK_MODELS_IDENTITIES="$WORK/renamed-models.json" "$PRIVACY" "$APP"
 
-echo "--- licenses: importable models"
+section "licenses: importable models"
 grep -v "Silero VAD weights" "$REGISTER" >"$WORK/no-silero.md"
 expect_fail "importable model without a register row" "importable model Silero VAD has no row" "$LICENSES" "$WORK/no-silero.md"
 python3 -I - "$ROOT/Tools/models/models.json" "$WORK/extra-model.json" "$WORK/wrong-license.json" <<'PY'
@@ -395,7 +421,7 @@ expect_fail "unregistered model added to the import manifest" "importable model 
 expect_fail "importable model registered under another license" "register row does not name its license Apache-2.0" \
   env ZCLACK_MODELS_IDENTITIES="$WORK/wrong-license.json" "$LICENSES"
 
-echo "--- model staging"
+section "model staging"
 STAGE="$ROOT/Tools/models/stage-models.sh"
 MODEL_SRC="${ZCLACK_MODELS:-$HOME/Library/Application Support/zclack-spike}"
 if [[ ! -d "$MODEL_SRC/Models" ]]; then
@@ -422,7 +448,7 @@ else
   fi
 fi
 
-echo "--- clean inputs"
+section "clean inputs"
 expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"
 expect_pass "clean app does not reference Private Cloud Compute" "does not reference Private Cloud Compute" "$PRIVACY" "$APP"
 expect_pass "clean app's bundled models match the manifest" "bundled models match" "$PRIVACY" "$APP"
@@ -430,4 +456,5 @@ expect_pass "real inputs pass the license check" "github.com/fluidinference/flui
 expect_pass "importable models are registered" "importable model Parakeet TDT 0.6B v3 is registered under CC-BY-4.0" "$LICENSES"
 expect_pass "clean app's import manifest matches Tools/models" "import manifest in the app matches Tools/models" "$PRIVACY" "$APP"
 
+settle
 exit $FAIL
