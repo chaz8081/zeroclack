@@ -38,7 +38,7 @@ The version becomes 0.2.0. The build number is the git commit count, so About sh
 
 A keycap with a sound wave where the letter would be: "a key that listens". It is indigo with a pale key face, on Apple's standard macOS icon grid.
 
-`Tools/icon/make-icon.swift` draws it with Core Graphics and writes every size into `App/Assets.xcassets/AppIcon.appiconset`. Both the script and the PNGs are committed, so the artwork is original and reproducible. The 16 and 32 pt sizes use three bars instead of five so they stay legible.
+`Tools/icon/make-icon.swift` draws it with Core Graphics and writes every size into `App/Assets.xcassets/AppIcon.appiconset`. Both the script and the PNGs are committed, so the artwork is original and reproducible. Images of 32 pixels or fewer use three bars instead of five so they stay legible.
 
 The menu-bar icon stays a template symbol: `waveform` when idle, `waveform.circle.fill` while listening, and `waveform.badge.exclamationmark` when something stops dictation from working.
 
