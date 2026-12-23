@@ -113,8 +113,8 @@ public enum RuleCleaner {
     ///   `continuing` (the text before `left` stops mid-sentence); and it has 1 to
     ///   `maxSeamRestartWords` words: a lone word only if it is in `seamRestartStarters`, more
     ///   only if the last one is in `seamRestartEnders` (cannot end a sentence);
-    /// - the sentence before it does not end with "?" (`afterQuestion`: the text before `left`
-    ///   does), since "Can we ship? We can." is an answer, not a restart;
+    /// - the text before it does not end with a question (`endsWithQuestion`; `afterQuestion`: the
+    ///   text before `left` does), since "Can we ship? We can." is an answer, not a restart;
     /// - `left` does not end with "?", "!" or a line break (a question or exclamation is complete),
     ///   and the dropped text has no opening quote or bracket;
     /// - `right`, on its first line, starts with the same words (punctuation ignored; case ignored
@@ -156,6 +156,11 @@ public enum RuleCleaner {
         return !isAbbreviation(String(word), before: "")
     }
 
+    /// The last mark of `text` is "?", before any spaces, line breaks, closing quotes and brackets.
+    static func endsWithQuestion(_ text: some StringProtocol) -> Bool {
+        text.last { !$0.isWhitespace && !"\"'\u{201D}\u{2019})]".contains($0) } == "?"
+    }
+
     /// Where `left` should end without its last sentence, if that sentence is a restart of the
     /// segment that follows (`head`: its first words, see `seamHead`).
     private static func restartCut(
@@ -181,7 +186,12 @@ public enum RuleCleaner {
                 break
             }
             let mark = body[body.index(before: index)]
-            if mark == "\n" { break }
+            if mark == "\n" {
+                // An answer on its own line ("Can we ship?\nWe can.") is one too.
+                let before = body[..<index]
+                if before.allSatisfy(\.isWhitespace) ? afterQuestion : endsWithQuestion(before) { return nil }
+                break
+            }
             let end = index
             while index > body.startIndex, !" \t\n".contains(body[body.index(before: index)]) {
                 index = body.index(before: index)
