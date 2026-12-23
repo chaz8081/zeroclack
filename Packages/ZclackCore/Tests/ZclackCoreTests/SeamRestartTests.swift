@@ -199,4 +199,36 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         #expect(drops > 100, "only \(drops) drops")
         #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
     }
+
+    @Test(arguments: [
+        ("I want to. I want to say thanks.", "I want to say thanks."),
+        ("Hi Sam. We should. We should go. Bye.", "Hi Sam. We should go. Bye."),
+        ("I want to. I want to. I want to go.", "I want to go."),
+        ("Hi Sam. I want to... I want to say thanks.", "Hi Sam. I want to say thanks."),
+        // Not restarts.
+        ("Can we ship it today? We can. We can ship it after lunch.", "Can we ship it today? We can. We can ship it after lunch."),
+        ("The meeting is on Tuesday. No, the meeting is on Wednesday.", "The meeting is on Tuesday. No, the meeting is on Wednesday."),
+        ("Yes. Yes, that works.", "Yes. Yes, that works."),
+        ("No. No.", "No. No."),
+        ("It costs 3.50. Call Dr. Smith.", "It costs 3.50. Call Dr. Smith."),
+        ("", ""),
+    ])
+    func restartsInsideOneSegmentAreDropped(text: String, expected: String) {
+        let result = RuleCleaner.droppingRestarts(in: text)
+        #expect(result == expected)
+        #expect(RuleCleaner.droppingRestarts(in: result) == result)
+    }
+
+    @Test func aRestartInsideASegmentRespectsTheTextBeforeIt() {
+        #expect(RuleCleaner.droppingRestarts(in: "We can. We can ship it.", afterQuestion: true) == "We can. We can ship it.")
+        #expect(RuleCleaner.droppingRestarts(in: "we should. We should go.", continuing: true) == "we should. We should go.")
+        let rules = CleanupPipeline(rules: true).rulesOnly("Um, I want to. I want to say thanks.", context: CleanupContext())
+        #expect(rules.text == "I want to say thanks.")
+    }
+
+    @Test func aLongSegmentWithoutRestartsIsQuick() {
+        let text = String(repeating: "We tested the build. ", count: 200)
+        let clock = ContinuousClock()
+        #expect(clock.measure { _ = RuleCleaner.droppingRestarts(in: text) } < .milliseconds(500))
+    }
 }

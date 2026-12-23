@@ -173,6 +173,8 @@ public final class DictationSession {
     @ObservationIgnored private var cleanup: CleanupPipeline?
     @ObservationIgnored private var cleanupInput: AsyncStream<CleanupJob>.Continuation?
     @ObservationIgnored private var cleanupTask: Task<Void, Never>?
+    /// The segment the model is working on, and that work.
+    @ObservationIgnored private var refining: (index: Int, work: Task<CleanupOutcome, Never>)?
     @ObservationIgnored private var audioKeeper: AudioKeeper?
     @ObservationIgnored private var startedAt = ContinuousClock.now
     @ObservationIgnored private var listened: Duration = .zero
@@ -230,6 +232,7 @@ public final class DictationSession {
         self.cleanup = (cleanup?.isActive ?? false) ? cleanup : nil
         cleanupInput = nil
         cleanupTask = nil
+        refining = nil
         // Rules apply to each segment as it arrives (see the event loop); only the model, which
         // is slow, runs here. A model result replaces the rules text only if the model's output
         // was used, so a slow, failed or cancelled model leaves the rules text in place. Each
@@ -245,9 +248,14 @@ public final class DictationSession {
                     guard !Task.isCancelled, self?.acceptingEvents == true,
                           let context = self?.cleanupContext(before: job.index, generation: current)
                     else { return }
-                    let outcome = await pipeline.refine(job.base, context: context)
+                    // Pass 2 has heard this segment again, with more speech: a newer job follows.
+                    guard self?.isCurrent(job) == true else { continue }
+                    let work = Task { await pipeline.refine(job.base, context: context) }
+                    self?.refining = (job.index, work)
+                    let outcome = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
                     guard !Task.isCancelled, let self, self.generation == current, self.acceptingEvents else { return }
-                    guard outcome.source == .model else { continue }
+                    self.refining = nil
+                    guard outcome.source == .model, self.isCurrent(job) else { continue }
                     self.merger.applyCleaned(index: job.index, text: outcome.text)
                     self.snapshot = self.merger.snapshot
                 }
@@ -339,6 +347,8 @@ public final class DictationSession {
         let context = CleanupContext(previousText: merger.contextBefore(segmentIndex: segment.index))
         let base = pipeline.rulesOnly(segment.text, context: context).text
         if pipeline.rules { merger.applyCleaned(index: segment.index, text: base) }
+        // The model's work on an earlier hearing of this segment is no use any more: free it.
+        if let refining, refining.index == segment.index { refining.work.cancel() }
         return CleanupJob(index: segment.index, base: base)
     }
 
@@ -358,6 +368,11 @@ public final class DictationSession {
             snapshot = text.isEmpty ? .empty : TranscriptSnapshot(runs: [.init(text: text, style: .confirmed)])
         }
         return text
+    }
+
+    /// Whether the segment still has the text this job started from.
+    private func isCurrent(_ job: CleanupJob) -> Bool {
+        merger.currentText(ofSegment: job.index) == job.base
     }
 
     private func cleanupContext(before index: Int, generation current: Int) -> CleanupContext? {

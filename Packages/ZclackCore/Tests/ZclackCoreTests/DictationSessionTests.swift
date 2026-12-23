@@ -555,6 +555,25 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.text.hasPrefix("We tested the the build. Word0 "))
     }
 
+    @Test func theModelsAnswerForAnEarlierHearingIsNotUsed() async throws {
+        // Pass 2 hears the segment again, with the speech after a pause, while the model still
+        // works on the first hearing. Its late answer must not replace the longer text.
+        let model = ScriptedCleaner(delay: .milliseconds(400), ignoresCancellation: true) {
+            $0.replacingOccurrences(of: "the the", with: "the")
+        }
+        let session = session()
+        session.start(
+            with: Scripted(
+                refines: true, perChunk: [segment(0, "We tested the the build because of.", 0, 2)],
+                atEnd: [segment(0, "We tested the the build because of traffic on the bridge.", 0, 6)]),
+            cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(5)))
+        capture.send()
+        #expect(await eventually { model.count == 1 })
+        let result = try #require(await session.stop())
+        #expect(result.text == "We tested the build because of traffic on the bridge.")
+        #expect(model.count == 2) // the outdated work did not hold up the new text's
+    }
+
     @Test func noModelWorkStartsAfterStop() async throws {
         let model = ScriptedCleaner(delay: .milliseconds(300))
         let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(100))

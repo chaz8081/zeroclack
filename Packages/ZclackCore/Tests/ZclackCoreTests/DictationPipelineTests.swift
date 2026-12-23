@@ -106,12 +106,24 @@ private final class Collected: Sendable {
             0: [.speechStart(0)], 4_800: [.speechEnd(0.3)],
             9_600: [.speechStart(0.6)], 12_800: [.speechEnd(0.8)],
         ])
-        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2(failFirst: true)))
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2(failFirst: true)), joinLimit: 0)
         let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
         #expect(out.pass1Count == 10)
         #expect(out.segments.map(\.index) == [1])
         let coverage = try #require(out.segments.first?.coverage)
         #expect(abs(coverage.start - 0.4) < 1e-9 && abs(coverage.end - 0.9) < 1e-9)
+    }
+
+    @Test func aFailedSegmentIsHeardAgainWithTheSpeechAfterThePause() async throws {
+        let detector = Script([
+            0: [.speechStart(0)], 4_800: [.speechEnd(0.3)],
+            9_600: [.speechStart(0.6)], 12_800: [.speechEnd(0.8)],
+        ])
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2(failFirst: true)))
+        let out = try await run(pipeline, samples: Array(repeating: 0, count: 16_000))
+        #expect(out.segments.map(\.index) == [0])
+        let coverage = try #require(out.segments.first?.coverage)
+        #expect(coverage.start == 0 && abs(coverage.end - 0.9) < 1e-9)
     }
 
     @Test(arguments: ["", " \n "])
@@ -135,7 +147,7 @@ private final class Collected: Sendable {
         // 3 s of tone with silence at 1.8–1.9 s; max segment 2 s searches 1.5–2.0 s.
         let samples: [Float] = (0..<48_000).map { (28_800..<30_400).contains($0) ? 0 : 0.5 }
         let detector = Script([0: [.speechStart(0)]])
-        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()), maxSegment: 2)
+        let pipeline = DictationPipeline(pass1: ChunkWords(), refinement: .init(detector: detector, pass2: Pass2()), maxSegment: 2, joinLimit: 0)
         let out = try await run(pipeline, samples: samples)
         #expect(out.segments.map(\.index) == [0, 1])
         // Frames align to 1.5 s; the five silent frames span 1.80–1.90 and the middle is 1.84–1.86.
