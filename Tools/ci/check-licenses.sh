@@ -4,7 +4,7 @@
 #
 # Inputs:
 #   - every committed Package.resolved under Packages/ and Tools/ (v1, v2 and v3 formats)
-#   - the app's own resolution, build/DerivedData/SourcePackages/workspace-state.json,
+#   - the app's own resolution, build/DerivedData.noindex/SourcePackages/workspace-state.json,
 #     written by Tools/ci/build-app.sh
 # URLs are compared exactly after normalizing (lowercase, no trailing "/" or ".git",
 # scp-style "git@host:owner/name" read as "host/owner/name").
@@ -19,7 +19,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LICENSES="${1:-$ROOT/THIRD_PARTY_LICENSES.md}"
-WORKSPACE_STATE="${ZCLACK_WORKSPACE_STATE:-$ROOT/build/DerivedData/SourcePackages/workspace-state.json}"
+WORKSPACE_STATE="${ZCLACK_WORKSPACE_STATE:-$ROOT/build/DerivedData.noindex/SourcePackages/workspace-state.json}"
 IDENTITIES="${ZCLACK_MODELS_IDENTITIES:-$ROOT/Tools/models/models.json}"
 if [[ -n "${ZCLACK_RESOLVED_FILES+set}" ]]; then RESOLVED_OVERRIDE=1; else RESOLVED_OVERRIDE=0; fi
 

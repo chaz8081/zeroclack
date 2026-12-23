@@ -170,11 +170,11 @@ expect_fail "package product missing from the project" "expected package product
   env ZCLACK_PBXPROJ="$WORK/missing.pbxproj" "$PRIVACY" "$APP"
 
 # To a file, not `find | head`: under pipefail, head exiting early can kill find with SIGPIPE.
-find "$ROOT/build/DerivedData/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList >"$WORK/link-lists.txt" \
-  || { echo "FAIL  cannot search build/DerivedData for Zclack.LinkFileList"; exit 1; }
+find "$ROOT/build/DerivedData.noindex/Build/Intermediates.noindex" -path '*/Release/*' -name Zclack.LinkFileList >"$WORK/link-lists.txt" \
+  || { echo "FAIL  cannot search build/DerivedData.noindex for Zclack.LinkFileList"; exit 1; }
 LINK_LIST="$(head -1 "$WORK/link-lists.txt")"
 [[ -n "$LINK_LIST" ]] || { echo "FAIL  no Release Zclack.LinkFileList to copy"; exit 1; }
-{ cat "$LINK_LIST"; echo "$ROOT/build/DerivedData/Build/Products/Release/WhisperKit.o"; } >"$WORK/whisper.LinkFileList"
+{ cat "$LINK_LIST"; echo "$ROOT/build/DerivedData.noindex/Build/Products/Release/WhisperKit.o"; } >"$WORK/whisper.LinkFileList"
 expect_fail "WhisperKit in the Release link inputs" "spike-only code in Release link inputs" \
   env ZCLACK_LINKFILELIST="$WORK/whisper.LinkFileList" "$PRIVACY" "$APP"
 expect_fail "missing link file list" "link file list not found" \
