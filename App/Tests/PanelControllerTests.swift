@@ -50,9 +50,18 @@ private struct LinesView: View {
         #expect(pinned(950, 96) == NSPoint(x: 480, y: 96)) // right edge
         #expect(pinned(500, 700) == NSPoint(x: 240, y: 600)) // top edge
         #expect(pinned(500, 96) == NSPoint(x: 240, y: 96)) // room to spare
-        // Dragged down over the Dock: it stays where the user put it.
-        #expect(PanelController.frame(card, pinnedTo: NSPoint(x: 500, y: -20),
-                                      within: visible)?.origin == NSPoint(x: 240, y: -20))
+
+        let screens = [(frame: visible, visible: visible),
+                       (frame: NSRect(x: 1000, y: 0, width: 500, height: 500),
+                        visible: NSRect(x: 1000, y: 40, width: 500, height: 460))]
+        func chosen(_ x: CGFloat, _ y: CGFloat) -> NSRect? {
+            PanelController.visibleFrame(nearest: NSPoint(x: x, y: y), of: screens)
+        }
+        #expect(chosen(1200, 100) == screens[1].visible) // on it
+        #expect(chosen(2000, 100) == screens[1].visible) // off its right side
+        #expect(chosen(-300, 100) == screens[0].visible)
+        #expect(PanelController.visibleFrame(nearest: .zero, of: []) == nil)
+        #expect(pinned(500, -20) == NSPoint(x: 240, y: 0)) // below: Stop must stay reachable
     }
 
     /// Waits for SwiftUI to apply a model change and AppKit to resize the window.
@@ -153,8 +162,127 @@ private struct LinesView: View {
         #expect(try height(sentences: 30) == eight)
     }
 
-    /// The pill is small and its Stop button sits at its right end: a dictation started from
-    /// the menu must stop on the first click there too.
+    /// `keepPinned` applies the clamp: at a screen's right edge, and when a drag left the pin
+    /// on no screen at all.
+    @Test func aResizedPanelIsBroughtBackOntoTheScreen() async throws {
+        let screen = try #require(NSScreen.screens.first)
+        let visible = screen.visibleFrame
+        let pins = [
+            NSPoint(x: visible.maxX - 5, y: visible.minY + 96), // at the right edge
+            NSPoint(x: -20_000, y: visible.minY + 96), NSPoint(x: 20_000, y: 20_000), // off every screen
+            NSPoint(x: visible.midX, y: -20_000), // below: the buttons are at the bottom
+        ]
+        for pin in pins {
+            let lines = Lines()
+            let controller = PanelController(host: NSHostingController(rootView: LinesView(lines: lines)))
+            controller.panel.layoutIfNeeded()
+            controller.pinBottomCenter(at: pin)
+            lines.width = 520
+            await settle(controller)
+            let frame = controller.panel.frame
+            #expect(NSScreen.screens.contains { $0.visibleFrame.contains(frame) }, "pin \(pin), frame \(frame)")
+        }
+    }
+
+    /// Clicks Stop with real events in a shown, all but invisible panel: the action runs, and
+    /// neither does the panel become key nor zclack active.
+    @Test(arguments: [false, true])
+    func aClickOnStopRunsTheAction(hasText: Bool) async throws {
+        let content = try #require(PanelContent(
+            state: .listening, hasText: hasText, stopHint: "Release to paste", accuracyNote: nil))
+        var stops = 0
+        let body = PanelBody(content: content, snapshot: TranscriptSnapshot(
+            runs: hasText ? [.init(text: "Hello", style: .confirmed)] : []), stop: { stops += 1 })
+        let controller = PanelController(host: NSHostingController(rootView: body))
+        let panel = controller.panel
+        panel.alphaValue = 0.01
+        panel.ignoresMouseEvents = true // the owner's clicks pass through; the test sends its own
+        defer {
+            controller.hide()
+            panel.contentViewController = nil
+            panel.close()
+        }
+        controller.show(interactive: false)
+        await settle(controller)
+        let wasActive = NSApplication.shared.isActive
+        // The button is at the right end of the pill, and of the card's bottom row.
+        let size = panel.frame.size
+        let point = hasText ? NSPoint(x: size.width - 27, y: 27) : NSPoint(x: size.width - 25, y: size.height / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            panel.sendEvent(event)
+        }
+        await settle(controller)
+        #expect(stops == 1)
+        #expect(!panel.isKeyWindow)
+        #expect(NSApplication.shared.isActive == wasActive)
+    }
+
+    /// Only the newest five lines of a long transcript are drawn: a change in the first line
+    /// changes nothing on screen, and a change in the last line does.
+    @Test func theCardShowsTheNewestLines() throws {
+        func drawn(first: String, last: String) throws -> Data {
+            let text = ([first] + (2...9).map { "line \($0)" } + [last]).joined(separator: "\n")
+            let content = try #require(PanelContent(
+                state: .kept("Copied."), hasText: true, stopHint: "", accuracyNote: nil))
+            return try RenderTests.png(PanelBody(content: content, snapshot: TranscriptSnapshot(
+                runs: [.init(text: text, style: .confirmed)])), dark: false)
+        }
+        let original = try drawn(first: "the start", last: "the end")
+        #expect(try drawn(first: "something else", last: "the end") == original)
+        #expect(try drawn(first: "the start", last: "something else") != original)
+    }
+
+    /// VoiceOver gets the whole transcript, in an element no larger than the panel.
+    @Test func theTranscriptsAccessibilityElementFitsThePanel() async throws {
+        let text = String(repeating: "We should look at the numbers again before the meeting. ", count: 100)
+        let content = try #require(PanelContent(
+            state: .listening, hasText: true, stopHint: "Release to paste", accuracyNote: nil))
+        let body = PanelBody(content: content,
+                             snapshot: TranscriptSnapshot(runs: [.init(text: text, style: .confirmed)]))
+        let controller = PanelController(host: NSHostingController(rootView: body))
+        let panel = controller.panel
+        panel.alphaValue = 0.01
+        panel.ignoresMouseEvents = true
+        defer {
+            controller.hide()
+            panel.contentViewController = nil
+            panel.close()
+        }
+        controller.show(interactive: false)
+        await settle(controller)
+        // SwiftUI builds its accessibility tree only for an assistive app; this says there is one.
+        let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: assistive)
+        defer { NSApplication.shared.accessibilitySetValue(false, forAttribute: assistive) }
+
+        // SwiftUI's own elements don't formally adopt `NSAccessibilityProtocol`, so ask by name.
+        func read(_ name: String, of element: NSObject) -> Any? {
+            element.responds(to: NSSelectorFromString(name)) ? element.value(forKey: name) : nil
+        }
+        func elements(_ element: Any, depth: Int = 0) -> [NSObject] {
+            guard depth < 12, let element = element as? NSObject else { return [] }
+            let children = read("accessibilityChildren", of: element) as? [Any] ?? []
+            return [element] + children.flatMap { elements($0, depth: depth + 1) }
+        }
+        func spoken(_ element: NSObject) -> String? {
+            ["accessibilityLabel", "accessibilityValue"].lazy
+                .compactMap { read($0, of: element) as? String }.first { !$0.isEmpty }
+        }
+        let root = try #require(panel.contentView)
+        _ = elements(root)
+        await settle(controller) // the tree is built on the next turn of the run loop
+        let transcripts = elements(root).filter { spoken($0)?.contains("numbers again") == true }
+        #expect(transcripts.count == 1)
+        let transcript = try #require(transcripts.first)
+        #expect(spoken(transcript) == text)
+        let frame = try #require(read("accessibilityFrame", of: transcript) as? NSValue).rectValue
+        #expect(frame.height > 0 && frame.height <= panel.frame.height)
+    }
+
+    /// The pill's Stop button, at its right end, takes the first click too.
     @Test func thePillsStopButtonTakesTheFirstClick() throws {
         let content = try #require(PanelContent(
             state: .listening, hasText: false, stopHint: "Release to paste", accuracyNote: nil))

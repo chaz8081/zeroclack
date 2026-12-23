@@ -64,7 +64,10 @@ struct LevelEnvelope {
             return value
         }
         let elapsed = now - last
-        guard elapsed > 0 else { return value }
+        guard elapsed > 0 else {
+            time = now // a clock set back must not leave the meter waiting for the old time
+            return value
+        }
         let tau = target > value ? Self.rise : Self.fall
         value += (target - value) * Float(1 - exp(-elapsed / tau))
         time = now

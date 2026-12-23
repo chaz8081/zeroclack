@@ -6,10 +6,8 @@ struct TranscriptView: View {
     let model: AppModel
 
     var body: some View {
-        if let content = model.panelContent {
-            PanelBody(content: content, snapshot: model.session.snapshot, level: { model.session.level },
-                      stop: model.stopFromPanel, copy: model.copyLastText, dismiss: model.dismissPanel)
-        }
+        PanelRoot(content: model.panelContent, snapshot: model.session.snapshot, level: { model.session.level },
+                  stop: model.stopFromPanel, copy: model.copyLastText, dismiss: model.dismissPanel)
     }
 
     /// The confirmed runs' text: it changes only when a segment is final or cleaned.
@@ -29,6 +27,26 @@ struct TranscriptView: View {
     }
 }
 
+/// Everything in the panel's window, apart from the app: tests show it in a real panel.
+struct PanelRoot: View {
+    let content: PanelContent?
+    let snapshot: TranscriptSnapshot
+    var level: @MainActor () -> Float = { 0 }
+    var stop: () -> Void = {}
+    var copy: () -> Void = {}
+    var dismiss: () -> Void = {}
+
+    var body: some View {
+        if let content {
+            PanelBody(content: content, snapshot: snapshot, level: level, stop: stop, copy: copy, dismiss: dismiss)
+        } else {
+            // Never no size: AppKit resizes a window between nothing and its last size without
+            // end until the app crashes.
+            Color.clear.frame(width: 1, height: 1)
+        }
+    }
+}
+
 /// Draws `PanelContent`: a pill, or a card that grows with the text.
 struct PanelBody: View {
     static let transcriptWidth: CGFloat = 520
@@ -45,20 +63,25 @@ struct PanelBody: View {
     var body: some View {
         switch content.shape {
         case .pill:
-            HStack(spacing: 10) {
-                symbol
-                if let message = content.message { Text(message).font(.callout) }
-                if content.showsStop { PanelStopButton(action: stop) }
+            WholePoints {
+                HStack(spacing: 10) {
+                    symbol
+                    if let message = content.message { Text(message).font(.callout) }
+                    if content.showsStop { PanelStopButton(action: stop) }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: Self.pillHeight)
+                .fixedSize()
             }
-            .padding(.horizontal, 14)
-            .frame(height: Self.pillHeight)
-            .fixedSize()
             .background(.regularMaterial, in: Capsule())
         case .card:
-            card
-                .padding(16)
-                .frame(width: content.showsTranscript ? Self.transcriptWidth : Self.messageWidth, alignment: .leading)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            WholePoints {
+                card
+                    .padding(16)
+                    .frame(width: content.showsTranscript ? Self.transcriptWidth : Self.messageWidth,
+                           alignment: .leading)
+            }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -77,6 +100,16 @@ struct PanelBody: View {
                 }
                 .font(.title3)
                 .clipped()
+                // The text's own accessibility element is as tall as all of its lines. VoiceOver
+                // gets the whole transcript from an element over the five lines on screen instead.
+                .accessibilityHidden(true)
+                .overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityAddTraits(.isStaticText)
+                        .accessibilityLabel(String(TranscriptView.attributed(snapshot).characters))
+                }
             }
             if let message = content.message {
                 Text(message).font(.callout)
@@ -110,6 +143,20 @@ struct PanelBody: View {
         case .checkmark: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
         case .none: EmptyView()
         }
+    }
+}
+
+/// Rounds its one view's size up to whole points and centers it there. The panel's window takes
+/// its size from the content, and at a fraction of a point (a card 84.5 pt tall) AppKit resizes
+/// the window up and down without end until the app crashes.
+private struct WholePoints: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(proposal)
+        return CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: proposal)
     }
 }
 
