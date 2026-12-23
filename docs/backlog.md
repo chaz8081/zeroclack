@@ -85,6 +85,5 @@ Known gaps that reviews found and left. None blocks daily use.
 16. **Panel, setup and errors**
     - If microphone access is turned off while unpasted text is showing, the next dictation attempt clears that text before zclack notices.
     - After a speech recognition failure the text is offered for copying (and saved to history, if on) even if a password field had focus.
-    - If setup is already open on its last step after **Skip, I'll Press ⌘V**, the **Allow…** button in Settings only brings the window forward. Close it first.
     - An imported model copy refused at launch is visible only when **Advanced** is expanded.
     - Raw errors are not logged anywhere.

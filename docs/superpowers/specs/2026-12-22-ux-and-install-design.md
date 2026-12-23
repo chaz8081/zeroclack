@@ -23,14 +23,14 @@ Constraints that stay: no new dependency, no new entitlement, no network access,
 4. **Check** the build with `Tools/ci/check-privacy.sh`. A failure stops the install.
 5. **Replace** `/Applications/Zclack.app`:
    - Copy the new app beside the old one under a temporary name and verify its signature.
-   - Ask a running zclack to quit, and wait up to 10 seconds. If it doesn't quit, stop and leave the installed app as it was.
+   - If zclack is running, say that it will quit and wait for Return; with no input, stop. Then ask it to quit, and wait up to 10 seconds. If it doesn't quit, stop and leave the installed app as it was.
    - Move the old app aside, move the new one in, then delete the old one. If the second move fails, put the old app back.
 6. **Remove the build copy** in `build/DerivedData/Build/Products/Release`, so macOS sees only one Release copy of `dev.zclack.app`.
 7. **Open** the installed app and print its version and location.
 
 Settings, history and imported models live in the sandbox container and are not touched. Permissions should carry over, because the bundle id and signing certificate stay the same. The owner confirms this on the first install.
 
-`Tools/install.sh --uninstall` quits zclack and removes the app. It then asks separately, with No as the default, whether to delete settings, history and imported models (the container). If macOS refuses to delete the container, the script says so and names the folder to remove in Finder. It leaves the certificate, the downloaded models and Apple's speech model alone, and says so.
+`Tools/install.sh --uninstall` quits zclack (after the same wait for Return) and removes the app. It then asks separately, with No as the default, whether to delete settings, history and imported models (the container). If macOS refuses to delete the container, the script says so and names the folder to remove in Finder. It leaves the certificate, the downloaded models and Apple's speech model alone, and says so.
 
 The version becomes 0.2.0. The build number is the git commit count, so About shows which build is installed.
 

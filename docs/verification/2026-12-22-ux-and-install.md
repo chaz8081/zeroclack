@@ -11,7 +11,7 @@ Go from top to bottom. Each part leaves zclack ready for the next. Write "ok" or
 
 ## 1. Before the first install
 
-**What the installer does to your Mac.** If there is a `/Applications/Zclack.app`, it is replaced. If zclack is running, from any folder, the installer quits it **without asking**. Finish any dictation first.
+**What the installer does to your Mac.** If there is a `/Applications/Zclack.app`, it is replaced. If zclack is running, from any folder, the installer says so before quitting it and waits for Return. Finish any dictation first. Ctrl-C at that point changes nothing.
 
 It will not ask to download the speech models if they are already in `~/Library/Application Support/zclack-spike/Models`. They were there when this list was written, so the download itself is not checked here.
 
@@ -104,7 +104,7 @@ Tools/install.sh
 
 | Check | Steps | Expected | Result |
 |---|---|---|---|
-| **(short)** Second install keeps permissions and settings | Run the command above, then dictate into TextEdit. | No permission prompt and no setup window. The text is pasted. Your changed setting is still there. | |
+| **(short)** Second install keeps permissions and settings | Run the command above with zclack running. When it asks, press Return. Then dictate into TextEdit. | The script waits for Return before quitting zclack. No permission prompt and no setup window. The text is pasted. Your changed setting is still there. | |
 | **(short)** Open at Login after logging out and in | Log out of macOS and back in. | zclack's icon is in the menu bar without you opening it, and dictation works. Turn **Open at Login** off afterwards if you do not want it. | |
 
 For the last row, turn **Open at Login** off, then run this. Answer `N`, or just press Return.
@@ -115,7 +115,8 @@ Tools/install.sh --uninstall
 
 | Check | Steps | Expected | Result |
 |---|---|---|---|
-| Uninstall, answering No | Run the command above. | zclack quits and is gone from `/Applications`. The script says "Kept your settings, history and imported models". | |
+| Ctrl-C at the question | Run the command above with zclack running, and press Ctrl-C when it asks for Return. | zclack keeps running and stays in `/Applications`. | |
+| Uninstall, answering No | Run the command again. Press Return to quit zclack, then answer the question about your data. | zclack quits and is gone from `/Applications`. The script says "Kept your settings, history and imported models" and mentions Login Items. | |
 
 Install again to keep using zclack. Your settings should be as you left them.
 

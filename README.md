@@ -32,7 +32,7 @@ The script does this, in order:
 2. If the speech models are not on this Mac yet, tells you they are about 470 MB from huggingface.co, and asks `Download them now? [y/N]`. Anything but yes stops the script. The models are saved in `~/Library/Application Support/zclack-spike/Models`.
 3. Builds zclack and signs it. This takes a few minutes the first time. The first build also fetches the source of the libraries zclack uses from GitHub. macOS may ask for your keychain password so that the build can use the certificate.
 4. Runs the privacy checks on the app it is about to install. If they fail, nothing is installed.
-5. Quits zclack if it is running, **without asking**, so finish any dictation first. This applies to a running zclack from any folder.
+5. If zclack is running, from any folder, says so and waits: `Finish any dictation, then press Return to quit zclack and install.` Ctrl-C (or typing anything before Return) stops, and nothing changes. Without a terminal to press Return in, the script stops too.
 6. Puts the new app at `/Applications/Zclack.app`, replacing the one there. If the replacement fails, the old app stays.
 7. Removes the copy left in the build folder and opens the installed app.
 
@@ -44,13 +44,13 @@ Get the newer source code, then run `Tools/install.sh` again. Settings, history 
 
 ### Uninstall
 
-If you turned on **Open at Login**, turn it off first: the script does not. Then run:
+If you turned on **Open at Login**, turn it off first: the script can't. If you forget, remove zclack under System Settings → General → Login Items. Then run:
 
 ```bash
 Tools/install.sh --uninstall
 ```
 
-It quits zclack and removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
+If zclack is running, it waits for Return before quitting it, as the install does. It removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
 
 It does not remove the signing certificate, the downloaded speech models in `~/Library/Application Support/zclack-spike`, or Apple's speech model.
 
@@ -80,7 +80,7 @@ A window titled **Set Up zclack** walks through four steps. Steps already done a
 
 1. **Let zclack hear you.** Click **Allow Microphone**. If access was refused before, the button is **Open System Settings**.
 2. **Get Apple's speech model.** Click **Download**. macOS downloads it from Apple, once. **Try Again** appears if it fails.
-3. **Let zclack paste for you.** Click **Open System Settings** and turn on **Zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** on older macOS). If it is not listed, drag it in from the Finder window that opens. Then click **Restart zclack**; setup continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
+3. **Let zclack paste for you.** Click **Open System Settings** and turn on **Zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** on older macOS). If it is not listed, drag it in from the Finder window that opens. Then click **Restart zclack** (greyed out during a dictation); setup continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
 4. **Try it.** Dictate into the text field. **Open at Login** is here, off by default. Click **Done**.
 
 Setup opens at each launch until you click **Done** once. After that it opens only when the microphone or the speech model is missing.
