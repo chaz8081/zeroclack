@@ -12,6 +12,13 @@ usage: zclack-spike <command> [options]
                                      --watch default: localspeechrecognition (exact process name)
                                      --pause: insert S seconds of silence mid-utterance (seam test)
                                      --min-silence: Silero minimum silence for pipeline B (default: the app's)
+  pauses [--set NAME] [--pause S]... [--tail S] [--chain N] [--no-join] [--only ID]... [--limit N] [--realtime]
+      [--rules-only] [--verbose]
+                                     what the app would paste with S seconds of pause in the middle
+                                     of each recording (default: 0, 0.6, 1, 2 and 4)
+                                     --tail: also S seconds of silence after each recording
+                                     --chain: N recordings in a row make one dictation
+                                     --no-join: pass 2 hears each side of a pause alone (as before ADR-020)
   confirm-latency FILE...            per run: WER, segments, pause→confirm and speech-end→final (Markdown)
   live [--pipeline B]                live mic transcription in the terminal
   cleanup [--limit N] [--rules-only]       pass-3 cleanup report over dictation transcripts + rambling samples
@@ -62,6 +69,14 @@ do {
     case "cleanup": try await cleanupEval(limit: option("--limit").flatMap(Int.init), useModel: !args.contains("--rules-only"))
     case "punctuation":
         try await punctuationEval(results: option("--results") ?? "B__dictation.json", useModel: !args.contains("--rules-only"))
+    case "pauses":
+        let pauses = options("--pause").compactMap(Double.init)
+        try await pausesEval(
+            set: option("--set") ?? "dictation", pauses: pauses.isEmpty ? [0, 0.6, 1, 2, 4] : pauses,
+            tail: option("--tail").flatMap(Double.init) ?? 0,
+            chain: max(1, option("--chain").flatMap(Int.init) ?? 1), joins: !args.contains("--no-join"), limit: option("--limit").flatMap(Int.init),
+            only: options("--only"), realtime: args.contains("--realtime"), useModel: !args.contains("--rules-only"),
+            verbose: args.contains("--verbose"))
     case "confirm-latency": try confirmLatencyTable(Array(args.dropFirst()))
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)
