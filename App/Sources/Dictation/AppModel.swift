@@ -111,6 +111,8 @@ final class AppModel {
     @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
     /// Speaks an outcome through VoiceOver; recorded in tests.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
+    /// Writes Copy's text to the pasteboard; recorded in tests.
+    @ObservationIgnored private let copy: @MainActor (String) -> Void
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -133,10 +135,13 @@ final class AppModel {
         systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
         history: HistoryStore? = nil,
-        announce: (@MainActor (String) -> Void)? = nil
+        announce: (@MainActor (String) -> Void)? = nil,
+        copy: (@MainActor (String) -> Void)? = nil
     ) {
         self.defaults = defaults
-        self.announce = announce ?? { AccessibilityNotification.Announcement($0).post() }
+        self.announce = announce ?? { AccessibilityNotification.Announcement(AppModel.speech($0)).post() }
+        // This Mac only, like every zclack write.
+        self.copy = copy ?? { NSPasteboard.general.writeLocal(string: $0) }
         let models = models ?? ModelLibrary(defaults: defaults)
         self.models = models
         // Never the real history folder while hosting tests.
@@ -495,8 +500,8 @@ final class AppModel {
     }
 
     func copyLastText() {
-        let text = session.lastResult?.text ?? session.snapshot.text
-        NSPasteboard.general.writeLocal(string: text) // this Mac only, like every zclack write
+        // Not `lastResult`: after a failed start it is empty, while the panel still shows the text.
+        copy(session.snapshot.text)
         present(.hidden)
     }
 
@@ -555,9 +560,9 @@ final class AppModel {
         guard let recognizer = makeRecognizer(engines, speechMode == .parakeet) else {
             switch engines.speechModel {
             case .unknown, .checking, .preparing:
-                present(.notice("Still loading. Try again in a few seconds."), hideAfter: .seconds(3))
+                presentStartFailure("Still loading. Try again in a few seconds.")
             default:
-                present(.notice("Finish setup to start dictating."), hideAfter: .seconds(3))
+                presentStartFailure("Finish setup to start dictating.")
                 showSetup()
             }
             return
@@ -573,7 +578,7 @@ final class AppModel {
                 present(.notice("Finishing the previous dictation…"), hideAfter: .milliseconds(1500))
             case .idle, .listening:
                 if let failure = session.lastResult?.failure {
-                    present(.notice(failure), hideAfter: .seconds(4))
+                    presentStartFailure(failure)
                 }
             }
             return
@@ -583,6 +588,16 @@ final class AppModel {
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
         if knownGranted { recheckMicrophoneAccess() }
+    }
+
+    /// Says why a dictation couldn't start. Text that was not pasted and stays until the user
+    /// acts is not replaced: it keeps Copy and Dismiss, and the reason joins its message.
+    private func presentStartFailure(_ reason: String) {
+        if case .kept = panelState, hideTask == nil {
+            present(.kept("Couldn't start: \(reason) Your earlier text is still here."))
+        } else {
+            present(.notice(reason), hideAfter: .seconds(4))
+        }
     }
 
     /// Microphone access can be turned off in System Settings at any time; macOS then gives
@@ -669,6 +684,14 @@ final class AppModel {
             return
         }
         showSetup()
+    }
+
+    /// An outcome as VoiceOver gets it: ahead of other speech, so it isn't still waiting when the
+    /// next dictation starts.
+    static func speech(_ text: String) -> AttributedString {
+        var speech = AttributedString(text)
+        speech.accessibilitySpeechAnnouncementPriority = .high
+        return speech
     }
 
     private func present(_ state: PanelState, hideAfter delay: Duration? = nil) {
