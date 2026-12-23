@@ -1,3 +1,5 @@
+import Accessibility
+import Foundation
 import Testing
 import ZclackCore
 @testable import Zclack
@@ -72,13 +74,36 @@ import ZclackCore
             == .notice("The microphone was disconnected, so dictation stopped."))
     }
 
+    @Test func deliveredTextSaysWhenTheEndMayBeMissing() {
+        let failure = "Speech recognition stopped unexpectedly. Try again."
+        #expect(report(.pasted, failure: failure) == PanelReport(
+            state: .notice("Your text was pasted, but the end may be missing."), hideAfter: .seconds(5)))
+        #expect(report(.pasted, failure: failure, interruption: .inputLost).state == .notice(
+            "The microphone was disconnected, so dictation stopped. Your text was pasted, but the end may be missing."))
+        #expect(report(.copiedOnly, failure: failure, canPaste: false) == PanelReport(
+            state: .kept("Copied. Press ⌘V to paste. The end may be missing."), hideAfter: .seconds(10)))
+        #expect(report(.blockedBySecureInput, failure: failure) == PanelReport(
+            state: .kept("Not pasted: a password field is active. The end may be missing."), hideAfter: nil))
+    }
+
+    @Test func aFailureWithoutDeliveredTextSaysWhatFailedOnce() {
+        #expect(report(nil, text: "", failure: "Speech recognition stopped unexpectedly. Try again.")
+            == PanelReport(state: .notice("Speech recognition stopped unexpectedly. Try again."), hideAfter: .seconds(5)))
+    }
+
     @Test func anEngineFailureKeepsUnpastedText() {
         func failed(_ text: String) -> PanelReport {
             PanelReport(failed: DictationResult(text: text, outcome: nil, hitDeadline: false, failure: "No format."))
         }
         #expect(failed("Hello")
-            == PanelReport(state: .kept("Dictation stopped: No format. Your text was not pasted."), hideAfter: nil))
-        #expect(failed("") == PanelReport(state: .notice("Dictation stopped: No format."), hideAfter: .seconds(5)))
+            == PanelReport(state: .kept("No format. Your text was not pasted."), hideAfter: nil))
+        #expect(failed("") == PanelReport(state: .notice("No format."), hideAfter: .seconds(5)))
+    }
+
+    @Test @MainActor func announcementsDoNotWaitBehindOtherSpeech() {
+        let speech = AppModel.speech("Pasted")
+        #expect(String(speech.characters) == "Pasted")
+        #expect(speech.accessibilitySpeechAnnouncementPriority == .high)
     }
 
     @Test func voiceOverHearsOutcomesButNotListening() {

@@ -17,12 +17,17 @@ private final class FakeCapture: AudioCapture, Sendable {
     private let prepares = Mutex(0)
     private let unprepares = Mutex(0)
     private let nextSample = Mutex(0)
+    private let failsToStart = Mutex(false)
+
+    /// Makes `start()` fail from now on, like with the microphone unplugged.
+    func failStarts() { failsToStart.withLock { $0 = true } }
 
     var prepareCount: Int { prepares.withLock { $0 } }
     var unprepareCount: Int { unprepares.withLock { $0 } }
     var interruption: CaptureInterruption? { reason.withLock { $0 } }
 
     func start() throws -> AsyncStream<AudioChunk> {
+        if failsToStart.withLock({ $0 }) { throw AudioIOError.noInputDevice }
         let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
         self.continuation.withLock { $0 = continuation }
         reason.withLock { $0 = nil }
@@ -182,7 +187,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         stopDeadline: Duration = .milliseconds(1500),
         systemConflict: @escaping @MainActor (HotkeyCenter.Shortcut) -> Bool = { _ in false },
         reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
-        announce: @escaping @MainActor (String) -> Void = { _ in }
+        announce: @escaping @MainActor (String) -> Void = { _ in },
+        copy: @escaping @MainActor (String) -> Void = { _ in },
+        hasRecognizer: @escaping @MainActor () -> Bool = { true }
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
@@ -194,13 +201,14 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             capture: capture,
             inserter: inserter,
             stopDeadline: stopDeadline,
-            makeRecognizer: { _, _ in recognizer },
+            makeRecognizer: { _, _ in hasRecognizer() ? recognizer : nil },
             makePanel: { _ in panel },
             makeAICleaner: { EchoCleaner() },
             systemShortcutConflict: systemConflict,
             reservedKeys: reservedKeys,
             history: HistoryStore(defaults: store, folder: historyFolder),
-            announce: announce
+            announce: announce,
+            copy: copy
         )
     }
 
@@ -480,7 +488,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             Issue.record("expected .kept, got \(model.panelState)")
             return
         }
-        #expect(message.hasSuffix("Your text was not pasted."))
+        #expect(message == "Speech recognition stopped unexpectedly. Try again. Your text was not pasted.")
         #expect(!model.hasPendingAutoHide)
         #expect(model.session.lastResult?.text == "Hello world") // the final rules pass runs on an unexpected end too
     }
@@ -648,6 +656,108 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         gate.open()
         #expect(await eventually { model.session.phase == .idle })
         #expect(model.panelState == kept)
+    }
+
+    // MARK: A dictation that fails to start
+
+    private static let noMicrophone = "No microphone found. Connect one and try again."
+    private static let keptAfterNoMicrophone = AppModel.PanelState.kept(
+        "Couldn't start: \(noMicrophone) Your earlier text is still here.")
+
+    @Test func aFailedStartKeepsBlockedText() async {
+        var spoken: [String] = []
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput), announce: { spoken.append($0) })
+        await startAndHear(model)
+        await model.stopDictation()
+        capture.failStarts()
+        model.startDictation()
+        #expect(model.panelState == Self.keptAfterNoMicrophone)
+        #expect(!model.hasPendingAutoHide)
+        #expect(panel.shows.last == true) // still Copy and Dismiss
+        model.startDictation() // the reason does not pile up
+        #expect(model.panelState == Self.keptAfterNoMicrophone)
+        #expect(model.session.snapshot.text == "Hello world")
+    }
+
+    @Test func aFailedStartKeepsTheTextOfAnEngineFailure() async {
+        let model = makeModel(recognizer: ScriptedRecognizer(failsAfterEvents: true))
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        capture.failStarts()
+        model.startDictation()
+        #expect(model.panelState == Self.keptAfterNoMicrophone)
+        #expect(!model.hasPendingAutoHide)
+        #expect(model.session.snapshot.text == "Hello world")
+    }
+
+    @Test func noRecognizerKeepsBlockedText() async {
+        var available = true
+        let model = makeModel(
+            inserter: FakeInserter(outcome: .blockedBySecureInput), hasRecognizer: { available })
+        await startAndHear(model)
+        await model.stopDictation()
+        available = false
+        model.startDictation()
+        #expect(model.panelState == .kept(
+            "Couldn't start: Still loading. Try again in a few seconds. Your earlier text is still here."))
+        #expect(!model.hasPendingAutoHide)
+    }
+
+    @Test func copyAfterAFailedStartStillCopiesTheText() async {
+        var copied: [String] = []
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput), copy: { copied.append($0) })
+        await startAndHear(model)
+        await model.stopDictation()
+        capture.failStarts()
+        model.startDictation()
+        model.copyLastText()
+        #expect(copied == ["Hello world"])
+        #expect(model.panelState == .hidden)
+    }
+
+    @Test func aFailedStartWithoutKeptTextShowsTheReason() {
+        capture.failStarts()
+        let model = makeModel()
+        model.startDictation()
+        #expect(model.panelState == .notice(Self.noMicrophone))
+        #expect(model.hasPendingAutoHide)
+    }
+
+    @Test func stillLoadingStaysForFourSeconds() async throws {
+        let model = makeModel(hasRecognizer: { false })
+        model.startDictation()
+        try await Task.sleep(for: .milliseconds(3500))
+        #expect(model.panelState == .notice("Still loading. Try again in a few seconds."))
+    }
+
+    @Test func startingAgainWhilePastedKeepsThePanel() async throws {
+        let model = makeModel()
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panelState == .pasted)
+        model.startDictation()
+        try await Task.sleep(for: .milliseconds(1000))
+        #expect(model.panelState == .listening)
+        #expect(panel.hides == 0)
+        await model.stopDictation()
+    }
+
+    @Test func releaseToCopyWhileHeldWithoutThePastePermission() async {
+        let model = makeModel(accessibility: false)
+        model.permissions.refresh() // launch() does this in the app
+        model.hotkeyPressed()
+        #expect(model.stopHint == "Release to copy")
+        model.hotkeyReleased()
+        #expect(await eventually { model.session.phase == .idle })
+    }
+
+    @Test func keptTextIsAnnouncedOnce() async {
+        var spoken: [String] = []
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput), announce: { spoken.append($0) })
+        await startAndHear(model)
+        await model.stopDictation()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(spoken == ["Not pasted: a password field is active."])
     }
 
     // MARK: Settings: hotkey and speech (ADR-014)

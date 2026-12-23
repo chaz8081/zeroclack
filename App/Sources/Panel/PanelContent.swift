@@ -72,9 +72,14 @@ struct PanelReport: Equatable {
     init(result: DictationResult, canPaste: Bool) {
         let reason = result.interruption.map(Self.reason)
         let lead = reason.map { $0 + " " } ?? ""
+        // Recognition failed at the end, after the text so far was delivered.
+        let cutOff = result.failure == nil ? "" : " The end may be missing."
         switch result.outcome {
         case .pasted:
-            if reason != nil {
+            if result.failure != nil {
+                self.init(state: .notice(lead + "Your text was pasted, but the end may be missing."),
+                          hideAfter: .seconds(5))
+            } else if reason != nil {
                 self.init(state: .notice(lead + "Your text was pasted."), hideAfter: .seconds(4))
             } else {
                 self.init(state: .pasted, hideAfter: .milliseconds(800))
@@ -83,12 +88,12 @@ struct PanelReport: Equatable {
             // With the permission, zclack copies only when the hotkey was still held at the
             // paste. If the microphone ended the dictation, holding it was no mistake.
             let advice = canPaste && reason == nil ? " To paste automatically, release the hotkey sooner." : ""
-            self.init(state: .kept(lead + "Copied. Press ⌘V to paste." + advice), hideAfter: .seconds(10))
+            self.init(state: .kept(lead + "Copied. Press ⌘V to paste." + advice + cutOff), hideAfter: .seconds(10))
         case .blockedBySecureInput:
-            self.init(state: .kept(lead + "Not pasted: a password field is active."), hideAfter: nil)
+            self.init(state: .kept(lead + "Not pasted: a password field is active." + cutOff), hideAfter: nil)
         case nil:
             if let failure = result.failure {
-                self.init(state: .notice("Dictation stopped: \(Self.sentence(failure))"), hideAfter: .seconds(5))
+                self.init(state: .notice(Self.sentence(failure)), hideAfter: .seconds(5))
             } else if let reason {
                 self.init(state: .notice(reason), hideAfter: .seconds(4))
             } else {
@@ -101,9 +106,9 @@ struct PanelReport: Equatable {
     init(failed result: DictationResult) {
         let failure = Self.sentence(result.failure ?? "unknown error")
         if result.text.isEmpty {
-            self.init(state: .notice("Dictation stopped: \(failure)"), hideAfter: .seconds(5))
+            self.init(state: .notice(failure), hideAfter: .seconds(5))
         } else {
-            self.init(state: .kept("Dictation stopped: \(failure) Your text was not pasted."), hideAfter: nil)
+            self.init(state: .kept("\(failure) Your text was not pasted."), hideAfter: nil)
         }
     }
 
