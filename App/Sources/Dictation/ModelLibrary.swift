@@ -21,7 +21,7 @@ final class ModelLibrary {
         let isError: Bool
     }
 
-    /// One model from one source, for Settings › Speech.
+    /// One model from one source, for Settings › Dictation.
     struct Row: Identifiable, Equatable {
         let model: ModelManifest.Model
         let source: ModelSource

@@ -38,7 +38,7 @@ else cat "$WORK/verify.err"; fail "code signature invalid"; fi
 # Entitlements are an allowlist: exactly these keys, each true. Any other key fails,
 # including network.client/server, temporary exceptions, get-task-allow, read-write file access
 # and security-scoped bookmarks. user-selected.read-only lets zclack read the one folder the user
-# picks in Settings › Speech › Import Model… (ADR-016); it grants no network or write access.
+# picks in Settings › Dictation › Advanced › Import Model… (ADR-016); it grants no network or write access.
 ALLOWED_ENTITLEMENTS="com.apple.security.app-sandbox com.apple.security.device.audio-input com.apple.security.files.user-selected.read-only"
 for arch in $ARCHS; do
   ENT="$WORK/entitlements-$arch.plist"

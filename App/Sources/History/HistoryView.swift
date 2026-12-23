@@ -116,7 +116,7 @@ private struct HistoryRow: View {
         case .kept: "not inserted"
         }
         var parts = [date, duration, outcome]
-        if item.refined { parts.append("Parakeet") }
+        if item.refined { parts.append("refined") }
         if item.aiCleanup { parts.append("AI cleanup") }
         return parts.joined(separator: " · ")
     }

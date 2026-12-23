@@ -162,7 +162,7 @@ final class EngineHub {
     }
 
     /// The pipeline for a new dictation, or nil until Apple's model is ready. Without `refining`
-    /// (Settings › Speech › Apple only, ADR-014), or while Parakeet is not ready, it is Apple's
+    /// (Settings › Dictation › Apple only, ADR-014), or while Parakeet is not ready, it is Apple's
     /// recognizer alone (pipeline A).
     func makeRecognizer(refining: Bool = true) -> DictationPipeline? {
         guard canDictate else { return nil }

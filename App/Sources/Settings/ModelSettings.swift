@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import ZclackCore
 
-/// Settings › Speech › Models (spec §3.6, ADR-016): the bundled and imported copies of each
+/// Settings › Dictation › Advanced (spec §3.6, ADR-016): the bundled and imported copies of each
 /// model, which one is in use, "Import Model…" and "Remove". Nothing is downloaded: import copies
 /// a folder the user chooses and checks every file against the manifest shipped in the app.
 struct ModelsSection: View {
@@ -10,7 +10,8 @@ struct ModelsSection: View {
     @State private var removing: ModelManifest.Model?
 
     var body: some View {
-        Section("Models") {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Models").font(.headline).accessibilityAddTraits(.isHeader)
             if let problem = models.manifestProblem {
                 SettingsNote("\(problem) Import is off; zclack uses the models inside the app.", warning: true)
             }
@@ -35,6 +36,7 @@ struct ModelsSection: View {
                 + "storage and uses it only if every file matches the fingerprint shipped in the app. "
                 + "Nothing is downloaded.")
         }
+        .padding(.top, 8) // room under "Advanced"
         .confirmationDialog(
             "Remove the imported copy of \(removing?.displayName ?? "this model")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -74,6 +76,7 @@ private struct ModelRow: View {
         HStack(alignment: .firstTextBaseline) {
             Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                .accessibilityHidden(true) // "In use" or the Use button says it
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.model.displayName)
                 Text(detail).font(.callout).foregroundStyle(row.isUsable ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
@@ -84,12 +87,16 @@ private struct ModelRow: View {
                 Text("In use").font(.callout).foregroundStyle(.secondary)
             } else if row.isUsable {
                 Button("Use", action: select).disabled(isBusy)
+                    .accessibilityLabel("Use the \(source) \(row.model.displayName)")
             }
             if row.source == .imported {
                 Button("Remove", action: remove).disabled(isBusy)
+                    .accessibilityLabel("Remove the imported \(row.model.displayName)")
             }
         }
     }
+
+    private var source: String { row.source == .imported ? "imported" : "built-in" }
 
     private var detail: String {
         let license = row.model.license

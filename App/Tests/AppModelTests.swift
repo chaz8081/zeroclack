@@ -289,7 +289,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         #expect(prewarms == 0)
 
-        model.aiCleanup = true // the menu toggle
+        model.aiCleanup = true // the Settings switch
         #expect(prewarms == 1)
         model.aiCleanup = true // unchanged: no reload
         #expect(prewarms == 1)
@@ -1399,6 +1399,20 @@ extension AppModelTests {
         store.removeObject(forKey: "hotkeyModifiers")
         #expect(read(makeModel(microphone: .denied)).menuStatus.problem == .setup)
         #expect(read(makeModel(accessibility: false)).menuStatus.problem == nil)
+    }
+
+    @Test func aMissingPastePermissionAloneOpensSetupAtThatStep() async {
+        let hub = EngineHub(speechEngine: ScriptedSpeechModel(.installed),
+                            aiAvailability: { .unavailable("Not in tests.") }, prewarmAI: {})
+        await hub.prepareSpeechModel()
+        let model = makeModel(engines: hub, accessibility: false)
+        model.showSetup() // Settings' Allow… and Run Setup Again…
+        #expect(model.setup.step == .paste)
+
+        let granted = makeModel(engines: hub)
+        setupWindow.close()
+        granted.showSetup()
+        #expect(granted.setup.step == .tryIt)
     }
 
     // MARK: Stored settings

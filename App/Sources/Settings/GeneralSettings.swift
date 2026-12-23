@@ -33,7 +33,53 @@ struct GeneralSettings: View {
                     ? "Hold the hotkey while you speak; release it to insert the text."
                     : "Press the hotkey to start; press it again to insert the text.")
             }
+            Section {
+                OpenAtLogin(loginItem: model.loginItem)
+            }
+            Section("Permissions") {
+                PermissionRow(title: "Microphone", granted: model.permissions.microphone == .granted,
+                              off: "Off: zclack can't hear you", action: "Allow microphone") { model.showSetup() }
+                PermissionRow(title: "Paste into apps", granted: model.permissions.accessibility,
+                              off: "Off: zclack copies, you press ⌘V", action: "Allow pasting into apps") {
+                    model.showSetup()
+                }
+                Button("Run Setup Again…") { model.showSetup() }
+            }
         }
         .formStyle(.grouped)
+        .onAppear { model.permissions.refresh() }
+    }
+}
+
+/// One permission: its name and state, read as one sentence, and the button that fixes it.
+private struct PermissionRow: View {
+    let title: String
+    let granted: Bool
+    let off: String
+    /// VoiceOver's name for the button: both rows' buttons read "Allow…".
+    let action: String
+    let fix: () -> Void
+
+    var body: some View {
+        HStack {
+            HStack {
+                Text(title)
+                Spacer()
+                if granted {
+                    Label {
+                        Text("Allowed")
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                } else {
+                    Text(off).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(granted ? "\(title): allowed" : "\(title): \(off)")
+            if !granted {
+                Button("Allow…", action: fix).accessibilityLabel(action)
+            }
+        }
     }
 }

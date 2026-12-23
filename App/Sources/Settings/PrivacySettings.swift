@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Privacy: opt-in history (ADR-015) and the privacy documents.
+/// Privacy: the promise, and opt-in history (ADR-015).
 struct PrivacySettings: View {
     let history: HistoryStore
     @Environment(\.openWindow) private var openWindow
@@ -36,12 +36,6 @@ struct PrivacySettings: View {
                 }
                 if let error = history.lastError {
                     SettingsNote(error, warning: true)
-                }
-            }
-            Section {
-                HStack {
-                    Button("Privacy…") { openWindow(id: WindowID.privacy) }
-                    Button("Acknowledgements…") { openWindow(id: WindowID.acknowledgements) }
                 }
             }
         }

@@ -216,10 +216,7 @@ private struct TryItStep: View {
             // Not the default button: Return belongs to the text field.
             Button("Done") { model.finishSetup() }.buttonStyle(.borderedProminent)
         }
-        .onAppear {
-            focused = true
-            model.loginItem.refresh()
-        }
+        .onAppear { focused = true }
     }
 
     private var note: String? {
@@ -230,29 +227,5 @@ private struct TryItStep: View {
             return "Better accuracy is still loading (about 20 seconds, first time only)."
         }
         return nil
-    }
-}
-
-private struct OpenAtLogin: View {
-    let loginItem: LoginItem
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("Open at Login", isOn: Binding(get: { loginItem.isOn }, set: { loginItem.set($0) }))
-                .disabled(!loginItem.isInstalled)
-            if !loginItem.isInstalled {
-                Text("Available when zclack is in your Applications folder.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else if loginItem.needsApproval {
-                HStack {
-                    Text("Allow Zclack in Login Items to finish.").font(.callout).foregroundStyle(.secondary)
-                    Button("Open Login Items") { loginItem.openSystemSettings() }.controlSize(.small)
-                }
-            }
-            if let error = loginItem.error {
-                Text(error).font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

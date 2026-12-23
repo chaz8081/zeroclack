@@ -1,7 +1,13 @@
 import SwiftUI
 
-struct CleanupSettings: View {
+struct DictationSettings: View {
     let model: AppModel
+    @State private var showsAdvanced: Bool
+
+    init(model: AppModel, showsAdvanced: Bool = false) {
+        self.model = model
+        _showsAdvanced = State(initialValue: showsAdvanced)
+    }
 
     var body: some View {
         Form {
@@ -15,31 +21,9 @@ struct CleanupSettings: View {
                     .disabled(!model.engines.aiCleanup.isAvailable)
                 SettingsNote(aiDetail)
                 if model.speechMode == .appleOnly {
-                    SettingsNote("AI cleanup works on Parakeet's sentences, so it is not used while Speech is set to Apple only.")
+                    SettingsNote("AI cleanup works on Parakeet's sentences, so it is not used while Recognition is set to Apple only.")
                 }
             }
-        }
-        .formStyle(.grouped)
-        .onAppear { model.engines.checkAICleanup(prewarm: false) }
-    }
-
-    private var aiDetail: String {
-        switch model.engines.aiCleanup {
-        case .available:
-            "Apple Intelligence's on-device model removes false starts and restarts. The text stays on this Mac."
-        case .unavailable(let reason):
-            "\(reason) Dictation still works" + (model.cleanupRules ? "; zclack uses its cleanup rules." : ".")
-        case .unknown:
-            "Checking whether Apple Intelligence is available…"
-        }
-    }
-}
-
-struct SpeechSettings: View {
-    let model: AppModel
-
-    var body: some View {
-        Form {
             Section {
                 Picker("Recognition", selection: Bindable(model).speechMode) {
                     Text("Parakeet (best accuracy)").tag(AppModel.SpeechMode.parakeet)
@@ -56,8 +40,24 @@ struct SpeechSettings: View {
                 }
                 SettingsNote("Applies from the next dictation. Both run on this Mac.")
             }
-            ModelsSection(models: model.models)
+            Section {
+                DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                    ModelsSection(models: model.models)
+                }
+            }
         }
         .formStyle(.grouped)
+        .onAppear { model.engines.checkAICleanup(prewarm: false) }
+    }
+
+    private var aiDetail: String {
+        switch model.engines.aiCleanup {
+        case .available:
+            "Apple Intelligence's on-device model removes false starts and restarts. The text stays on this Mac."
+        case .unavailable(let reason):
+            "\(reason) Dictation still works" + (model.cleanupRules ? "; zclack uses its cleanup rules." : ".")
+        case .unknown:
+            "Checking whether Apple Intelligence is available…"
+        }
     }
 }
