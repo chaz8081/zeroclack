@@ -48,6 +48,10 @@ final class AppModel {
     /// Why the last shortcut change was refused (shown under the recorder in Settings).
     private(set) var shortcutMessage: String?
     private(set) var panelState: PanelState = .hidden
+    /// The step the setup window shows.
+    private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: true, paste: false))
+    /// Setup has never been finished: it opens at launch.
+    private(set) var setupUnfinished: Bool
     /// The hotkey is not registered: zclack can't hear it.
     private(set) var hotkeyError: String?
     /// The hotkey works for zclack, but macOS also uses it (spec §5, ADR-009).
@@ -100,7 +104,15 @@ final class AppModel {
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
     @ObservationIgnored private let makePanel: @MainActor (AppModel) -> any DictationPanelPresenting
     @ObservationIgnored private var panel: (any DictationPanelPresenting)?
-    @ObservationIgnored private var setupWindow: SetupWindowController?
+    @ObservationIgnored private let makeSetupWindow: @MainActor (AppModel) -> any SetupWindowPresenting
+    @ObservationIgnored private var setupWindow: (any SetupWindowPresenting)?
+    /// Setup opens by itself at most once per launch, and not after the user has seen it.
+    @ObservationIgnored private var setupHasOpened = false
+    /// Restart zclack was clicked and the new copy is starting.
+    @ObservationIgnored private var isRelaunching = false
+    /// Starts another copy of zclack; false if macOS couldn't. Faked in tests, like `quit`.
+    @ObservationIgnored private let startNewInstance: @MainActor () async -> Bool
+    @ObservationIgnored private let quit: @MainActor () -> Void
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
@@ -121,6 +133,8 @@ final class AppModel {
     private static let speechModeKey = "speechMode"
     private static let shortcutKeyCodeKey = "hotkeyKeyCode"
     private static let shortcutModifiersKey = "hotkeyModifiers"
+    private static let setupFinishedKey = "setupFinished"
+    private static let setupStepKey = "setupStepAfterRestart"
 
     /// The defaults are the app's production wiring; tests pass fakes.
     init(
@@ -139,7 +153,10 @@ final class AppModel {
         history: HistoryStore? = nil,
         announce: (@MainActor (String) -> Void)? = nil,
         copy: (@MainActor (String) -> Void)? = nil,
-        loginItem: LoginItem? = nil
+        loginItem: LoginItem? = nil,
+        makeSetupWindow: (@MainActor (AppModel) -> any SetupWindowPresenting)? = nil,
+        startNewInstance: (@MainActor () async -> Bool)? = nil,
+        quit: (@MainActor () -> Void)? = nil
     ) {
         self.defaults = defaults
         self.loginItem = loginItem ?? LoginItem()
@@ -161,6 +178,7 @@ final class AppModel {
         cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
+        setupUnfinished = !defaults.bool(forKey: Self.setupFinishedKey)
         let reservedKeys = reservedKeys ?? { HotkeyCenter.Shortcut.ReservedKeys.current() }
         self.reservedKeys = reservedKeys
         let shortcut = Self.storedShortcut(in: defaults)
@@ -175,6 +193,9 @@ final class AppModel {
             capture: capture, inserter: inserter ?? PasteInserter(), stopDeadline: stopDeadline)
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
+        self.makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
+        self.startNewInstance = startNewInstance ?? { await AppModel.openNewInstance() }
+        self.quit = quit ?? { NSApplication.shared.terminate(nil) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
@@ -209,10 +230,7 @@ final class AppModel {
         // Built now so the first dictation shows it at once.
         if panel == nil { panel = makePanel(self) }
         checkAICleanup()
-        // A missing permission needs the user now; no need to wait for the engines.
-        if permissions.microphone != .granted { openSetupIfNeeded() }
-        // Relaunched from the setup window's Restart button: show the result.
-        if CommandLine.arguments.contains(Self.showSetupArgument) { showSetup() }
+        openSetupAtLaunch()
         Task {
             await engines.prepareSpeechModel()
             if speechModelNeedsSetup { openSetupIfNeeded() }
@@ -223,6 +241,16 @@ final class AppModel {
         Task {
             await models.launchChecks()
             if speechMode == .parakeet { await engines.prepareRefinement() }
+        }
+    }
+
+    /// Back from setup's Restart button: carry on there. Otherwise open setup if it has never
+    /// been finished or a permission is missing; no need to wait for the engines.
+    func openSetupAtLaunch() {
+        if let step = takeRememberedSetupStep() {
+            showSetup(resuming: step)
+        } else {
+            openSetupIfNeeded()
         }
     }
 
@@ -331,7 +359,7 @@ final class AppModel {
         if hotkeyError == nil { updateHotkeyWarning() }
     }
 
-    /// Releases the hotkey (tests).
+    /// Releases the hotkey (restart, and tests).
     func deactivateHotkey() {
         hotkeyActive = false
         hotkeys.unregister()
@@ -472,9 +500,49 @@ final class AppModel {
         return shortcut.problem == .needsModifier ? .defaultDictation : shortcut
     }
 
-    func showSetup() {
-        if setupWindow == nil { setupWindow = SetupWindowController(model: self) }
+    // MARK: Setup (ADR-018)
+
+    var setupStatus: SetupFlow.Status {
+        SetupFlow.Status(
+            microphone: permissions.microphone == .granted,
+            speechModel: !speechModelNeedsSetup && engines.speechModel != .downloading,
+            paste: permissions.accessibility)
+    }
+
+    var shouldOpenSetup: Bool { needsSetup || setupUnfinished }
+
+    /// Opens setup at the first step that still needs doing, or brings it forward. An open
+    /// window keeps its step, and with it a skipped paste step.
+    func showSetup(resuming step: SetupFlow.Step? = nil) {
+        permissions.refresh()
+        setupHasOpened = true
+        if setupWindow?.isVisible != true { setup = SetupFlow(status: setupStatus, resuming: step) }
+        if setupWindow == nil { setupWindow = makeSetupWindow(self) }
         setupWindow?.show()
+    }
+
+    /// A permission or the speech model changed while setup is open. Assigns only changes, so
+    /// polling does not redraw the views that read the step.
+    func updateSetup() {
+        var updated = setup
+        updated.update(setupStatus)
+        if updated != setup { setup = updated }
+    }
+
+    func skipPasteSetup() { setup.skipPaste(setupStatus) }
+
+    func finishSetup() {
+        setupUnfinished = false
+        defaults.set(true, forKey: Self.setupFinishedKey)
+        setupWindow?.close()
+    }
+
+    /// Kept in preferences because macOS ignores launch arguments from a sandboxed app.
+    func rememberSetupStep(_ step: SetupFlow.Step) { defaults.set(step.rawValue, forKey: Self.setupStepKey) }
+
+    func takeRememberedSetupStep() -> SetupFlow.Step? {
+        defer { defaults.removeObject(forKey: Self.setupStepKey) }
+        return defaults.string(forKey: Self.setupStepKey).flatMap(SetupFlow.Step.init(rawValue:))
     }
 
     func recheck() {
@@ -488,19 +556,35 @@ final class AppModel {
         }
     }
 
-    /// Launch argument that makes the new instance reopen the setup window.
-    static let showSetupArgument = "--show-setup"
-
-    /// Starts a fresh zclack and quits this one. macOS gives a running app its Accessibility
-    /// (post-event) status once, so a change in System Settings applies only after a restart.
-    /// The new instance reopens the setup window so the user sees the result.
+    /// Starts a fresh zclack and quits this one. macOS gives a running app its paste permission
+    /// (post-event status) once, so a change in System Settings applies only after a restart.
+    /// Setup reopens there.
     func relaunch() {
+        guard !isRelaunching else { return }
+        isRelaunching = true
+        rememberSetupStep(setup.step)
+        // Both copies run for a moment: the new one must find the hotkey free.
+        let hadHotkey = hotkeyActive
+        deactivateHotkey()
+        Task {
+            if await startNewInstance() {
+                quit()
+            } else {
+                _ = takeRememberedSetupStep() // the next ordinary launch must not resume it
+                if hadHotkey { activateHotkey() }
+                isRelaunching = false
+            }
+        }
+    }
+
+    private static func openNewInstance() async -> Bool {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
-        configuration.arguments = [Self.showSetupArgument]
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
-            guard error == nil else { return }
-            Task { @MainActor in NSApplication.shared.terminate(nil) }
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -670,11 +754,11 @@ final class AppModel {
         present(report.state, hideAfter: report.hideAfter)
     }
 
-    /// Opens setup unprompted if it is still needed, but never during a dictation: activating
-    /// zclack would take keyboard focus from the app being dictated into. Waits for the session
-    /// to go idle instead.
-    private func openSetupIfNeeded() {
-        guard needsSetup, setupWindow?.isVisible != true else { return }
+    /// Opens setup unprompted if it is still needed, at most once per launch, and never during a
+    /// dictation: activating zclack would take keyboard focus from the app being dictated into.
+    /// Waits for the session to go idle instead.
+    func openSetupIfNeeded() {
+        guard shouldOpenSetup, !setupHasOpened else { return }
         guard session.phase == .idle else {
             guard !setupDeferred else { return }
             setupDeferred = true
