@@ -268,7 +268,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - The hotkey can now be any key with ⌃, ⌥ or ⌘ (except ⌘ alone with the v, c, x, z, a, q or w key), or a bare function key. A shortcut another app holds is refused at once; one macOS also uses is accepted with a warning, since macOS may have it turned off.
   - If Parakeet was loaded before switching to Apple only, it stays in memory until zclack quits (FluidAudio has no unload call used here).
   - The recorder can't capture shortcuts macOS consumes before apps see them; this is by design (no event tap).
-  - **Known limitation:** ⌥ with a character key and no ⌃ or ⌘ (⌥E, say) is accepted without a warning, although it takes that ⌥ character (often a dead key for accents, such as ´ on a US layout) from typing in every app.
+  - ⌥ with a character key and no ⌃ or ⌘ (⌥E, say) is accepted. Since 2026-12-22 Settings → General names the character it takes from typing; the menu does not, because the hotkey works. It takes that ⌥ character (often a dead key for accents, such as ´ on a US layout) from typing in every app.
   - Not verified by hand yet: the window coming to the front from the menu, recording with real keys (including the current shortcut and a Dvorak layout), and the hotkey working right after a change. See the steps in `docs/verification/open-checks.md`.
 
 ## ADR-015: Opt-in local history

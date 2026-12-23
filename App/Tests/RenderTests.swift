@@ -242,6 +242,9 @@ struct RenderTests {
         let conflict = await world(hotkeyConflict: true)
         conflict.model.inputSourceChanged()
         try Self.settings("general-hotkey-conflict", conflict, .general)
+        let accent = await world()
+        #expect(accent.model.changeShortcut(.init(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))))
+        try Self.settings("general-hotkey-takes-character", accent, .general)
         let taken = try Self.takenHotkey()
         defer { taken.center.invalidate() }
         let failed = await world()

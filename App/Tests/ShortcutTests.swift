@@ -105,6 +105,27 @@ import Testing
             == .rejected(Shortcut.Problem.pasteKey.message))
     }
 
+    @Test func optionWithACharacterKeyTakesItsCharacter() throws {
+        let filter = [kTISPropertyInputSourceID as String: "com.apple.keylayout.US"] as CFDictionary
+        let sources = TISCreateInputSourceList(filter, true).takeRetainedValue() as? [TISInputSource]
+        let raw = try #require(sources?.first.flatMap { TISGetInputSourceProperty($0, kTISPropertyUnicodeKeyLayoutData) })
+        let us = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        func taken(_ key: Int, _ modifiers: Int) -> String? {
+            Shortcut(keyCode: UInt32(key), modifiers: UInt32(modifiers)).takenCharacter(layoutData: us)
+        }
+        #expect(taken(kVK_ANSI_E, optionKey) == "´") // starts é, á and so on
+        #expect(taken(kVK_ANSI_O, optionKey) == "ø")
+        #expect(taken(kVK_ANSI_O, optionKey | shiftKey) == "Ø")
+        // These type nothing in other apps.
+        #expect(taken(kVK_ANSI_E, optionKey | controlKey) == nil)
+        #expect(taken(kVK_ANSI_E, optionKey | cmdKey) == nil)
+        #expect(taken(kVK_ANSI_E, controlKey) == nil)
+        #expect(taken(kVK_Space, optionKey) == nil)
+        #expect(taken(kVK_F5, optionKey) == nil)
+        #expect(taken(kVK_LeftArrow, optionKey) == nil)
+        #expect(Shortcut(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey)).takenCharacter(layoutData: nil) == nil)
+    }
+
     @Test func modifiersHeldSoFarReadLikeTheShortcut() {
         #expect(ShortcutRecording.modifierSymbols(for: [.command, .control]) == "⌃⌘")
         #expect(ShortcutRecording.modifierSymbols(for: []) == "")
