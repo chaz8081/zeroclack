@@ -1313,4 +1313,115 @@ extension AppModelTests {
         #expect(!model.showsHistory)
         #expect(!FileManager.default.fileExists(atPath: historyFolder.path))
     }
+    // MARK: Menu
+
+    @Test func copyLastDictationIsOfferedOnlyForTextThatMayBeCopied() async {
+        var copied: [String] = []
+        let model = makeModel(copy: { copied.append($0) })
+        #expect(!model.canCopyLastDictation)
+        model.copyLastDictation()
+        await startAndHear(model)
+        #expect(!model.canCopyLastDictation) // not while dictating
+        model.copyLastDictation()
+        #expect(copied.isEmpty)
+        await model.stopDictation()
+        #expect(model.canCopyLastDictation)
+        model.copyLastDictation()
+        #expect(copied == [model.session.snapshot.text])
+
+        let blocked = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput), copy: { copied.append($0) })
+        await startAndHear(blocked)
+        await blocked.stopDictation()
+        #expect(!blocked.canCopyLastDictation) // it may be a password
+        blocked.copyLastDictation()
+        #expect(copied.count == 1)
+    }
+
+    @Test func aFailedStartDoesNotTakeAwayTheLastDictation() async {
+        var copied: [String] = []
+        let model = makeModel(copy: { copied.append($0) })
+        await startAndHear(model)
+        await model.stopDictation()
+        let text = model.session.snapshot.text
+        capture.failStarts()
+        model.startDictation()
+        #expect(model.canCopyLastDictation)
+        model.copyLastDictation()
+        #expect(copied == [text])
+    }
+
+    @Test func aFailedStartDoesNotOfferBlockedText() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
+        await startAndHear(model)
+        await model.stopDictation()
+        capture.failStarts()
+        model.startDictation()
+        #expect(!model.canCopyLastDictation)
+    }
+
+    @Test func aNewDictationReplacesTheLastOne() async {
+        let model = makeModel()
+        await startAndHear(model)
+        await model.stopDictation()
+        await startAndHear(model)
+        #expect(!model.canCopyLastDictation)
+        await model.stopDictation()
+        #expect(model.canCopyLastDictation)
+    }
+
+    @Test func textKeptAfterAnEngineFailureCanBeCopiedFromTheMenu() async {
+        var copied: [String] = []
+        let model = makeModel(recognizer: ScriptedRecognizer(failsAfterEvents: true), copy: { copied.append($0) })
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        model.copyLastDictation()
+        #expect(copied == ["Hello world"])
+    }
+
+    @Test func theMenuNamesTheHotkeyProblem() {
+        /// A model that has read its permissions, as at launch.
+        func read(_ model: AppModel) -> AppModel {
+            model.permissions.refresh()
+            return model
+        }
+        #expect(read(makeModel()).menuStatus.problem == nil)
+        let shared = read(makeModel(systemConflict: { _ in true }))
+        shared.inputSourceChanged()
+        #expect(shared.menuStatus.problem == .hotkeyConflict)
+        var keys = HotkeyCenter.Shortcut.ReservedKeys.us
+        let reserved = read(makeModel(reservedKeys: { keys }))
+        let commandPeriod = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey))
+        #expect(reserved.changeShortcut(commandPeriod))
+        keys = .init(paste: UInt32(kVK_ANSI_Period), standard: []) // that key now types "v"
+        reserved.inputSourceChanged()
+        #expect(reserved.menuStatus.problem == .chooseHotkey)
+        store.removeObject(forKey: "hotkeyKeyCode")
+        store.removeObject(forKey: "hotkeyModifiers")
+        #expect(read(makeModel(microphone: .denied)).menuStatus.problem == .setup)
+        #expect(read(makeModel(accessibility: false)).menuStatus.problem == nil)
+    }
+
+    // MARK: Stored settings
+
+    /// Settings moved between tabs; what is stored must not change.
+    @Test func settingsKeepTheirPreferenceKeysAndValues() {
+        store.set("toggle", forKey: "hotkeyMode")
+        store.set(false, forKey: "cleanupRules")
+        store.set(false, forKey: "aiCleanup")
+        store.set("appleOnly", forKey: "speechMode")
+        let model = makeModel()
+        #expect(model.hotkeyMode == .toggle)
+        #expect(!model.cleanupRules)
+        #expect(!model.aiCleanup)
+        #expect(model.speechMode == .appleOnly)
+        model.hotkeyMode = .holdToTalk
+        model.cleanupRules = true
+        model.aiCleanup = true
+        model.speechMode = .parakeet
+        #expect(store.string(forKey: "hotkeyMode") == "holdToTalk")
+        #expect(store.object(forKey: "cleanupRules") as? Bool == true)
+        #expect(store.object(forKey: "aiCleanup") as? Bool == true)
+        #expect(store.string(forKey: "speechMode") == "parakeet")
+    }
+
 }

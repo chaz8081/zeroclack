@@ -35,7 +35,7 @@ struct ZclackApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("zclack", systemImage: model.isDictating ? "waveform.circle.fill" : "waveform") {
+        MenuBarExtra("zclack", systemImage: menuBarSymbol) {
             MenuContent(model: model)
         }
         // A Window scene, not SwiftUI's Settings scene: a menu-bar-only app opens it reliably
@@ -57,5 +57,10 @@ struct ZclackApp: App {
         Window("Privacy", id: WindowID.privacy) {
             DocumentWindowView(document: .privacy)
         }
+    }
+
+    private var menuBarSymbol: String {
+        if model.isDictating { return "waveform.circle.fill" }
+        return model.menuStatus.blocksDictation ? "waveform.badge.exclamationmark" : "waveform"
     }
 }

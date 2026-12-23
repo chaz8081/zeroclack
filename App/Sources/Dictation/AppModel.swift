@@ -48,6 +48,9 @@ final class AppModel {
     /// Why the last shortcut change was refused (shown under the recorder in Settings).
     private(set) var shortcutMessage: String?
     private(set) var panelState: PanelState = .hidden
+    /// The last dictation that started and ended, without its audio, for Copy Last Dictation.
+    /// Kept here because `session.lastResult` is replaced when a later start fails.
+    private var lastDictation: DictationResult?
     /// The step the setup window shows.
     private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: .working, paste: false))
     /// Setup has never been finished: it opens at launch.
@@ -278,30 +281,28 @@ final class AppModel {
         }
     }
 
-    var statusLine: String {
-        if hotkeyError != nil { return "Hotkey \(shortcutDisplay) unavailable" }
-        switch engines.speechModel {
-        case .unknown, .checking, .preparing: return "Loading speech model…"
-        case .downloading: return "Downloading Apple's speech model…"
-        case .needsDownload, .unsupported, .failed: return "Setup needed"
-        case .ready: break
-        }
-        if permissions.microphone != .granted { return "Setup needed" }
-        if hotkeyWarning != nil {
-            if hotkeyWarningIsReserved { return "Hotkey \(shortcutDisplay): pick another in Settings" }
-            return shortcut == .defaultDictation
-                ? "Hotkey also used by macOS input sources" : "Hotkey \(shortcutDisplay) also used by macOS"
-        }
-        if !permissions.accessibility { return "Ready, copy-only: allow Accessibility to paste automatically" }
-        let ready = hotkeyMode == .holdToTalk
-            ? "Ready: hold \(shortcutDisplay) to dictate"
-            : "Ready: press \(shortcutDisplay) to dictate"
-        if speechMode == .appleOnly { return ready }
-        switch engines.refinement {
-        case .notStarted, .preparing: return "Ready (Parakeet still loading)"
-        case .unavailable: return "Ready, basic accuracy (Parakeet unavailable)"
-        case .ready: return ready
-        }
+    enum SettingsTab: String { case general, dictation, privacy, about }
+    /// The Settings tab in front; a menu item that fixes something chooses it.
+    var settingsTab: SettingsTab = .general
+
+    var menuStatus: MenuStatus {
+        let hotkey: MenuStatus.Hotkey = hotkeyError != nil ? .unavailable
+            : hotkeyWarning == nil ? .working
+            : hotkeyWarningIsReserved ? .reserved : .sharedWithMacOS
+        return MenuStatus(phase: session.phase, needsSetup: needsSetup, speechModelReady: engines.canDictate,
+                          canPaste: permissions.accessibility, hotkey: hotkey)
+    }
+
+    /// Not while dictating, and never text a password field blocked: it may be a password. The
+    /// panel still offers that one until it is dismissed.
+    var canCopyLastDictation: Bool {
+        guard session.phase == .idle, let last = lastDictation else { return false }
+        return !last.text.isEmpty && last.outcome != .blockedBySecureInput
+    }
+
+    func copyLastDictation() {
+        guard canCopyLastDictation, let text = lastDictation?.text else { return }
+        copy(text)
     }
 
     /// Shown while Parakeet should refine this dictation but can't: it is still loading (about
@@ -705,6 +706,7 @@ final class AppModel {
             return
         }
         dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
+        lastDictation = nil
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         present(.listening)
@@ -743,6 +745,7 @@ final class AppModel {
             present(.hidden)
             return
         }
+        lastDictation = result.withoutAudio
         show(result)
         saveToHistory(result)
     }
@@ -780,6 +783,7 @@ final class AppModel {
     /// The dictation ended by itself while listening. After an engine failure the text heard so
     /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
+        lastDictation = result.withoutAudio
         saveToHistory(result)
         guard result.interruption == nil else { return show(result) }
         let report = PanelReport(failed: result)
