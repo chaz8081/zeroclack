@@ -370,3 +370,23 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - ADR-014: the tabs General, Cleanup, Speech and Privacy; the menu's hotkey-mode and cleanup controls; hotkey warning text in the menu and status line (the menu now shows a short line and an item that opens Settings → General); the Privacy tab's buttons for the privacy notice and acknowledgements (now in About); Check Again.
   - ADR-016: models and import are under Settings → Dictation → Advanced.
 - **Consequences:** Existing installs have no `setupFinished` record, so setup is shown once after updating.
+
+## ADR-020: Pass 2 hears the speech around a pause together
+
+- **Status:** Accepted for a branch, 2026-12-23; the owner tries it before it goes into `main`. (ADR-019 is on the branch `poc/join-dictations`.)
+- **Context:** The owner reported repeated words and wrong formatting after talking, pausing and talking again. Reproduced with the 25 recordings and a pause in the middle (`zclack-spike pauses`, results in `docs/cleanup/pauses.md`). Three causes; only the second depends on timing:
+  - **Words stretched over a pause.** Apple times words without gaps, so a word next to a pause gets all of it ("and", 4.14–6.36 s). The merge went by the word's midpoint. In a pause longer than about 0.8 s that falls between two pass-2 segments, so Apple's copy stayed next to Parakeet's: "4417. And And ask". The stray word also kept the seam rules (ADR-010, ADR-013) from working there.
+  - **An unfinished result that outlived its final one.** Every word of an unfinished Apple result has the span of the whole result, which runs on into the pause. By midpoint, a sentence could count as later than its own final result, stay, and be pasted twice. Whether it happened depended on when Apple's last unfinished result came.
+  - **Pass 2 heard each side of a pause alone.** Parakeet then ends the first half with a period, starts the second with a capital, and mishears words at the cut.
+  - The earlier evaluations missed this: they joined pass-2 text only and never ran the app's merge.
+- **Decision:**
+  - **Join across a pause.** When speech follows a pause, pass 2 hears the segment before it again with the new speech, while both fit in 15 s (`DictationPipeline.joinLimit`). The result has the same index and replaces the earlier text. The pause is shortened to the padding around it (0.4 s). Parakeet's window is 15 s and takes the same time for anything shorter, so this costs nothing.
+  - **A pause with a sound in it is heard in full** (`SegmentCutter.hasSound`), because the joined text replaces everything Apple heard up to its end and the detector misses quiet words. If it does not fit, the segments stay apart and Apple's words in between are kept, as before.
+  - **The merge** drops an Apple word that hangs over the edge of a segment when it is among the three words at that edge. A word that is not there stays: pass 2 did not hear it. A final result removes every unfinished word that starts before its end. Unfinished words are compared with the confirmed text, so the panel does not show a sentence twice during a pause.
+  - **AI cleanup** starts again when a segment grows. Work on the earlier text is cancelled, and a late answer to it is ignored.
+  - **Restarts** ("I want to… I want to say thanks") are now usually inside one segment, so ADR-013's rule also runs between the sentences of a segment.
+- **Not chosen:** only repairing the merge (the repeated words go, but the false sentence breaks and misheard words stay); a longer silence before a cut (text would confirm later, and every longer pause would still break).
+- **Consequences:**
+  - Text already shown as confirmed can change when the speaker goes on after a pause.
+  - After about 15 s of speech a new segment starts at the next pause, and that seam can still get a wrong sentence break.
+  - A number split by a pause can be read as one number ("twenty… five" as "20.5"; before, "20. Five.").
