@@ -95,6 +95,18 @@ struct RenderTests {
         await download.value
         speech.model.updateSetup()
         try Self.setup("2-model-failed", speech)
+        let checking = await world(paste: false, speech: .supported)
+        checking.speech.holdStatus()
+        let recheck = Task { await checking.engines.prepareSpeechModel() }
+        while checking.engines.speechModel != .checking { try await Task.sleep(for: .milliseconds(5)) }
+        try Self.setup("2-model-checking", checking)
+        checking.speech.setStatus(.installed)
+        checking.speech.release()
+        checking.speech.holdPrepare()
+        while checking.engines.speechModel != .preparing { try await Task.sleep(for: .milliseconds(5)) }
+        try Self.setup("2-model-loading", checking)
+        checking.speech.release()
+        await recheck.value
         try Self.setup("2-model-unsupported", await world(paste: false, speech: .unsupported))
 
         try Self.setup("3-paste", await world(paste: false))

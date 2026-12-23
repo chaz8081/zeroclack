@@ -49,7 +49,7 @@ final class AppModel {
     private(set) var shortcutMessage: String?
     private(set) var panelState: PanelState = .hidden
     /// The step the setup window shows.
-    private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: true, paste: false))
+    private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: .working, paste: false))
     /// Setup has never been finished: it opens at launch.
     private(set) var setupUnfinished: Bool
     /// The hotkey is not registered: zclack can't hear it.
@@ -108,6 +108,8 @@ final class AppModel {
     @ObservationIgnored private var setupWindow: (any SetupWindowPresenting)?
     /// Setup opens by itself at most once per launch, and not after the user has seen it.
     @ObservationIgnored private var setupHasOpened = false
+    /// Download was clicked in the open setup window.
+    @ObservationIgnored private var agreedToDownload = false
     /// Restart zclack was clicked and the new copy is starting.
     @ObservationIgnored private var isRelaunching = false
     /// Starts another copy of zclack; false if macOS couldn't. Faked in tests, like `quit`.
@@ -505,8 +507,31 @@ final class AppModel {
     var setupStatus: SetupFlow.Status {
         SetupFlow.Status(
             microphone: permissions.microphone == .granted,
-            speechModel: !speechModelNeedsSetup && engines.speechModel != .downloading,
+            speechModel: setupSpeechModel,
             paste: permissions.accessibility)
+    }
+
+    private var setupSpeechModel: SetupFlow.SpeechModel {
+        switch engines.speechModel {
+        case .ready: .ready
+        case .unknown, .checking, .preparing: .working
+        case .needsDownload, .downloading, .unsupported, .failed: .needsUser
+        }
+    }
+
+    /// Setup's Download button: the click is the user's consent to the download.
+    func downloadSpeechModel() async {
+        agreedToDownload = true
+        await engines.downloadSpeechModel()
+    }
+
+    /// Setup's Try Again button. Goes on to download again only if the user clicked Download in
+    /// this window: without that click nothing is downloaded.
+    func retrySpeechModel() async {
+        await engines.prepareSpeechModel()
+        if agreedToDownload, engines.speechModel == .needsDownload {
+            await engines.downloadSpeechModel()
+        }
     }
 
     var shouldOpenSetup: Bool { needsSetup || setupUnfinished }
@@ -516,7 +541,10 @@ final class AppModel {
     func showSetup(resuming step: SetupFlow.Step? = nil) {
         permissions.refresh()
         setupHasOpened = true
-        if setupWindow?.isVisible != true { setup = SetupFlow(status: setupStatus, resuming: step) }
+        if setupWindow?.isVisible != true {
+            setup = SetupFlow(status: setupStatus, resuming: step)
+            agreedToDownload = false
+        }
         if setupWindow == nil { setupWindow = makeSetupWindow(self) }
         setupWindow?.show()
     }

@@ -212,7 +212,7 @@ final class EngineHub {
                 try await speechEngine.prepare()
                 speechModel = .ready
             } catch {
-                speechModel = .failed(Self.userMessage(for: error))
+                speechModel = .failed("Loading failed: \(Self.userMessage(for: error))")
             }
         case .supported: speechModel = .needsDownload
         case .unsupported: speechModel = .unsupported

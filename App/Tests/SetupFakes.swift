@@ -67,37 +67,88 @@ final class SetupWorld {
 }
 
 /// Apple's speech model, set by the test. `installAssets` waits until `finishDownload()` or
-/// `failDownload()`, so a download can be looked at while it runs.
+/// `failDownload()`, so a download can be looked at while it runs; after `holdStatus()` or
+/// `holdPrepare()` so can checking and loading, until `release()`.
 final class ScriptedSpeechModel: SpeechModelEngine {
     struct Failure: LocalizedError {
         var errorDescription: String? { "The network connection was lost." }
     }
 
-    private let status: Mutex<AssetInventory.Status>
-    private let download = Mutex<CheckedContinuation<Void, any Error>?>(nil)
-
-    init(_ status: AssetInventory.Status) {
-        self.status = Mutex(status)
+    private struct State {
+        var status: AssetInventory.Status
+        var installCalls = 0
+        var failsPrepare = false
+        var holdsStatus = false
+        var holdsPrepare = false
+        var held: [CheckedContinuation<Void, Never>] = []
+        var download: CheckedContinuation<Void, any Error>?
     }
 
-    func assetStatus() async -> AssetInventory.Status { status.withLock { $0 } }
-    func prepare() async throws {}
+    private let state: Mutex<State>
+
+    init(_ status: AssetInventory.Status) {
+        state = Mutex(State(status: status))
+    }
+
+    var installCalls: Int { state.withLock { $0.installCalls } }
+    var isDownloading: Bool { state.withLock { $0.download != nil } }
+    func setStatus(_ status: AssetInventory.Status) { state.withLock { $0.status = status } }
+    func failPrepare() { state.withLock { $0.failsPrepare = true } }
+    func holdStatus() { state.withLock { $0.holdsStatus = true } }
+    func holdPrepare() { state.withLock { $0.holdsPrepare = true } }
+
+    func release() {
+        let held = state.withLock { state in
+            defer { state.held = [] }
+            state.holdsStatus = false
+            state.holdsPrepare = false
+            return state.held
+        }
+        held.forEach { $0.resume() }
+    }
+
+    private func wait(while holds: @Sendable (State) -> Bool) async {
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { state in
+                if holds(state) {
+                    state.held.append(continuation)
+                    return false
+                }
+                return true
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+
+    func assetStatus() async -> AssetInventory.Status {
+        await wait { $0.holdsStatus }
+        return state.withLock { $0.status }
+    }
+
+    func prepare() async throws {
+        await wait { $0.holdsPrepare }
+        if state.withLock({ $0.failsPrepare }) { throw Failure() }
+    }
+
     func reserveAssets() async throws {}
 
     func installAssets() async throws {
         try await withCheckedThrowingContinuation { continuation in
-            download.withLock { $0 = continuation }
+            state.withLock {
+                $0.installCalls += 1
+                $0.download = continuation
+            }
         }
-        status.withLock { $0 = .installed }
+        setStatus(.installed)
     }
 
-    func finishDownload() { take()?.resume() }
-    func failDownload() { take()?.resume(throwing: Failure()) }
+    func finishDownload() { takeDownload()?.resume() }
+    func failDownload() { takeDownload()?.resume(throwing: Failure()) }
 
-    private func take() -> CheckedContinuation<Void, any Error>? {
-        download.withLock { waiting in
-            defer { waiting = nil }
-            return waiting
+    private func takeDownload() -> CheckedContinuation<Void, any Error>? {
+        state.withLock { state in
+            defer { state.download = nil }
+            return state.download
         }
     }
 }
