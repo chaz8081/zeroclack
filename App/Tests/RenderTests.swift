@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 @preconcurrency import Speech
 import SwiftUI
 import Testing
@@ -63,6 +64,15 @@ struct RenderTests {
         try attach("setup-\(name)", view.environment(\.controlActiveState, .key))
     }
 
+    /// A shortcut nobody uses, held here so that a model can't register it.
+    private static func takenHotkey() throws -> (center: HotkeyCenter, shortcut: HotkeyCenter.Shortcut) {
+        let shortcut = HotkeyCenter.Shortcut(
+            keyCode: UInt32(kVK_F17), modifiers: UInt32(cmdKey | controlKey | optionKey))
+        let center = HotkeyCenter()
+        try center.register(shortcut)
+        return (center, shortcut)
+    }
+
     /// Every step of guided setup, and each way it can look.
     @Test func setup() async throws {
         var worlds: [SetupWorld] = []
@@ -115,6 +125,10 @@ struct RenderTests {
         restarted.model.showSetup(resuming: .paste)
         try Self.setup("3-paste-still-off", restarted)
         try Self.setup("3-paste-still-off-opened", restarted, openedPasteSettings: true)
+        // The most this step can hold: still off, and the next restart failed too.
+        restarted.model.relaunch()
+        while !restarted.model.restartFailed { try await Task.sleep(for: .milliseconds(5)) }
+        try Self.setup("3-paste-restart-failed", restarted, openedPasteSettings: true)
 
         let ready = await world()
         await ready.engines.prepareRefinement() // fails: no models here, so no "still loading" note
@@ -136,6 +150,18 @@ struct RenderTests {
         refused.loginService.fails = true
         refused.model.loginItem.set(true)
         try Self.setup("4-try-login-error", refused)
+        let taken = try Self.takenHotkey()
+        defer { taken.center.invalidate() }
+        // With approval needed too: the most this step can hold with a hotkey error.
+        let failed = await world(paste: false)
+        failed.model.changeShortcut(taken.shortcut)
+        failed.model.activateHotkey()
+        defer { failed.model.deactivateHotkey() }
+        #expect(failed.model.hotkeyError != nil)
+        failed.model.skipPasteSetup()
+        failed.loginService.status = .requiresApproval
+        failed.model.loginItem.refresh()
+        try Self.setup("4-try-hotkey-error", failed)
     }
 
     private static func settings(
@@ -211,6 +237,13 @@ struct RenderTests {
         let conflict = await world(hotkeyConflict: true)
         conflict.model.inputSourceChanged()
         try Self.settings("general-hotkey-conflict", conflict, .general)
+        let taken = try Self.takenHotkey()
+        defer { taken.center.invalidate() }
+        let failed = await world()
+        failed.model.changeShortcut(taken.shortcut)
+        failed.model.activateHotkey()
+        defer { failed.model.deactivateHotkey() }
+        try Self.settings("general-hotkey-error", failed, .general)
         try Self.settings("general-not-installed", await world(installed: false), .general)
         let approval = await world()
         approval.loginService.status = .requiresApproval
