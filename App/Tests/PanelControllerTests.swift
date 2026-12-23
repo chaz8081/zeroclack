@@ -197,7 +197,9 @@ private struct LinesView: View {
         let panel = controller.panel
         panel.alphaValue = 0.01
         panel.ignoresMouseEvents = true // the owner's clicks pass through; the test sends its own
+        let loopGuard = try ResizeLoopGuard(panel)
         defer {
+            loopGuard.invalidate()
             controller.hide()
             panel.contentViewController = nil
             panel.close()
@@ -246,7 +248,9 @@ private struct LinesView: View {
         let panel = controller.panel
         panel.alphaValue = 0.01
         panel.ignoresMouseEvents = true
+        let loopGuard = try ResizeLoopGuard(panel)
         defer {
+            loopGuard.invalidate()
             controller.hide()
             panel.contentViewController = nil
             panel.close()
