@@ -12,7 +12,7 @@ struct ModelsSection: View {
     var body: some View {
         Section("Models") {
             if let problem = models.manifestProblem {
-                ModelNote("\(problem) Import is off; zclack uses the models inside the app.", warning: true)
+                SettingsNote("\(problem) Import is off; zclack uses the models inside the app.", warning: true)
             }
             ForEach(models.rows) { row in
                 ModelRow(row: row, isActive: models.isActive(row.choice), isBusy: models.activity != nil,
@@ -27,9 +27,9 @@ struct ModelsSection: View {
                 }
             }
             if let message = models.message {
-                ModelNote(message.text, warning: message.isError)
+                SettingsNote(message.text, warning: message.isError)
             }
-            ModelNote("zclack can import only the models listed in the app ("
+            SettingsNote("zclack can import only the models listed in the app ("
                 + (models.manifest?.models.map(\.displayName).joined(separator: ", ") ?? "none")
                 + "). Choose a model's folder, such as parakeet-tdt-0.6b-v3: zclack copies it into its own "
                 + "storage and uses it only if every file matches the fingerprint shipped in the app. "
@@ -100,23 +100,5 @@ private struct ModelRow: View {
             return "Imported, checked \(date.formatted(date: .abbreviated, time: .omitted)) · \(license)"
         case .refused(let reason)?: return "Imported, not used. \(reason) Remove it or import it again."
         }
-    }
-}
-
-/// Secondary text under a setting.
-private struct ModelNote: View {
-    let text: String
-    let warning: Bool
-
-    init(_ text: String, warning: Bool = false) {
-        self.text = text
-        self.warning = warning
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
