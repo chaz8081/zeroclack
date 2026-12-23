@@ -619,11 +619,14 @@ final class AppModel {
         permissions.requestAccessibility()
     }
 
+    /// Not during a dictation, and not while the panel holds unpasted text: a restart loses both.
+    var canRelaunch: Bool { session.phase == .idle && !hasUnpastedText }
+
     /// Starts a fresh zclack and quits this one, for when macOS doesn't tell this copy that the
     /// paste permission changed (seen on 2026-11-30, not on 2026-12-22). Setup reopens at its
-    /// step. Not during a dictation, whose words would be lost.
+    /// step.
     func relaunch() {
-        guard !isRelaunching, session.phase == .idle else { return }
+        guard !isRelaunching, canRelaunch else { return }
         isRelaunching = true
         restartFailed = false
         rememberSetupStep(setup.step)
@@ -707,10 +710,12 @@ final class AppModel {
         // or it couldn't stop this dictation.
         cancelRecordingShortcut()
         // Audio before the microphone starts is lost, so a grant already known is trusted here
-        // and re-read once the microphone is on (each read takes about 16 ms, ADR-012).
-        let knownGranted = permissions.microphone == .granted
+        // and re-read once the microphone is on (each read takes about 16 ms, ADR-012). Not while
+        // unpasted text is waiting: starting clears it, so it must be sure the microphone works.
+        let knownGranted = permissions.microphone == .granted && !hasUnpastedText
         if !knownGranted { permissions.refreshMicrophone() }
         guard permissions.microphone == .granted else {
+            if hasUnpastedText { presentStartFailure("Microphone access is off.") }
             showSetup()
             return
         }
@@ -748,10 +753,17 @@ final class AppModel {
         if knownGranted { recheckMicrophoneAccess() }
     }
 
-    /// Says why a dictation couldn't start. Text that was not pasted and stays until the user
-    /// acts is not replaced: it keeps Copy and Dismiss, and the reason joins its message.
+    /// The panel holds text that was neither pasted nor copied: it is nowhere else, so it stays
+    /// until Copy, Dismiss or the next dictation that starts.
+    var hasUnpastedText: Bool {
+        if case .kept = panelState { return autoHideDelay == nil }
+        return false
+    }
+
+    /// Says why a dictation couldn't start. Unpasted text is not replaced: it keeps Copy and
+    /// Dismiss, and the reason joins its message.
     private func presentStartFailure(_ reason: String) {
-        if case .kept = panelState, hideTask == nil {
+        if hasUnpastedText {
             present(.kept("Couldn't start: \(reason) Your earlier text is still here."))
         } else {
             present(.notice(reason), hideAfter: .seconds(4))

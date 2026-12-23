@@ -122,6 +122,7 @@ private final class FakeInserter: TextInserter {
     var outcome: InsertionOutcome
     /// Holds each insert until opened.
     var gate: Gate?
+    var isSecureInputActive = false
     private(set) var texts: [String] = []
 
     init(outcome: InsertionOutcome, gate: Gate? = nil) {
@@ -509,6 +510,31 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(await eventually { starts == 1 })
     }
 
+    @Test func restartWaitsForUnpastedText() async {
+        var starts = 0
+        let model = makeModel(
+            inserter: FakeInserter(outcome: .blockedBySecureInput),
+            startNewInstance: { starts += 1; return true })
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(!model.canRelaunch)
+        model.relaunch()
+        #expect(model.session.snapshot.text == "Hello world")
+        #expect(model.takeRememberedSetupStep() == nil)
+        model.dismissPanel()
+        #expect(model.canRelaunch)
+        model.relaunch()
+        #expect(await eventually { starts == 1 })
+    }
+
+    /// Text zclack copied is on the clipboard, so a restart loses nothing.
+    @Test func restartDoesNotWaitForCopiedText() async {
+        let model = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: false)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(!model.hasUnpastedText && model.canRelaunch)
+    }
+
     /// The new copy takes a moment to start; words spoken meanwhile would be lost with this one.
     @Test func noDictationStartsWhileRestarting() {
         let model = makeModel(accessibility: false, startNewInstance: { true })
@@ -839,6 +865,29 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
         #expect(inserter.texts == ["Hello world"])
         #expect(model.panelState == .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."))
+    }
+
+    /// Starting clears the panel's text, so it must not start only to find the microphone off.
+    @Test func unpastedTextSurvivesMicrophoneAccessBeingTurnedOff() async {
+        var microphone = Permissions.Microphone.granted
+        let model = makeModel(
+            inserter: FakeInserter(outcome: .blockedBySecureInput),
+            permissions: Permissions(probe: { .init(microphone: microphone, accessibility: true) }))
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.hasUnpastedText)
+        microphone = .denied
+        model.startDictation()
+        #expect(model.session.phase == .idle)
+        #expect(model.session.snapshot.text == "Hello world")
+        #expect(model.panelState == .kept(
+            "Couldn't start: Microphone access is off. Your earlier text is still here."))
+        #expect(setupWindow.isVisible)
+        // With access back, the next dictation starts as usual.
+        microphone = .granted
+        await startAndHear(model)
+        #expect(!model.hasUnpastedText)
+        await model.stopDictation()
     }
 
     @Test func microphoneIsPreparedOnlyWithPermission() {
@@ -1348,6 +1397,28 @@ extension AppModelTests {
         #expect(await eventually { model.session.phase == .idle })
         #expect(model.history.items.map(\.outcome) == [.kept])
         #expect(model.history.items.first?.text == "Hello world")
+    }
+
+    /// Recognition can fail while a password is being spoken: treat the text like one.
+    @Test func textKeptAfterAFailureInAPasswordFieldIsNotSavedOrOffered() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        inserter.isSecureInputActive = true
+        var copied: [String] = []
+        let model = makeModel(
+            recognizer: ScriptedRecognizer(failsAfterEvents: true), inserter: inserter, copy: { copied.append($0) })
+        model.history.setEnabled(true)
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        #expect(model.history.items.isEmpty)
+        #expect(!model.canCopyLastDictation)
+        model.copyLastDictation()
+        #expect(copied.isEmpty)
+        #expect(model.panelState == .kept(
+            "Speech recognition stopped unexpectedly. Try again. Not pasted: a password field is active."))
+        #expect(model.hasUnpastedText) // the panel still offers it, until it is dismissed
+        model.copyLastText()
+        #expect(copied == ["Hello world"])
+        #expect(inserter.texts.isEmpty)
     }
 
     @Test func aDictationWithoutTextIsNotSaved() async {
