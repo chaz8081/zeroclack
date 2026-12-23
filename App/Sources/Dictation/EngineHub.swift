@@ -131,13 +131,6 @@ final class EngineHub {
         }
     }
 
-    /// Checks Apple's model and warms up every engine. Never downloads anything.
-    func prepare() async {
-        async let refine: Void = prepareRefinement()
-        await prepareSpeechModel()
-        await refine
-    }
-
     /// Asks macOS to download Apple's speech model. Call only after the user agreed: macOS (not
     /// zclack) contacts Apple (PRIVACY.md). Ignored while a check or download is under way.
     func downloadSpeechModel() async {
