@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="112" viewBox="0 0 420 112" role="img" aria-label="zclack">
+<title>zclack</title>
+<g transform="scale(0.13592233009708737)">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5B4FC9"/>
+      <stop offset="1" stop-color="#2F2873"/>
+    </linearGradient>
+  </defs>
+  <rect width="824" height="824" rx="185" fill="url(#body)"/>
+  <rect x="132" y="132" width="560" height="584" rx="118" fill="#B9B4EE"/>
+  <rect x="162" y="156" width="500" height="500" rx="96" fill="#F6F5FF"/>
+  <g fill="#4A3FB0">
+    <rect x="234" y="351" width="44" height="110" rx="22"/>
+    <rect x="312" y="296" width="44" height="220" rx="22"/>
+    <rect x="390" y="236" width="44" height="340" rx="22"/>
+    <rect x="468" y="306" width="44" height="200" rx="22"/>
+    <rect x="546" y="351" width="44" height="110" rx="22"/>
+  </g>
+</g>
+<path transform="translate(145 47) scale(.41)" d="M2 0H70L0 100H72M199 15A50 50 0 1 0 199 85M247 -62V100M397 50A50 50 0 1 0 297 50A50 50 0 1 0 397 50M397 0V100M533 15A50 50 0 1 0 533 85M581 -62V100M645 0L581 62M607 37L649 100" fill="none" stroke="#F6F5FF" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
