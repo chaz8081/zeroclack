@@ -27,12 +27,13 @@ import ZclackAudio
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    private func extendedAttributes(of url: URL) -> [String] {
-        var names = [CChar](repeating: 0, count: 4096)
-        let length = listxattr(url.path, &names, names.count, 0)
-        return names.prefix(max(length, 0)).split(separator: 0).map { name in
-            String(decoding: name.map(UInt8.init(bitPattern:)), as: UTF8.self)
-        }
+    /// What marks an item as excluded from Time Machine, or nil when it is not marked.
+    private func backupExclusionMark(of url: URL) throws -> String? {
+        let name = "com.apple.metadata:com_apple_backup_excludeItem"
+        var bytes = [UInt8](repeating: 0, count: 256)
+        let length = getxattr(url.path, name, &bytes, bytes.count, 0, 0)
+        guard length > 0 else { return nil }
+        return try PropertyListSerialization.propertyList(from: Data(bytes[..<length]), format: nil) as? String
     }
 
     private func audioFiles() -> [String] {
@@ -153,11 +154,9 @@ import ZclackAudio
         let store = makeStore()
         store.setEnabled(true)
         store.record(record(), audio: nil)
-        // The mark on disk is what Time Machine reads; the resource value is what macOS makes of it.
-        let marks = extendedAttributes(of: folder)
-        #expect(marks.contains("com.apple.metadata:com_apple_backup_excludeItem"), "found \(marks)")
-        let value = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
-        #expect(value == true, "is \(String(describing: value)), with \(marks) on \(folder.path)")
+        // The mark on disk, not `isExcludedFromBackup`: on GitHub's Macs, where Time Machine is turned
+        // off, that says false even though the mark is there.
+        #expect(try backupExclusionMark(of: folder) == "com.apple.backupd")
         #expect(folder.lastPathComponent.hasSuffix(".noindex"))
         #expect(exists(folder.appending(path: ".metadata_never_index")))
         #expect(exists(folder.appending(path: HistoryStore.storeFileName)))
