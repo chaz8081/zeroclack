@@ -43,7 +43,7 @@ Machine: Apple M4 Max, 128 GB, macOS 27.2.1, Xcode 27.2
 - *Ext. peak*: sum of the peak physical footprints of the watched external processes that were active. Memory-mapped model files that are not dirty are not part of a footprint.
 - Neural Engine work and memory may be partly in system daemons (`aned`, `ANECompilerService`) and are not counted in any column, so pipelines that run mostly on the Neural Engine (notably C with large-v3-turbo) look cheaper in CPU and memory than they are.
 
-**Model size.** On-disk size of third-party models (symlinks resolved, `.cache` download metadata skipped, hard-linked files counted once). A uses only OS-managed Apple assets; B adds Parakeet and Silero to Apple's assets ("N + OS"). "?" means the model manifest could not be read. Sizes are in MiB (2^20 bytes). The bundled models (`Tools/models/models.sha256`) are about 462 MiB; the B librispeech row is an older run (a5378a7) that still counted 470, including files since removed from the local model folder (not re-run).
+**Model size.** On-disk size of third-party models (symlinks resolved, `.cache` download metadata skipped, hard-linked files counted once). A uses only OS-managed Apple assets; B adds Parakeet and Silero to Apple's assets ("N + OS"). "?" means the model manifest could not be read. Sizes are in MiB (2^20 bytes). The bundled models (`Tools/models/models.sha256`) are about 462 MiB; the B librispeech row is an older run (a84f869) that still counted 470, including files since removed from the local model folder (not re-run).
 
 **Runs reported.** The table includes only full, real-time runs unless `report --all` is used, which adds runs limited to the first N fixtures ("limit N") or replayed without pacing ("fast"); these are marked and must not be compared with full runs. *Commit* is the short git hash of the code that produced the run ("-dirty" if there were uncommitted changes outside the results).
 
@@ -52,14 +52,14 @@ Machine: Apple M4 Max, 128 GB, macOS 27.2.1, Xcode 27.2
 <!-- results:start -->
 | Pipeline | Set | Items | Errors | No-text | WER | First word p50 / p90 (s) | Confirm (word-weighted) p50 / p90 (s) | Speech-end→final p50 / p90 (s) | Stop→final p50 / p90 (s) | Run CPU s / audio s | Peak mem Δ (MB) | Ext. peak (MB) | Load (fresh process) (s) | Model size (MB) | Commit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| A | dictation | 25 | 0 | 0 | 3.98% | 0.61 / 1.40 | 2.44 / 5.35 | 0.11 / 0.29 | 0.09 / 0.11 | 0.04 | 3 | 19 | 0.10 | OS-managed | d46acdf |
-| A | librispeech | 50 | 0 | 0 | 2.12% | 0.86 / 1.50 | 3.92 / 12.41 | 0.22 / 0.41 | 0.07 / 0.23 | 0.05 | 3 | 32 | 0.09 | OS-managed | a5378a7 |
-| B | dictation | 25 | 0 | 0 | 1.33% | 0.61 / 1.40 | 2.85 / 5.56 | 0.10 / 0.29 | 0.08 / 0.11 | 0.05 | 32 | 21 | 0.17 | 462 + OS | 5289f81 |
-| B | librispeech | 50 | 0 | 0 | 2.51% | 0.87 / 1.50 | 3.99 / 13.11 | 0.22 / 0.40 | 0.08 / 0.23 | 0.06 | 31 | 29 | 0.16 | 470 + OS | a5378a7-dirty |
-| C-small | dictation | 25 | 0 | 0 | 2.65% | 1.67 / 1.69 | 1.71 / 2.44 | 0.43 / 0.68 | 0.33 / 0.62 | 0.18 | 242 | 0 | 0.51 | 479 | bf20722 |
-| C-small | librispeech | 50 | 0 | 0 | 2.99% | 1.92 / 2.18 | 1.77 / 2.58 | 0.47 / 0.86 | 0.34 / 0.60 | 0.22 | 242 | 0 | 0.55 | 479 | d46acdf |
-| C | dictation | 25 | 0 | 0 | 1.77% | 1.94 / 1.97 | 1.96 / 2.53 | 0.85 / 1.17 | 0.77 / 1.13 | 0.10 | 283 | 0 | 1.06 | 1584 | bf20722 |
-| C | librispeech | 50 | 0 | 0 | 2.03% | 2.19 / 2.48 | 2.06 / 2.73 | 0.80 / 1.25 | 0.68 / 1.04 | 0.11 | 277 | 3 | 1.12 | 1584 | d46acdf |
+| A | dictation | 25 | 0 | 0 | 3.98% | 0.61 / 1.40 | 2.44 / 5.35 | 0.11 / 0.29 | 0.09 / 0.11 | 0.04 | 3 | 19 | 0.10 | OS-managed | edb8186 |
+| A | librispeech | 50 | 0 | 0 | 2.12% | 0.86 / 1.50 | 3.92 / 12.41 | 0.22 / 0.41 | 0.07 / 0.23 | 0.05 | 3 | 32 | 0.09 | OS-managed | a84f869 |
+| B | dictation | 25 | 0 | 0 | 1.33% | 0.61 / 1.40 | 2.85 / 5.56 | 0.10 / 0.29 | 0.08 / 0.11 | 0.05 | 32 | 21 | 0.17 | 462 + OS | e2299e0 |
+| B | librispeech | 50 | 0 | 0 | 2.51% | 0.87 / 1.50 | 3.99 / 13.11 | 0.22 / 0.40 | 0.08 / 0.23 | 0.06 | 31 | 29 | 0.16 | 470 + OS | a84f869-dirty |
+| C-small | dictation | 25 | 0 | 0 | 2.65% | 1.67 / 1.69 | 1.71 / 2.44 | 0.43 / 0.68 | 0.33 / 0.62 | 0.18 | 242 | 0 | 0.51 | 479 | 7d73ea0 |
+| C-small | librispeech | 50 | 0 | 0 | 2.99% | 1.92 / 2.18 | 1.77 / 2.58 | 0.47 / 0.86 | 0.34 / 0.60 | 0.22 | 242 | 0 | 0.55 | 479 | edb8186 |
+| C | dictation | 25 | 0 | 0 | 1.77% | 1.94 / 1.97 | 1.96 / 2.53 | 0.85 / 1.17 | 0.77 / 1.13 | 0.10 | 283 | 0 | 1.06 | 1584 | 7d73ea0 |
+| C | librispeech | 50 | 0 | 0 | 2.03% | 2.19 / 2.48 | 2.06 / 2.73 | 0.80 / 1.25 | 0.68 / 1.04 | 0.11 | 277 | 3 | 1.12 | 1584 | edb8186 |
 
 <!-- results:end -->
 

@@ -4,8 +4,8 @@
 
 - Date: 2026-12-01
 - macOS: 27.2.1
-- Commits: baseline at a2f3afc (plus the uncommitted eval command); tuning on top of ca204fb;
-  final at 39f017f (opener rule b844496, scaled budget 39f017f)
+- Commits: baseline at 0996393 (plus the uncommitted eval command); tuning on top of 72be6ed;
+  final at 18ff88c (opener rule 108b297, scaled budget 18ff88c)
 - Apple Intelligence available: yes (on-device `SystemLanguageModel`)
 - Command: `xcrun swift run --package-path Tools/spike -c release zclack-spike cleanup`
 - Settings: rules on, 35% change threshold (unchanged throughout). Model budget 800 ms for the
@@ -144,7 +144,7 @@ Not used (reason: count): .
 Latency ms p50 387, p90 481, max 762.
 ```
 
-Run 2 (its table is in git history, commit ca204fb):
+Run 2 (its table is in git history, commit 72be6ed):
 
 ```
 Samples: 35. Sources: model 35.
@@ -171,7 +171,7 @@ Latency ms p50 381, p90 479, max 824.
 ```
 
 Outputs were identical in both runs (greedy sampling). The original 35-row table is in git
-history (commit ca204fb); the main table above is now the final run.
+history (commit 72be6ed); the main table above is now the final run.
 
 ### Findings (first evaluation)
 
@@ -338,7 +338,7 @@ Not used (reason: count): timed out: 1.
 Latency ms p50 415, p90 500, max 812.
 ```
 
-The third run's table is in git history (commit a375446); the main table is now the final run.
+The third run's table is in git history (commit 9f74333); the main table is now the final run.
 
 - Restarts: r01, r03, r15 and r16 are now fixed. r04 "I don't, I don't" is still left.
 - No accepted output changed meaning. All 25 real transcripts came back identical to the rules
@@ -418,7 +418,7 @@ Both were done afterwards; see "Final" above.
 
 ## After final review fixes
 
-One run on top of d00a058. Changes since "Final": the guard ignores restart deletions in its
+One run on top of 148e80f. Changes since "Final": the guard ignores restart deletions in its
 change ratio, a filler between commas keeps a comma only in a list, and "okay, so"-style openers
 with a comma inside are removed.
 
@@ -504,7 +504,7 @@ one segment at a time, each with the earlier cleaned text as context, and joins 
 ### Runs
 
 Release build, same Mac, Apple Intelligence available. Before: the five samples with the rule
-off (5a4f105); after: with it on (6b37de7).
+off (80aa246); after: with it on (9816a39).
 
 ```
 before: Samples: 46 (5 said across pauses, 10 segments). Model calls: 51.
@@ -518,7 +518,7 @@ after:  Samples: 46 (5 said across pauses, 10 segments). Model calls: 51.
 - The other 41 samples (d01–d25, r01–r16) are identical before and after. Their source counts
   (model edited 10, unchanged 30, rules 1) match the seam-fix run in `2026-12-01-punctuation.md`; r14
   still times out.
-- After the review fixes (26e62b1: answers to questions, the unfinished-fragment check, quotes,
+- After the review fixes (bb9c5c3: answers to questions, the unfinished-fragment check, quotes,
   capitals, chains) a re-run gives the same 46 outputs (latency p50 415 ms, p90 509 ms, max
   1,369 ms).
 - `zclack-spike punctuation --results B__dictation__pause.json` is unchanged with the rule on

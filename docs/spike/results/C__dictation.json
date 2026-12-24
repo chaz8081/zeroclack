@@ -7,7 +7,7 @@
 
   ],
   "externalRunCPUSeconds" : 0,
-  "gitCommit" : "bf20722",
+  "gitCommit" : "7d73ea0",
   "loadCPUSeconds" : 0.9906130000000001,
   "loadSeconds" : 1.061994417,
   "modelSize" : {

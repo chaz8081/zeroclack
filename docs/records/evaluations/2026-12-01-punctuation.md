@@ -4,7 +4,7 @@
 
 - Date: 2026-12-01
 - macOS: 27.2.1 (Apple Silicon, M4 Max), Apple Intelligence available (on-device model)
-- Base: `main` at a23087f (text cleanup, ADR-010)
+- Base: `main` at 66efef5 (text cleanup, ADR-010)
 - Why: the owner's check (`docs/records/checks/2026-12-01-text-cleanup.md`) found punctuation
   "serviceable, but could use a little work". This report measures where it goes wrong.
 

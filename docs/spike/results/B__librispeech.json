@@ -7,7 +7,7 @@
     "localspeechrecognition[31812] (new) run CPU 11.82s, peak 29 MB"
   ],
   "externalRunCPUSeconds" : 11.819639291666665,
-  "gitCommit" : "a5378a7-dirty",
+  "gitCommit" : "a84f869-dirty",
   "loadCPUSeconds" : 0.09097599999999995,
   "loadSeconds" : 0.1550845,
   "modelSize" : {
