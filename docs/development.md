@@ -31,6 +31,7 @@ How to find your way in the source code, build zclack and check a change. To ins
 | `DECISIONS.md` | [The decisions](../DECISIONS.md) and their reasons |
 | `LICENSE`, `NOTICE` | The [license](../LICENSE) of zclack's own code (Apache 2.0), and its copyright notice |
 | `PRIVACY.md`, `THIRD_PARTY_LICENSES.md` | [Privacy](../PRIVACY.md) and [licenses](../THIRD_PARTY_LICENSES.md). Both are also shown in the app |
+| `SECURITY.md` | [How to report a vulnerability](../SECURITY.md) |
 
 ## Build and run
 

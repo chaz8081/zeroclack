@@ -11,6 +11,7 @@ These describe zclack as it is now. Correct them when zclack changes.
 | [Install](user-guide/install.md) | Users | How do I install, update or remove zclack? |
 | [Usage](user-guide/usage.md) | Users | How do I dictate, and what do the settings do? |
 | [Privacy](../PRIVACY.md) | Users | What happens to my audio and text, and how can I check? |
+| [Security](../SECURITY.md) | Everyone | How do I report a vulnerability privately? |
 | [License](../LICENSE) | Everyone | What may I do with zclack's own code? |
 | [Third-party licenses](../THIRD_PARTY_LICENSES.md) | Users, developers | Whose code and models does zclack use, and under which licenses? |
 | [Architecture](architecture.md) | Developers | How is zclack built, what depends on what, and why? |
