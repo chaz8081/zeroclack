@@ -54,6 +54,7 @@ part "ZclackEngines tests" engines
 part "App tests" app_tests
 part "Privacy checks" "$CI/check-privacy.sh" "$APP"
 part "License checks" "$CI/check-licenses.sh"
+part "Lint" "$CI/lint.sh"
 part "Check self-test" "$CI/test-checks.sh" "$APP"
 part "Installer tests" installer
 [[ -n "${ZCLACK_CI:-}" ]] || part "Test of this script" "$CI/test-run-all.sh"

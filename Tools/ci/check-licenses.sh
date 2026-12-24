@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every remote Swift package the project resolves must have a row in THIRD_PARTY_LICENSES.md
-# whose Source URL names exactly the same repository.
+# whose Source URL names exactly the same repository and whose Version column names the resolved
+# version. An update therefore needs its license looked at again before the check passes.
 #
 # Inputs:
 #   - every committed Package.resolved under Packages/ and Tools/ (v1, v2 and v3 formats)
@@ -47,11 +48,14 @@ def normalize(url):
 def is_local(location):
     return location.startswith(("/", ".", "~", "file:"))
 
-# Packages to verify: normalized URL -> list of where it came from.
+# Packages to verify: (normalized URL, resolved version) -> list of where it came from.
 packages = {}
 
-def add(url, origin):
-    packages.setdefault(normalize(url), []).append(origin)
+def add(url, state, origin):
+    # A package pinned to a branch or a commit has no version: its short revision counts.
+    state = state if isinstance(state, dict) else {}
+    version = state.get("version") or str(state.get("revision") or "")[:7]
+    packages.setdefault((normalize(url), version), []).append(origin)
 
 def read_resolved(path):
     rel = os.path.relpath(path, root)
@@ -69,7 +73,7 @@ def read_resolved(path):
             if not url:
                 fail(f"{rel}: v1 pin without repositoryURL: {pin}")
             elif not is_local(url):
-                add(url, rel)
+                add(url, pin.get("state"), rel)
     elif version in (2, 3):
         pins = data.get("pins")
         if not isinstance(pins, list):
@@ -77,7 +81,7 @@ def read_resolved(path):
         for pin in pins:
             kind, location = pin.get("kind"), pin.get("location", "")
             if kind == "remoteSourceControl" and location:
-                add(location, rel)
+                add(location, pin.get("state"), rel)
             elif kind in ("localSourceControl", "fileSystem"):
                 continue
             else:
@@ -113,7 +117,8 @@ else:
         ref = dep.get("packageRef", {})
         kind, location = ref.get("kind"), ref.get("location", "")
         if kind == "remoteSourceControl" and location:
-            add(location, rel)
+            state = dep.get("state")
+            add(location, state.get("checkoutState") if isinstance(state, dict) else None, rel)
         elif kind in ("fileSystem", "localSourceControl", "root"):
             continue
         else:
@@ -122,23 +127,29 @@ else:
 if not packages:
     fail("no remote packages found in any input; nothing was checked")
 
-# Source URLs from the register's table rows.
+# Source URLs from the register's table rows, each with the Version columns of its rows.
 try:
     lines = open(licenses_path, encoding="utf-8").read().splitlines()
 except Exception as e:
     fail(f"cannot read {licenses_path}: {e}"); lines = []
-listed = set()
+listed = {}
 for line in lines:
     if line.lstrip().startswith("|"):
+        cells = line.strip().strip("|").split("|")
         for url in re.findall(r"https://[^\s|<>()\[\]`]+", line):
-            listed.add(normalize(url.rstrip(".,;")))
+            listed.setdefault(normalize(url.rstrip(".,;")), []).append(cells[1] if len(cells) > 1 else "")
 
-for url in sorted(packages):
-    origins = ", ".join(sorted(set(packages[url])))
-    if url in listed:
-        print(f"PASS  {url} (from {origins})")
-    else:
+for url, version in sorted(packages):
+    origins = ", ".join(sorted(set(packages[url, version])))
+    if url not in listed:
         fail(f"{url} has no row in {os.path.basename(licenses_path)} (from {origins})")
+    elif not version:
+        fail(f"{url} has no version or revision (from {origins})")
+    elif not any(re.search(r"(?<![\w.-])" + re.escape(version) + r"(?![\w-]|\.\w)", v) for v in listed[url]):
+        fail(f"{url} is at {version}, but its row in {os.path.basename(licenses_path)} names another version: "
+             f"check the license of {version}, then update the row (from {origins})")
+    else:
+        print(f"PASS  {url} {version} (from {origins})")
 
 # Importable models (ADR-016): every model in models.json needs a register row whose Component
 # starts with its display name and whose License column names its license. Adding a model to the

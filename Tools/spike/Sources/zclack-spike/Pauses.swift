@@ -180,4 +180,3 @@ private final class RecordingRecognizer: DictationRecognizer, @unchecked Sendabl
         }
     }
 }
-

@@ -311,12 +311,12 @@ cat >"$WORK/local-only.json" <<'JSON'
   { "packageRef": { "identity": "zclackcore", "kind": "fileSystem", "location": "/tmp/ZclackCore", "name": "ZclackCore" } }
 ] }, "version": 7 }
 JSON
-resolved_v3() {  # resolved_v3 <file> <location>...
-  local out="$1"; shift
+resolved_v3() {  # resolved_v3 <file> <version> <location>...
+  local out="$1" version="$2"; shift 2
   { echo '{ "pins" : ['
     local sep=""
     for loc in "$@"; do
-      printf '%s{ "identity" : "x", "kind" : "remoteSourceControl", "location" : "%s", "state" : { "revision" : "0" } }\n' "$sep" "$loc"
+      printf '%s{ "identity" : "x", "kind" : "remoteSourceControl", "location" : "%s", "state" : { "revision" : "0", "version" : "%s" } }\n' "$sep" "$loc" "$version"
       sep=","
     done
     echo '], "version" : 3 }'; } >"$out"
@@ -325,25 +325,41 @@ licenses_with() {  # licenses_with <resolved files (colon-separated)> <workspace
   ZCLACK_RESOLVED_FILES="$1" ZCLACK_WORKSPACE_STATE="$2" "$LICENSES" "$3"
 }
 
+# The versions the project really uses, so an update of a package doesn't break these cases.
+pinned() {
+  python3 -I -c 'import json, sys
+print(next(p["state"]["version"] for p in json.load(open(sys.argv[1]))["pins"] if p["identity"] == sys.argv[2]))' \
+    "$ROOT/Packages/ZclackEngines/Package.resolved" "$1"
+}
+FLUID="$(pinned fluidaudio)"
+
 grep -vi "fluidinference/fluidaudio" "$REGISTER" >"$WORK/no-fluid.md"
 expect_fail "unlisted package (real inputs)" "github.com/fluidinference/fluidaudio has no row" "$LICENSES" "$WORK/no-fluid.md"
 
-resolved_v3 "$WORK/git-slash.resolved" "https://github.com/FluidInference/FluidAudio.git/"
+resolved_v3 "$WORK/git-slash.resolved" "$FLUID" "https://github.com/FluidInference/FluidAudio.git/"
 expect_pass "URL ending in .git/ matches its register row" "github.com/fluidinference/fluidaudio" \
   licenses_with "$WORK/git-slash.resolved" "$WORK/local-only.json" "$REGISTER"
 expect_fail "URL ending in .git/ with no register row" "github.com/fluidinference/fluidaudio has no row" \
   licenses_with "$WORK/git-slash.resolved" "$WORK/local-only.json" "$WORK/no-fluid.md"
 
-resolved_v3 "$WORK/ssh.resolved" "git@github.com:apple/swift-argument-parser.git"
+resolved_v3 "$WORK/ssh.resolved" "$(pinned swift-argument-parser)" "git@github.com:apple/swift-argument-parser.git"
 expect_pass "SSH URL matches its register row" "github.com/apple/swift-argument-parser" \
   licenses_with "$WORK/ssh.resolved" "$WORK/local-only.json" "$REGISTER"
-resolved_v3 "$WORK/ssh-unlisted.resolved" "git@github.com:example/unlisted.git"
+resolved_v3 "$WORK/ssh-unlisted.resolved" 1.0.0 "git@github.com:example/unlisted.git"
 expect_fail "SSH URL with no register row" "github.com/example/unlisted has no row" \
   licenses_with "$WORK/ssh-unlisted.resolved" "$WORK/local-only.json" "$REGISTER"
 
-resolved_v3 "$WORK/whisperkit.resolved" "https://github.com/argmaxinc/WhisperKit.git"
+resolved_v3 "$WORK/whisperkit.resolved" 1.0.0 "https://github.com/argmaxinc/WhisperKit.git"
 expect_fail "argmaxinc/WhisperKit not matched by argmaxinc/whisperkit-coreml text" "github.com/argmaxinc/whisperkit has no row" \
   licenses_with "$WORK/whisperkit.resolved" "$WORK/local-only.json" "$REGISTER"
+
+resolved_v3 "$WORK/updated.resolved" "$FLUID.1" "https://github.com/FluidInference/FluidAudio.git"
+expect_fail "a package updated without its register row" "fluidaudio is at $FLUID.1, but its row .* names another version" \
+  licenses_with "$WORK/updated.resolved" "$WORK/local-only.json" "$REGISTER"
+resolved_v3 "$WORK/no-version.resolved" "" "https://github.com/FluidInference/FluidAudio.git"
+sed -i '' 's/"revision" : "0", //' "$WORK/no-version.resolved"
+expect_fail "a package without a version" "fluidaudio has no version or revision" \
+  licenses_with "$WORK/no-version.resolved" "$WORK/local-only.json" "$REGISTER"
 
 cat >"$WORK/v1.resolved" <<'JSON'
 { "object": { "pins": [
@@ -463,6 +479,37 @@ else
     echo "PASS  passes: staging removes stale models and stray files"
   fi
 fi
+
+section "lint"
+LINT="$ROOT/Tools/ci/lint.sh"
+# planted <name>: a small clean repository at $WORK/<name>, to plant one violation in.
+planted() {
+  mkdir -p "$WORK/$1/docs"
+  cp "$ROOT/.swift-format" "$WORK/$1/"
+  printf 'let answer = 42\n' >"$WORK/$1/Good.swift"
+  printf '#!/bin/bash\necho hello\n' >"$WORK/$1/good.sh"; chmod +x "$WORK/$1/good.sh"
+  printf '# Title\n\n## A section\n\n[Guide](docs/guide.md#one-two) and [here](#a-section)\n' >"$WORK/$1/README.md"
+  printf '# Guide\n\n## One, *two*\n' >"$WORK/$1/docs/guide.md"
+  git -C "$WORK/$1" init --quiet
+}
+planted lint-clean
+expect_pass "a clean repository passes the lint" "2 links between 2 Markdown files" "$LINT" "$WORK/lint-clean"
+planted lint-swift; printf 'import Foundation\nimport AppKit\n' >"$WORK/lint-swift/Bad.swift"
+expect_fail "Swift that breaks a rule" "Swift rules" "$LINT" "$WORK/lint-swift"
+planted lint-script; printf '#!/bin/bash\nif true; then\n' >"$WORK/lint-script/bad.sh"; chmod +x "$WORK/lint-script/bad.sh"
+expect_fail "a script with a syntax error" "script syntax: bad.sh" "$LINT" "$WORK/lint-script"
+planted lint-mode; chmod -x "$WORK/lint-mode/good.sh"
+expect_fail "a script that is not executable" "not executable: good.sh" "$LINT" "$WORK/lint-mode"
+planted lint-space; printf 'let space = 1 \n' >"$WORK/lint-space/Space.swift"
+expect_fail "whitespace at the end of a line" "whitespace at the end of a line" "$LINT" "$WORK/lint-space"
+planted lint-conflict; printf '<<<<<<< HEAD\n' >>"$WORK/lint-conflict/docs/guide.md"
+expect_fail "a conflict marker" "conflict markers" "$LINT" "$WORK/lint-conflict"
+planted lint-link; printf '\n[Gone](docs/gone.md)\n' >>"$WORK/lint-link/README.md"
+expect_fail "a link to a missing file" "link to a missing file: docs/gone.md" "$LINT" "$WORK/lint-link"
+planted lint-section; printf '\n[Gone](docs/guide.md#three)\n' >>"$WORK/lint-section/README.md"
+expect_fail "a link to a missing section" "link to a missing section: docs/guide.md#three" "$LINT" "$WORK/lint-section"
+planted lint-image; printf '\n![Badge](https://example.com/badge.svg)\n' >>"$WORK/lint-image/README.md"
+expect_fail "an image from another site" "image from another site" "$LINT" "$WORK/lint-image"
 
 section "clean inputs"
 expect_pass "clean app passes the privacy check" "no other entitlements" "$PRIVACY" "$APP"
