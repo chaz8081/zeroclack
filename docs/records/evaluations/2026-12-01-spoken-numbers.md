@@ -3,7 +3,7 @@
 > **Record.** Measurement of 2026-12-01 behind [ADR-011](../../../DECISIONS.md#adr-011-spoken-numbers-as-digits).
 
 - **Date:** 2026-12-01
-- **Commit:** df1e3d8 on `claude/charming-darwin-b27419` (ADR-011)
+- **Commit:** 00189ac on `claude/charming-darwin-b27419` (ADR-011)
 - **Command:** `xcrun swift run --package-path Tools/spike zclack-spike cleanup --rules-only`
 - **Samples:** 41 (25 owner transcripts, 10 rambling, 6 adversarial); rules only, no model.
 
@@ -43,4 +43,4 @@ d12 ("three boxes … two packs … one large whiteboard eraser") and d25 ("the 
 
 ## Other differences from `docs/records/evaluations/2026-12-01-text-cleanup.md`
 
-Seven rows (r01, r03, r05, r06, r09, r14, r16) lost a comma after a removed filler ("the, the slides" → "the the slides", "budget numbers, they" → "budget numbers they"). That comes from commit 18eeb8e ("keep a comma only in lists when removing fillers"), already on `main` before this work, not from number formatting: the normalizer never removes a comma.
+Seven rows (r01, r03, r05, r06, r09, r14, r16) lost a comma after a removed filler ("the, the slides" → "the the slides", "budget numbers, they" → "budget numbers they"). That comes from commit c925bd0 ("keep a comma only in lists when removing fillers"), already on `main` before this work, not from number formatting: the normalizer never removes a comma.

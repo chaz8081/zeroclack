@@ -45,7 +45,7 @@ default is the app's value) on the owner's 25 recordings, replayed in real time,
 
 ## Results
 
-All runs on top of c5d5779 (with the new spike options; the app code was unchanged), pipeline B,
+All runs on top of 2ded5ff (with the new spike options; the app code was unchanged), pipeline B,
 25 recordings. The 0.3 row stands for 0.3, 0.35, 0.4 and 0.5 (same windows). False breaks are
 counted in the final text (rules + AI), as in `2026-12-01-punctuation.md`.
 
@@ -101,6 +101,6 @@ into seams. There is no value between 0.25 and 0.3 that behaves differently: the
 for example letting the AI step see the end of the previous segment.
 
 Results kept in `docs/spike/results/`: the 0.5 runs. `B__dictation.json` was re-run warm at
-abd97eb (the first run loaded Parakeet cold); that commit already contains the restart rule of
+5289f81 (the first run loaded Parakeet cold); that commit already contains the restart rule of
 ADR-013, which `run` does not use, so the text is the same as in the table. `B__dictation__pause.json`
-is the c5d5779 run in the table. The other runs are not committed.
+is the 2ded5ff run in the table. The other runs are not committed.
