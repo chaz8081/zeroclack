@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 6, SwiftUI `MenuBarExtra`, XcodeGen 2.49.0 (MIT, dev tool only), xcodebuild (Xcode 27.2), Swift Testing, bash + `python3 -I` for checks.
 
-Inputs: spec `docs/superpowers/specs/2026-11-29-zclack-design.md` (§2, §3.1, §3.5, §5, §6.3), `DECISIONS.md` ADR-003/004/005/007/008, `docs/spike/report.md`.
+Inputs: spec `docs/records/specs/2026-11-29-app-design.md` (§2, §3.1, §3.5, §5, §6.3), `DECISIONS.md` ADR-003/004/005/007/008, `docs/spike/report.md`.
 
 Out of scope (later plans): hotkey, floating transcript panel, the dictation pipeline in the app, text insertion, settings, history, bundling the Parakeet model, model warm-up, and Apple asset reservation UI.
 
@@ -510,7 +510,7 @@ git commit -m "feat(app): add Acknowledgements and Privacy windows from bundled 
 - Modify: `PRIVACY.md` (replace placeholder)
 - Create: `README.md`
 - Modify: `THIRD_PARTY_LICENSES.md` ("Ships in app?" column)
-- Modify: `docs/superpowers/specs/2026-11-29-zclack-design.md` (§6.3)
+- Modify: `docs/records/specs/2026-11-29-app-design.md` (§6.3)
 
 - [ ] **Step 1: Write PRIVACY.md**
 
@@ -620,7 +620,7 @@ Leave the other rows unchanged.
 
 - [ ] **Step 4: Update spec §6.3 to match ADR-008**
 
-In `docs/superpowers/specs/2026-11-29-zclack-design.md`, replace the §6.3 bullet list with:
+In `docs/records/specs/2026-11-29-app-design.md`, replace the §6.3 bullet list with:
 ```markdown
 - `codesign -d --entitlements` on the built app shows App Sandbox on, audio input on, and no `network.client`/`network.server` or temporary-exception entitlements (ADR-008).
 - Every library the app binary links (`otool -L`) is under `/System/Library/` or `/usr/lib/`.
@@ -636,7 +636,7 @@ Expected: `** TEST SUCCEEDED **`.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add PRIVACY.md README.md THIRD_PARTY_LICENSES.md docs/superpowers/specs/2026-11-29-zclack-design.md
+git add PRIVACY.md README.md THIRD_PARTY_LICENSES.md docs/records/specs/2026-11-29-app-design.md
 git commit -m "docs: add PRIVACY.md and README, align license register and spec with ADR-008"
 ```
 

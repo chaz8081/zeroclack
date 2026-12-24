@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Pass 3 rules write spoken numbers as digits where a writer would (design:
-`docs/superpowers/specs/2026-12-01-spoken-numbers-design.md`), and `CleanupGuard` compares
+`docs/records/specs/2026-12-01-spoken-numbers.md`), and `CleanupGuard` compares
 numbers by value so "five" and "5" are the same number.
 
 **Architecture:** A new `NumberNormalizer` enum in ZclackCore scans word tokens left to right
@@ -32,8 +32,8 @@ runs it with `.values` (every number as digits) on both texts before its checks.
 | `Packages/ZclackCore/Sources/ZclackCore/CleanupGuard.swift` | Compare `.values` texts; digit ordinal openers |
 | `Packages/ZclackCore/Tests/ZclackCoreTests/CleanupGuardTests.swift` | "five" vs "5" accepted, "five" vs "6" rejected, … |
 | `DECISIONS.md` | ADR-011; ADR-010 points to it |
-| `docs/superpowers/specs/2026-11-29-zclack-design.md` | §4.3 items 1 and 3 |
-| `docs/cleanup/2026-12-01-numbers.md` | New: `zclack-spike cleanup --rules-only` rows with numbers |
+| `docs/records/specs/2026-11-29-app-design.md` | §4.3 items 1 and 3 |
+| `docs/records/evaluations/2026-12-01-spoken-numbers.md` | New: `zclack-spike cleanup --rules-only` rows with numbers |
 
 ---
 
@@ -149,7 +149,7 @@ Expected: build error, `cannot find 'NumberNormalizer' in scope`.
 import Foundation
 
 /// Pass 3, spoken numbers written as digits (spec §4.3, ADR-011, design
-/// `docs/superpowers/specs/2026-12-01-spoken-numbers-design.md`). Plain code over word tokens,
+/// `docs/records/specs/2026-12-01-spoken-numbers.md`). Plain code over word tokens,
 /// no regex over number phrases: each form looks ahead a bounded number of tokens and the scan
 /// never steps back, so the work grows in step with the text. The output is a fixed point:
 /// digits never match again, and every output form is left alone.
@@ -1244,7 +1244,7 @@ git commit -m "test(core): number fuzz and performance cases"
 
 **Files:**
 - Modify: `DECISIONS.md` (new ADR-011 after ADR-010; ADR-010 rules and guard bullets)
-- Modify: `docs/superpowers/specs/2026-11-29-zclack-design.md` (§4.3 items 1 and 3)
+- Modify: `docs/records/specs/2026-11-29-app-design.md` (§4.3 items 1 and 3)
 
 - [ ] **Step 1: ADR-011** — append to `DECISIONS.md`:
 
@@ -1252,7 +1252,7 @@ git commit -m "test(core): number fuzz and performance cases"
 ## ADR-011: Spoken numbers as digits
 - **Date:** 2026-12-01
 - **Status:** Accepted (owner, 2026-12-01)
-- **Context:** In the owner's check (`docs/verification/2026-12-01-cleanup.md`), numbers were typed as words ("five" instead of "5"): Apple SpeechAnalyzer and Parakeet emit them that way, and the rules (ADR-010) never changed numbers. Design: `docs/superpowers/specs/2026-12-01-spoken-numbers-design.md`; plan: `docs/superpowers/plans/2026-12-01-zclack-numbers.md`.
+- **Context:** In the owner's check (`docs/records/checks/2026-12-01-text-cleanup.md`), numbers were typed as words ("five" instead of "5"): Apple SpeechAnalyzer and Parakeet emit them that way, and the rules (ADR-010) never changed numbers. Design: `docs/records/specs/2026-12-01-spoken-numbers.md`; plan: `docs/records/plans/2026-12-01-spoken-numbers.md`.
 - **Decision:**
   - The cleanup rules write spoken numbers as digits (`NumberNormalizer`, part of "Clean Up Text", no separate toggle). AP style, adjusted for dictation:
     - Counts and ordinals from 10 up: "ten minutes" → "10 minutes", "twenty five" → "25", "twelve hundred" → "1,200", "twenty first" → "21st". One to nine stay words ("three boxes", "the one that", "second place").
@@ -1284,7 +1284,7 @@ git commit -m "test(core): number fuzz and performance cases"
 - [ ] **Step 4: Commit**
 
 ```bash
-git add DECISIONS.md docs/superpowers/specs/2026-11-29-zclack-design.md
+git add DECISIONS.md docs/records/specs/2026-11-29-app-design.md
 git commit -m "docs: ADR-011 spoken numbers as digits"
 ```
 
@@ -1304,13 +1304,13 @@ Expected: d09 rules column "My flight lands at 6:45 p.m. on December 18, so I ca
 the hotel around eight."; d02 "… Thursday at 3:30? …"; d24 "… about 10 minutes late …"; d12
 unchanged.
 
-- [ ] **Step 3: Record** — write `docs/cleanup/2026-12-01-numbers.md`: date, commit, command, and
+- [ ] **Step 3: Record** — write `docs/records/evaluations/2026-12-01-spoken-numbers.md`: date, commit, command, and
   the table rows (id, input, rules) for every sample whose input contains a number word or digit,
-  plus a line per sample whose rules output changed versus `docs/cleanup/2026-11-30-eval.md`.
+  plus a line per sample whose rules output changed versus `docs/records/evaluations/2026-12-01-text-cleanup.md`.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add docs/cleanup/2026-12-01-numbers.md
+git add docs/records/evaluations/2026-12-01-spoken-numbers.md
 git commit -m "docs: rules-only cleanup re-run with spoken numbers"
 ```

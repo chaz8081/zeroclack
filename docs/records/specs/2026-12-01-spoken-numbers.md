@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Status:** Design approved by the owner (2026-12-01)
-- **Context:** In the owner's check (`docs/verification/2026-12-01-cleanup.md`), numbers were
+- **Context:** In the owner's check (`docs/records/checks/2026-12-01-text-cleanup.md`), numbers were
   sometimes typed as words ("five" instead of "5"). Apple SpeechAnalyzer and Parakeet emit them
   that way, and pass 3 (ADR-010) never changes numbers. Sample d09: "My flight lands at six forty
   five PM on december eighteenth, so I can meet you at the hotel around eight."
@@ -99,5 +99,5 @@ characters are not number words. Matching ignores case ("Twenty", "TWENTY").
 
 - New ADR-011 "Spoken numbers as digits" in `DECISIONS.md`; ADR-010's "never touch numbers"
   lines point to it.
-- Spec `docs/superpowers/specs/2026-11-29-zclack-design.md` §4.3 item 1 and item 3 updated.
-- Plan in `docs/superpowers/plans/2026-12-01-zclack-numbers.md`.
+- Spec `docs/records/specs/2026-11-29-app-design.md` §4.3 item 1 and item 3 updated.
+- Plan in `docs/records/plans/2026-12-01-spoken-numbers.md`.

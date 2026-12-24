@@ -7,7 +7,7 @@ import ZclackCore
 /// each pass-2 segment in order (rules, then the model with the earlier cleaned text as
 /// context), joined by `TranscriptMerger` (seam rule on, as with the rules on in the app), then
 /// one rules pass over the joined text, trimmed, trailing "," / ";" dropped.
-/// Prints Markdown (paste it into docs/cleanup/).
+/// Prints Markdown (paste it into docs/records/evaluations/).
 func punctuationEval(results: String, useModel: Bool) async throws {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601

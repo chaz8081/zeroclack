@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 6 (strict concurrency), SwiftUI + AppKit, Swift Testing, Apple `SpeechAnalyzer`, FluidAudio 0.18.5 (Parakeet TDT v3 + Silero VAD), Carbon `RegisterEventHotKey`, CoreGraphics `CGEvent`, XcodeGen, bash CI scripts.
 
-**Spec:** `docs/superpowers/specs/2026-11-29-zclack-design.md` (§3.3, §3.4, §3.6, §4, §5, §5.2). Decisions: ADR-008 and ADR-009 (ADR-009 is written in Task 14).
+**Spec:** `docs/records/specs/2026-11-29-app-design.md` (§3.3, §3.4, §3.6, §4, §5, §5.2). Decisions: ADR-008 and ADR-009 (ADR-009 is written in Task 14).
 
 ---
 
@@ -3349,7 +3349,7 @@ git commit -m "feat(app): hotkey dictation with live panel, setup window and men
 ### Task 14: Docs and ADR-009
 
 **Files:**
-- Modify: `PRIVACY.md`, `README.md`, `THIRD_PARTY_LICENSES.md`, `DECISIONS.md`, `docs/superpowers/specs/2026-11-29-zclack-design.md`
+- Modify: `PRIVACY.md`, `README.md`, `THIRD_PARTY_LICENSES.md`, `DECISIONS.md`, `docs/records/specs/2026-11-29-app-design.md`
 
 - [ ] **Step 1: Append ADR-009 to `DECISIONS.md`**
 
@@ -3463,7 +3463,7 @@ For Xcode: run `Tools/models/stage-models.sh` once, then `xcodegen generate` and
 Run: `Tools/ci/run-all.sh`. Expected: `All checks passed.` The license check reads the register; the bundled-document test still finds `Parakeet TDT 0.6B v3` and `CC BY 4.0`.
 
 ```bash
-git add PRIVACY.md README.md THIRD_PARTY_LICENSES.md DECISIONS.md docs/superpowers/specs/2026-11-29-zclack-design.md
+git add PRIVACY.md README.md THIRD_PARTY_LICENSES.md DECISIONS.md docs/records/specs/2026-11-29-app-design.md
 git commit -m "docs: dictation core slice (ADR-009), privacy and README updates"
 ```
 
@@ -3471,7 +3471,7 @@ git commit -m "docs: dictation core slice (ADR-009), privacy and README updates"
 
 ### Task 15: Owner end-to-end check
 
-This task is run by the owner. The controller gives the owner these steps, collects the results, and records them in `docs/verification/2026-11-30-dictation.md`. An agent cannot press the hotkey or speak.
+This task is run by the owner. The controller gives the owner these steps, collects the results, and records them in `docs/records/checks/2026-11-30-dictation.md`. An agent cannot press the hotkey or speak.
 
 - [ ] **Step 1: The controller builds and launches.** The owner should have done Task 9's certificate step first, so permissions survive rebuilds.
 
@@ -3496,10 +3496,10 @@ open "$(Tools/ci/build-app.sh)"
 | 9 | Offline | Turn Wi-Fi off and dictate into TextEdit. It works the same as before. Turn Wi-Fi back on. |
 | 10 | Long dictation | In toggle mode, talk for over 30 s with normal pauses. The text keeps refining, and the full text is inserted on stop. |
 
-- [ ] **Step 3: The controller records the results.** Write `docs/verification/2026-11-30-dictation.md`: the table with each row's result (pass/fail + note), the date, the macOS version (`sw_vers -productVersion`), and the commit (`git rev-parse --short HEAD`). Then:
+- [ ] **Step 3: The controller records the results.** Write `docs/records/checks/2026-11-30-dictation.md`: the table with each row's result (pass/fail + note), the date, the macOS version (`sw_vers -productVersion`), and the commit (`git rev-parse --short HEAD`). Then:
 
 ```bash
-git add docs/verification/2026-11-30-dictation.md
+git add docs/records/checks/2026-11-30-dictation.md
 git commit -m "docs: owner end-to-end dictation check"
 ```
 

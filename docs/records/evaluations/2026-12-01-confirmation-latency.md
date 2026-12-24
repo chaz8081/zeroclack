@@ -33,7 +33,7 @@ default is the app's value) on the owner's 25 recordings, replayed in real time,
 - **Recorded:** the fixtures as recorded. Each is one sentence or two, read without long pauses,
   so every split here is a split at a natural pause (a breath, a comma).
 - **Pause:** the same with 0.8 s of silence inserted at the quietest 80 ms of the middle third of
-  the speech (as in `punctuation-eval.md`), like a thinking pause mid-sentence.
+  the speech (as in `2026-12-01-punctuation.md`), like a thinking pause mid-sentence.
 - **Pause→confirm:** from the start of the inserted silence (where the speaker stopped) to the
   moment the segment that ends there is confirmed: how long the text before a pause stays gray.
   It includes Parakeet's transcription time. New field `pauseConfirm` in the results.
@@ -45,7 +45,7 @@ default is the app's value) on the owner's 25 recordings, replayed in real time,
 
 All runs on top of c5d5779 (with the new spike options; the app code was unchanged), pipeline B,
 25 recordings. The 0.3 row stands for 0.3, 0.35, 0.4 and 0.5 (same windows). False breaks are
-counted in the final text (rules + AI), as in `punctuation-eval.md`.
+counted in the final text (rules + AI), as in `2026-12-01-punctuation.md`.
 
 | Input | `minSilence` (s) | WER | Segments | Cut at the pause | Pause→confirm p50 / p90 (s) | Speech-end→final p50 / p90 (s) | False breaks (at seams) |
 |---|---|---|---|---|---|---|---|

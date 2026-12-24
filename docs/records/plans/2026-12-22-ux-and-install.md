@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 6, SwiftUI, AppKit, ServiceManagement (`SMAppService`), Swift Testing, XcodeGen, bash.
 
-**Spec:** `docs/superpowers/specs/2026-12-22-ux-and-install-design.md`
+**Spec:** `docs/records/specs/2026-12-22-ux-and-install.md`
 
 ---
 

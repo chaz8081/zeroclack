@@ -4,7 +4,7 @@
 - **macOS:** 27.2.1 (Apple Silicon, M4 Max)
 - **Commit:** 6cd3db4 on `dictation/core-slice`
 - **Build:** `Tools/ci/build-app.sh`, Release, signed with the owner's local self-signed identity ("zclack Local Signing")
-- **Checklist:** plan Task 15 (`docs/superpowers/plans/2026-11-30-zclack-dictation.md`)
+- **Checklist:** plan Task 15 (`docs/records/plans/2026-11-30-dictation.md`)
 
 | # | Check | Result | Notes |
 |---|---|---|---|

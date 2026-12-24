@@ -3,7 +3,7 @@
 - **Date:**
 - **macOS:**
 - **zclack version and build** (Settings → About):
-- **Design:** `docs/superpowers/specs/2026-12-22-ux-and-install-design.md`
+- **Design:** `docs/records/specs/2026-12-22-ux-and-install.md`
 
 Go from top to bottom. Each part leaves zclack ready for the next. Write "ok" or what you saw in the **Result** column.
 

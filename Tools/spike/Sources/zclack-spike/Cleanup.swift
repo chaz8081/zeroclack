@@ -11,7 +11,7 @@ struct CleanupSample: Codable {
 }
 
 /// `zclack-spike cleanup`: runs pass 3 over real transcripts and rambling samples, and prints a
-/// Markdown report (paste it into docs/cleanup/).
+/// Markdown report (paste it into docs/records/evaluations/).
 func cleanupEval(limit: Int?, useModel: Bool) async throws {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601  // ResultsWriter encodes dates as ISO 8601
