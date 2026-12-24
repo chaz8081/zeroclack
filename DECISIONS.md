@@ -478,3 +478,21 @@ The status is the one each entry records. The entry has the details.
 - **Privacy:** the app does not change. The runners get what is already on GitHub: the source, never the owner's recordings, which are not in the repository. The workflows have read-only access and no secrets, publish nothing, and use two actions, both by GitHub (MIT) and pinned to a commit. They download the speech models from Hugging Face and XcodeGen from Homebrew, as a developer's Mac does.
 - **Not chosen:** ShellCheck (GPL-3.0, against the project's license rule); SwiftLint (a new dependency where Xcode's tool will do); a status badge (it changes by itself, see `docs/assets/README.md`); signing or releasing from GitHub (the certificate stays on the owner's Mac).
 - **Consequences:** The repository became public on 2026-12-23, so runs on GitHub's standard runners cost nothing; in a private one, macOS runs use up the account's included minutes quickly. `run-all.sh` on the Mac stays the check that counts.
+
+## ADR-024: No words nobody said, and no lost sentences
+- **Date:** 2026-12-24
+- **Status:** Proposed (the owner asked for the three repairs; accepted when merged)
+- **Context:** A review found three ways the pasted text could differ from what was said, all reproduced with recordings (`docs/records/evaluations/2026-12-24-invented-and-lost-words.md`):
+  - **Invented words.** Speech without a pause is cut after 20 s, at the quietest place. When the speaker stopped soon after, the short rest was mostly silence, and Parakeet wrote "Yeah." or "Oh." for it.
+  - **Lost sentences.** When pass 2 hears speech again with what followed (ADR-020), Parakeet now and then leaves out a phrase, and the shorter text replaced the longer one. The coverage of the new text also removed Apple's copy.
+  - **Added words.** The check on the AI cleanup (`CleanupGuard`) let the model add one word, and one more for every five: "but it should." became "but it should be up."
+- **Decision:**
+  - **The rest after a forced cut** goes to pass 2 only when it is at least 1 s long. Until then Apple's words stay. If more speech follows, pass 2 hears the rest together with it.
+  - **A second hearing is checked.** Pass 2 also hears the new speech alone. When the text of both together lacks three or more words in one place that the two parts have, the texts of the parts are put together instead (`SecondHearing`).
+  - **The AI may replace a word, never add one.** Every new word in its answer must stand in for one that went; the words of a removed restart make no room. Otherwise the text of the rules is used.
+- **Not chosen:** judging the rest by its loudness (weaker in the review's test: some invented words stayed); comparing only the number of words (a lost sentence can be hidden by the new speech); keeping the first hearing and Apple's words after it (Apple's words are less accurate, and pass 2 can hear that part).
+- **Consequences:**
+  - Stopping takes about 0.03 s longer after a pause, for the extra hearing.
+  - One or two words lost in a second hearing are not noticed: that looks the same as a correction.
+  - Where the parts are put together, a wrong sentence break can stay at the pause.
+  - Real words in a rest shorter than 1 s come from Apple's pass.

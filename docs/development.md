@@ -157,7 +157,7 @@ Commands that replay speech need recordings. The owner's are not in the reposito
   xcrun swift run -c release --package-path Tools/spike zclack-spike pauses --set librispeech --rules-only --chain 5 --pause 0
   ```
 
-  The last line gives the word error rate (WER), which must not rise. It is 3.28% with 0.18.7. With 0.18.5 it was 5.98%, because words were lost in speech longer than 15 s; the same clips one at a time showed nothing ([evaluation](records/evaluations/2026-12-23-fluidaudio-0.18.7.md)).
+  The last line gives the word error rate (WER), which must not rise. It is 3.09% today. When 0.18.7 came it was 3.28%, and with 0.18.5 it was 5.98%, because words were lost in speech longer than 15 s; the same clips one at a time showed nothing ([evaluation](records/evaluations/2026-12-23-fluidaudio-0.18.7.md)). `zclack-spike endings` lists dictations that end with a word nobody said ([evaluation](records/evaluations/2026-12-24-invented-and-lost-words.md)).
 - **A new importable model** needs its fingerprints, an entry in `Tools/models/models.json`, a license row and the owner's approval: see "Adding a model later" in [ADR-016](../DECISIONS.md#adr-016-verified-model-import).
 - **Another entitlement, or another package product in the app,** fails the privacy checks until the allowed list in `check-privacy.sh` changes with it.
 - **What zclack stores, sends or asks permission for** is described in [PRIVACY.md](../PRIVACY.md). Change both together.
