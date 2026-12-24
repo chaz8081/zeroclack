@@ -15,6 +15,7 @@
   <a href="project.yml"><img src="docs/assets/badges/swift.svg" alt="Swift 6"></a>
   <a href="App/Zclack.entitlements"><img src="docs/assets/badges/network.svg" alt="Network entitlement: none"></a>
   <a href="PRIVACY.md#what-zclack-promises"><img src="docs/assets/badges/telemetry.svg" alt="Telemetry: none"></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License: Apache 2.0"></a>
   <a href="#status"><img src="docs/assets/badges/status.svg" alt="Status: early development"></a>
 </p>
 
@@ -88,4 +89,6 @@ zclack is in early development and made for personal use. Dictation, text cleanu
 
 ## Licensing
 
-zclack only uses dependencies and models under permissive licenses, plus owner-approved exceptions recorded in [DECISIONS.md](DECISIONS.md) (CC-BY-4.0 for the Parakeet weights). [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) lists them all, with sources and attribution. This repository has no license for zclack's own code.
+zclack's own code is under the [Apache License 2.0](LICENSE). The license does not cover the use of the zclack name and logo as trademarks.
+
+zclack only uses dependencies and models under permissive licenses, plus owner-approved exceptions recorded in [DECISIONS.md](DECISIONS.md) (CC-BY-4.0 for the Parakeet weights). [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) lists them all, with sources and attribution.

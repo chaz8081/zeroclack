@@ -97,6 +97,7 @@ let files = [
     "badges/swift.svg": badge("Swift", "6"),
     "badges/network.svg": badge("network entitlement", "none"),
     "badges/telemetry.svg": badge("telemetry", "none"),
+    "badges/license.svg": badge("license", "Apache 2.0"),
     "badges/status.svg": badge("status", "early development"),
 ]
 for (name, svg) in files {
