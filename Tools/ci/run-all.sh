@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs every test and check. Needs the owner's local models (see Tools/models/stage-models.sh); never uses the network.
 # Parts that don't depend on each other run at the same time; each part's output is printed whole.
-# Overrides, for test-run-all.sh: ZCLACK_CI (the folder with the other scripts), ZCLACK_SWIFT, ZCLACK_XCODEBUILD.
+# Overrides, for test-run-all.sh: ZCLACK_CI (the folder with the other scripts), ZCLACK_SWIFT, ZCLACK_XCODEBUILD,
+# ZCLACK_CORES (how many cores this machine has).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -13,10 +14,16 @@ OUT="$(mktemp -d /tmp/zclack-run-all.XXXXXX)"
 trap 'rm -rf "$OUT"' EXIT
 trap 'kill $(jobs -p) 2>/dev/null; exit 130' HUP INT TERM
 
-# Failure lines only (plus the summary): a passing test whose name contains "failed" stays quiet.
-FAILURES='Test run with|^error:|: error:|✘| failed after |Test Case .* failed \('
+# Failure lines only (plus the summary and "↳", the values a failure measured): a passing test whose name
+# contains "failed" stays quiet.
+FAILURES='Test run with|^error:|: error:|✘|↳ [a-z]| failed after |Test Case .* failed \('
 
-core() { $SWIFT test --package-path Packages/ZclackCore 2>&1 | grep -E "$FAILURES"; }
+# The core's tests follow deadlines in real time. All at once, they starve each other on a machine with few
+# cores (GitHub's has 3), so there they run one at a time: slower, but each one gets the time it expects.
+CORE_ORDER=--parallel
+[[ "${ZCLACK_CORES:-$(sysctl -n hw.ncpu)}" -ge 8 ]] || CORE_ORDER=--no-parallel
+
+core() { $SWIFT test "$CORE_ORDER" --package-path Packages/ZclackCore 2>&1 | grep -E "$FAILURES"; }
 engines() { $SWIFT test --package-path Packages/ZclackEngines --skip transcribesSmokeFixture 2>&1 | grep -E "$FAILURES"; }
 app_tests() {
   $XCODEBUILD -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' \

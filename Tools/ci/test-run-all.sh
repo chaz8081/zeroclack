@@ -43,4 +43,7 @@ test-checks.sh|Check self-test
 test-install.sh|Installer tests
 LIST
 check "a failed build stops the run" fails_build
+core_runs_with() { ZCLACK_CORES="$1" run && says "swift test $2 --package-path Packages/ZclackCore"; }
+check "the core tests run all at once on many cores" core_runs_with 8 --parallel
+check "the core tests run one at a time on few cores" core_runs_with 3 --no-parallel
 exit $FAIL
