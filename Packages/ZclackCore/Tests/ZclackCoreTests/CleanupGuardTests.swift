@@ -84,6 +84,25 @@ import Testing
         #expect(verdict("Thanks.", "Thanks so much for everything!") == .rejected("added words"))
     }
 
+    /// Apple Intelligence did the first two to real dictations (ADR-024).
+    @Test(arguments: [
+        ("It was slow over the weekend, but it should.", "It was slow over the weekend, but it should be up."),
+        ("Why should he not be as other men?", "Why should he not be as other men so?"),
+        ("Put the book on desk by the door.", "Put the book on the desk by the door."),
+        ("I want to, I want to say thanks to the team.", "I want to say many thanks to the team."),
+    ])
+    func rejectsWordsNobodySaid(before: String, after: String) {
+        #expect(verdict(before, after) == .rejected("added words"))
+    }
+
+    @Test(arguments: [
+        ("Send me a update by noon please.", "Send me an update by noon, please."),
+        ("We need twenty five chairs for the room.", "We need 25 chairs for the room."),
+    ])
+    func acceptsACorrectedWord(before: String, after: String) {
+        #expect(verdict(before, after) == .accepted)
+    }
+
     @Test func rejectsNumbersThatLoseTheirPunctuationOrSign() {
         #expect(verdict("It costs 3.5 dollars today.", "It costs 35 dollars today.") == .rejected("numbers changed"))
         #expect(verdict("The low was -5 degrees today.", "The low was 5 degrees today.") == .rejected("numbers changed"))
@@ -145,7 +164,7 @@ import Testing
         #expect(verdict("Done.\nSecond, we ship it to the team.", "Done.\nWe ship it to the team.") == .accepted)
         // Changed or added, an opener ordinal still counts.
         #expect(verdict("First, we test the build today.", "Second, we test the build today.") == .rejected("numbers changed"))
-        #expect(verdict("We test the build today.", "Third, we test the build today.") == .rejected("numbers changed"))
+        #expect(verdict("We test the build today.", "Third, we test the build today.") == .rejected("added words"))
         // Anywhere else, an ordinal is a number.
         #expect(verdict("It is due the third of May.", "It is due the fourth of May.") == .rejected("numbers changed"))
         #expect(verdict("Then third, we ship it today.", "Then we ship it today.") == .rejected("numbers changed"))

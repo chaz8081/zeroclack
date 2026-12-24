@@ -511,7 +511,7 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
 
     @Test func rulesApplyAtOnceAndTheModelRefinesLater() async throws {
         // The model takes 1 s; the rules text must show well before that, even on a loaded machine.
-        let model = ScriptedCleaner(delay: .seconds(1)) { $0.replacingOccurrences(of: "go.", with: "go now.") }
+        let model = ScriptedCleaner(delay: .seconds(1)) { $0.replacingOccurrences(of: "go.", with: "leave.") }
         let session = session()
         session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we should go.", 0, 1)]),
                       cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(2)))
@@ -519,9 +519,9 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         capture.send()
         #expect(await eventually { session.snapshot.text == "So we should go." })
         #expect(ContinuousClock.now - sent < .milliseconds(800)) // did not wait for the model
-        #expect(await eventually { session.snapshot.text == "So we should go now." })
+        #expect(await eventually { session.snapshot.text == "So we should leave." })
         let result = try #require(await session.stop())
-        #expect(result.text == "So we should go now.")
+        #expect(result.text == "So we should leave.")
     }
 
     private static let longSegment =

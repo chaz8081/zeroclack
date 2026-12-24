@@ -14,7 +14,6 @@ public enum CleanupGuard {
         let before = words(NumberNormalizer.normalize(original, style: .values))
         let after = words(NumberNormalizer.normalize(candidate, style: .values))
         if after.isEmpty, !before.isEmpty { return .rejected("empty output") }
-        if Double(after.count) > Double(before.count) * 1.2 + 1 { return .rejected("added words") }
         if lineBreaks(original) != lineBreaks(candidate) { return .rejected("line breaks changed") }
         // Removing restarts ("I want to, I want to say…") is what the cleanup is for, so it does
         // not count as a change: the ratio is the smaller of the one against the true original
@@ -22,6 +21,10 @@ public enum CleanupGuard {
         // uses the true original.
         let afterNormalized = after.map(\.normalized)
         let collapsed = collapsingRestarts(before)
+        // Every new word must stand in for one that went ("a update" → "an update"): anything
+        // more is a word nobody said (ADR-024). The words of a removed restart make no room.
+        let added = countMissing(from: before.map(\.normalized), of: afterNormalized)
+        if added > countMissing(from: afterNormalized, of: collapsed.map(\.normalized)) { return .rejected("added words") }
         let ratio = min(
             Double(editDistance(before.map(\.normalized), afterNormalized)) / Double(max(1, before.count)),
             Double(editDistance(collapsed.map(\.normalized), afterNormalized)) / Double(max(1, collapsed.count)))
@@ -44,6 +47,17 @@ public enum CleanupGuard {
             return .rejected("name added: \(name.raw)")
         }
         return .accepted
+    }
+
+    /// How many of `words` are not in `others`, each word of `others` counting once.
+    private static func countMissing(from others: [String], of words: [String]) -> Int {
+        var left: [String: Int] = [:]
+        for word in others { left[word, default: 0] += 1 }
+        return words.count { word in
+            guard let count = left[word], count > 0 else { return true }
+            left[word] = count - 1
+            return false
+        }
     }
 
     struct Word {
