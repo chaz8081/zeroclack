@@ -15,6 +15,7 @@ These describe zclack as it is now. Correct them when zclack changes.
 | [Architecture](architecture.md) | Developers | How is zclack built, what depends on what, and why? |
 | [Development](development.md) | Developers | How do I build, test and measure it? |
 | [Decisions](../DECISIONS.md) | Developers, owner | What was decided, when, and for which reasons? New entries are added; old ones stay. |
+| [Brand assets](assets/README.md) | Developers | Which logo, colors, badges and screens are there, and how are they redrawn? |
 | [Backlog](backlog.md) | Owner | What is next, and what waits for a decision? |
 | [Open hand checks](verification/open-checks.md) | Owner | What can only a person check, and is still open? |
 | [Check list: install, setup, panel, menu and Settings](verification/2026-12-22-ux-and-install.md) | Owner | The first list to work through. Its results are still to be filled in. |
