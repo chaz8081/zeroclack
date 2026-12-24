@@ -514,7 +514,7 @@ after:  Samples: 46 (5 said across pauses, 10 segments). Model calls: 51.
 ```
 
 - The other 41 samples (d01–d25, r01–r16) are identical before and after. Their source counts
-  (model edited 10, unchanged 30, rules 1) match the seam-fix run in `punctuation-eval.md`; r14
+  (model edited 10, unchanged 30, rules 1) match the seam-fix run in `2026-12-01-punctuation.md`; r14
   still times out.
 - After the review fixes (e06db9a: answers to questions, the unfinished-fragment check, quotes,
   capitals, chains) a re-run gives the same 46 outputs (latency p50 415 ms, p90 509 ms, max

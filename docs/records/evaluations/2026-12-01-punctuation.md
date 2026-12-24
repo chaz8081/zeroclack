@@ -3,7 +3,7 @@
 - Date: 2026-12-01
 - macOS: 27.2.1 (Apple Silicon, M4 Max), Apple Intelligence available (on-device model)
 - Base: `main` at 109f952 (text cleanup, ADR-010)
-- Why: the owner's check (`docs/verification/2026-12-01-cleanup.md`) found punctuation
+- Why: the owner's check (`docs/records/checks/2026-12-01-text-cleanup.md`) found punctuation
   "serviceable, but could use a little work". This report measures where it goes wrong.
 
 ## How it is measured
@@ -199,7 +199,7 @@ like the app. "B (pass 2)" is unchanged by design (the rule is part of the clean
 
 `zclack-spike cleanup` (release build), 41 samples: model (edited) 10, model (unchanged) 30,
 rules 1 (r14 timed out, as before). Latency p50 439 ms, p90 511 ms, max 1,382 ms. Every output
-equals the last recorded run ("After final review fixes" in `2026-11-30-eval.md`): restarts and
+equals the last recorded run ("After final review fixes" in `2026-12-01-text-cleanup.md`): restarts and
 adversarial samples unchanged. The fix does not touch the per-segment cleanup or the guard, so
 this is the expected result.
 

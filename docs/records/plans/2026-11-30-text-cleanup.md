@@ -20,7 +20,7 @@
 
 **Tech Stack:** Swift 6 (strict concurrency), Swift Testing, Apple FoundationModels (macOS 26+ SDK 27.2: `LanguageModelSession`, `GenerationOptions(samplingMode:)`), NSRegularExpression, SwiftUI/AppKit, XcodeGen, bash CI scripts.
 
-**Spec:** `docs/superpowers/specs/2026-11-29-zclack-design.md` §3.2 (`TextCleaner`), §3.3 (800 ms budget, never blocks passes 1–2), §4.3 (cleanup contract), §6.2 (tests). Builds on ADR-008 and ADR-009.
+**Spec:** `docs/records/specs/2026-11-29-app-design.md` §3.2 (`TextCleaner`), §3.3 (800 ms budget, never blocks passes 1–2), §4.3 (cleanup contract), §6.2 (tests). Builds on ADR-008 and ADR-009.
 
 ---
 
@@ -85,7 +85,7 @@
 | `App/Sources/Dictation/{EngineHub,AppModel}.swift`, `App/Sources/MenuContent.swift`, `App/Sources/Setup/SetupView.swift`, `App/Sources/Panel/TranscriptView.swift` (modify) | Availability, settings, wiring, UI |
 | `Tools/spike/Sources/zclack-spike/Cleanup.swift`, `Tools/spike/Package.swift`, `Tools/spike/Sources/zclack-spike/main.swift` (modify) | `zclack-spike cleanup` evaluation |
 | `Tests/fixtures/cleanup/rambling.json` | Rambling samples for evaluation |
-| `docs/cleanup/2026-11-30-eval.md` | Evaluation results |
+| `docs/records/evaluations/2026-12-01-text-cleanup.md` | Evaluation results |
 | `DECISIONS.md`, `PRIVACY.md`, `README.md`, `THIRD_PARTY_LICENSES.md`, spec (modify) | ADR-010 and docs |
 
 ---
@@ -1438,7 +1438,7 @@ For each one it prints the raw text, the rules output, the AI output and the gua
 **Files:**
 - Create: `Tests/fixtures/cleanup/rambling.json`, `Tools/spike/Sources/zclack-spike/Cleanup.swift`
 - Modify: `Tools/spike/Package.swift`, `Tools/spike/Sources/zclack-spike/main.swift`, `Tools/spike/Sources/zclack-spike/Paths.swift` (a `SpikeError` case)
-- Create: `docs/cleanup/2026-11-30-eval.md`
+- Create: `docs/records/evaluations/2026-12-01-text-cleanup.md`
 
 - [ ] **Step 1: Write the samples** to `Tests/fixtures/cleanup/rambling.json`:
 
@@ -1472,7 +1472,7 @@ struct CleanupSample: Codable {
 }
 
 /// `zclack-spike cleanup`: runs pass 3 over real transcripts and rambling samples, and prints a
-/// Markdown report (paste it into docs/cleanup/).
+/// Markdown report (paste it into docs/records/evaluations/).
 func cleanupEval(limit: Int?, useModel: Bool) async throws {
     let run = try JSONDecoder().decode(
         RunResult.self, from: Data(contentsOf: Paths.results.appending(path: "B__dictation.json")))
@@ -1529,7 +1529,7 @@ xcrun swift run --package-path Tools/spike -c release zclack-spike cleanup > /tm
 ```
 
   - If Apple Intelligence is unavailable, run with `--rules-only` instead and say so in the report.
-  - Write `docs/cleanup/2026-11-30-eval.md` with: the date, the macOS version, the commit, AI available yes/no, the full table, the summary lines, and a short "Findings" section. The findings cover:
+  - Write `docs/records/evaluations/2026-12-01-text-cleanup.md` with: the date, the macOS version, the commit, AI available yes/no, the full table, the summary lines, and a short "Findings" section. The findings cover:
     - whether the AI output reads well;
     - which samples the guard rejected, and whether each rejection was right;
     - p90 latency against the 800 ms budget;
@@ -1539,7 +1539,7 @@ xcrun swift run --package-path Tools/spike -c release zclack-spike cleanup > /tm
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Tests/fixtures/cleanup/rambling.json Tools/spike/Package.swift Tools/spike/Sources/zclack-spike/Cleanup.swift Tools/spike/Sources/zclack-spike/main.swift Tools/spike/Sources/zclack-spike/Paths.swift docs/cleanup/2026-11-30-eval.md
+git add Tests/fixtures/cleanup/rambling.json Tools/spike/Package.swift Tools/spike/Sources/zclack-spike/Cleanup.swift Tools/spike/Sources/zclack-spike/main.swift Tools/spike/Sources/zclack-spike/Paths.swift docs/records/evaluations/2026-12-01-text-cleanup.md
 git commit -m "test(spike): cleanup evaluation over real transcripts and rambling samples"
 ```
 
@@ -1548,7 +1548,7 @@ git commit -m "test(spike): cleanup evaluation over real transcripts and ramblin
 ### Task 9: Docs and ADR-010
 
 **Files:**
-- Modify: `DECISIONS.md`, `PRIVACY.md`, `README.md`, `THIRD_PARTY_LICENSES.md`, `docs/superpowers/specs/2026-11-29-zclack-design.md`
+- Modify: `DECISIONS.md`, `PRIVACY.md`, `README.md`, `THIRD_PARTY_LICENSES.md`, `docs/records/specs/2026-11-29-app-design.md`
 
 Verify every claim against the code before writing it.
 
@@ -1594,7 +1594,7 @@ Verify every claim against the code before writing it.
 - [ ] **Step 6: Verify and commit.** Run `ZCLACK_SIGN_IDENTITY="zclack Local Signing" Tools/ci/run-all.sh`. Expected: `All checks passed.`
 
 ```bash
-git add DECISIONS.md PRIVACY.md README.md THIRD_PARTY_LICENSES.md docs/superpowers/specs/2026-11-29-zclack-design.md
+git add DECISIONS.md PRIVACY.md README.md THIRD_PARTY_LICENSES.md docs/records/specs/2026-11-29-app-design.md
 git commit -m "docs: text cleanup (ADR-010), privacy and README updates"
 ```
 

@@ -49,7 +49,7 @@ A web search limited to apple.com also returned the PLA news post (https://devel
 | AUR 15: IP, publicity, privacy of others | Text stays on the Mac (PRIVACY.md); the sandbox has no network entitlement; Private Cloud Compute never used. | Compliant |
 | AUR 18-19: Apple training data | zclack never asks for or surfaces training data. Prompt is fixed. | Compliant |
 | AUR 20: watermarks and content credentials | Plain text; none handled. | Compliant (not applicable) |
-| PLA 3.2: do not train or improve another AI model with Apple model output | Output is inserted as text. Not used for training. The eval corpus in `docs/cleanup/` is used only to measure; no model is trained or tuned from model output. No Adapter is used. | Compliant. Keep it so: never feed cleanup output into a fine-tune. |
+| PLA 3.2: do not train or improve another AI model with Apple model output | Output is inserted as text. Not used for training. The eval corpus in `docs/records/evaluations/` is used only to measure; no model is trained or tuned from model output. No Adapter is used. | Compliant. Keep it so: never feed cleanup output into a fine-tune. |
 | PLA 3.2: rights to the input | Input is the user's own speech. Developer test inputs are the owner's phrases or public test data. | Compliant |
 | Attribution or disclosure duty | None found in the AUR or PLA text read. | Compliant (none required) |
 | Effective date or version of the AUR | Not shown on the page. | Unclear (cannot be pinned; recheck at release) |

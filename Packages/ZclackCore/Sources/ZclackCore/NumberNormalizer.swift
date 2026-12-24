@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pass 3, spoken numbers written as digits (spec §4.3, ADR-011, design
-/// `docs/superpowers/specs/2026-12-01-spoken-numbers-design.md`). Plain code over word tokens,
+/// `docs/records/specs/2026-12-01-spoken-numbers.md`). Plain code over word tokens,
 /// no regex over number phrases: each form looks ahead a bounded number of tokens and the scan
 /// never steps back, so the work grows in step with the text. The output is a fixed point:
 /// digits never match again, and every output form is left alone.
