@@ -21,7 +21,9 @@ public protocol DictationRecognizer: Sendable {
 /// refining. Pass 2 never blocks pass 1.
 ///
 /// After a pause, pass 2 hears the speech before it again together with the new speech, up to
-/// `joinLimit` seconds in all, and the result replaces the earlier segment (ADR-020).
+/// `joinLimit` seconds in all, and the result replaces the earlier segment (ADR-020). It also
+/// hears the new speech alone: when the result lacks a phrase that the two parts have, their texts
+/// are put together instead (ADR-024).
 public struct DictationPipeline: DictationRecognizer {
     public struct Refinement: Sendable {
         public let detector: any UtteranceDetector
@@ -76,17 +78,23 @@ public struct DictationPipeline: DictationRecognizer {
                 try await pass1.runTimed(audio: pass1Audio) { emit(.pass1($0)) }
             }
             group.addTask {
+                // The text and index of the job before, when pass 2 heard words in it.
+                var latest: (index: Int, text: String)?
                 for await job in jobs {
                     guard !job.samples.isEmpty else { continue }
-                    let text: String
-                    do {
-                        text = try await refinement.pass2.transcribe(samples: job.samples)
-                    } catch let error where !(error is CancellationError) {
-                        continue // keep this segment's pass-1 words
+                    let before = latest?.index == job.index ? latest?.text : nil
+                    latest = nil
+                    // No text: keep this segment's pass-1 words.
+                    guard var text = try await Self.words(in: job.samples, pass2: refinement.pass2) else { continue }
+                    if let before, let new = job.newSamples {
+                        let alone = try await Self.words(in: new, pass2: refinement.pass2)
+                        if !SecondHearing.keepsTheWords(of: [before, alone ?? ""], in: text) {
+                            // The earlier segment stays, with the pass-1 words after it.
+                            guard let alone else { continue }
+                            text = before + " " + alone
+                        }
                     }
-                    // No words (Parakeet returns "" below its 0.3 s minimum): an empty segment
-                    // would delete the pass-1 words it covers, so keep them instead.
-                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                    latest = (job.index, text)
                     emit(.pass2(ConfirmedSegment(index: job.index, text: text, coverage: job.coverage)))
                 }
             }
@@ -122,6 +130,17 @@ public struct DictationPipeline: DictationRecognizer {
             }
             // First error exits the body, which cancels the sibling tasks.
             for try await _ in group {}
+        }
+    }
+
+    /// Pass 2's text; nil when it failed or heard no words (Parakeet returns "" below its 0.3 s
+    /// minimum): an empty segment would delete the pass-1 words it covers.
+    private static func words(in samples: [Float], pass2: any SegmentRecognizer) async throws -> String? {
+        do {
+            let text = try await pass2.transcribe(samples: samples)
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        } catch let error where !(error is CancellationError) {
+            return nil
         }
     }
 }

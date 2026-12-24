@@ -66,6 +66,16 @@ private struct Silent: SegmentRecognizer {
     func transcribe(samples: [Float]) async throws -> String { text }
 }
 
+/// Answers with `texts` by how many samples it hears.
+private struct ByLength: SegmentRecognizer {
+    let texts: [Int: String]
+    func prepare() async throws {}
+    func transcribe(samples: [Float]) async throws -> String {
+        guard let text = texts[samples.count] else { throw ScriptedFailure() }
+        return text
+    }
+}
+
 private final class Collected: Sendable {
     private let events = Mutex<[TranscriptEvent]>([])
     func add(_ event: TranscriptEvent) { events.withLock { $0.append(event) } }
@@ -124,6 +134,43 @@ private final class Collected: Sendable {
         #expect(out.segments.map(\.index) == [0])
         let coverage = try #require(out.segments.first?.coverage)
         #expect(coverage.start == 0 && abs(coverage.end - 0.9) < 1e-9)
+    }
+
+    // Two utterances: 0–0.4 s alone is 6 400 samples, 0.5–1 s alone 8 000, both together 14 400.
+    private func hearAgain(together: String, alone: String?) async throws -> [ConfirmedSegment] {
+        let detector = Script([
+            0: [.speechStart(0)], 4_800: [.speechEnd(0.3)],
+            9_600: [.speechStart(0.6)], 14_400: [.speechEnd(0.9)],
+        ])
+        var texts = [6_400: "We'll be quite comfortable here, I told Conseil.", 14_400: together]
+        texts[8_000] = alone
+        let pipeline = DictationPipeline(
+            pass1: ChunkWords(), refinement: .init(detector: detector, pass2: ByLength(texts: texts)), padding: 0.1)
+        return try await run(pipeline, samples: Array(repeating: 0, count: 16_000)).segments
+    }
+
+    @Test func aSecondHearingThatKeepsTheWordsReplacesTheFirst() async throws {
+        let together = "We'll be quite comfortable here, I told Conseil, guided by you."
+        let segments = try await hearAgain(together: together, alone: "Guided by you.")
+        #expect(segments.map(\.index) == [0, 0])
+        #expect(segments.last?.text == together)
+    }
+
+    @Test(arguments: [
+        "We'll be quite comfortable. Guided by you.", // loses the end of the first
+        "We'll be quite comfortable here, I told Conseil.", // loses the second
+        "Guided by you.", // loses the first
+    ])
+    func aSecondHearingThatLosesWordsDoesNotDeleteThem(together: String) async throws {
+        let segments = try await hearAgain(together: together, alone: "Guided by you.")
+        #expect(segments.map(\.index) == [0, 0])
+        #expect(segments.last?.text == "We'll be quite comfortable here, I told Conseil. Guided by you.")
+        #expect(segments.last?.coverage.start == 0)
+    }
+
+    @Test func whenTheNewSpeechCannotBeHeardAloneTheFirstHearingStays() async throws {
+        let segments = try await hearAgain(together: "We'll be quite comfortable.", alone: nil)
+        #expect(segments.map(\.text) == ["We'll be quite comfortable here, I told Conseil."])
     }
 
     @Test(arguments: ["", " \n "])

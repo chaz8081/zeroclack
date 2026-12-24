@@ -123,19 +123,50 @@ import Testing
         #expect(cutter.finish(buffer: buffer) == nil)
     }
 
-    @Test func speechEndJustAfterAForcedCutStillClosesTheTail() throws {
+    /// Parakeet writes "Yeah." for a rest of near silence (ADR-024). Pass 1's words stay instead.
+    @Test(arguments: [0.05, 0.3, 0.9])
+    func aShortRestAfterAForcedCutIsNotSentToPass2(length: Double) throws {
         var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
         let buffer = tone(seconds: 21, quiet: 17.0...17.1)
         _ = cutter.handle(.speechStart(0), buffer: buffer)
         let cutJob = cutter.forceCutIfNeeded(buffer: buffer)
         let cut = try #require(cutJob).coverage.end
-        let tailJob = cutter.handle(.speechEnd(cut + 0.05), buffer: buffer)
-        let tail = try #require(tailJob)
-        #expect(tail.index == 1)
-        #expect(tail.span == TimeSpan(start: cut, end: cut + 0.05))
-        #expect(tail.coverage.start == cut)
-        #expect(abs(tail.coverage.end - (cut + 0.25)) < 1e-9)
+        #expect(cutter.handle(.speechEnd(cut + length), buffer: buffer) == nil)
         #expect(!cutter.isOpen)
+    }
+
+    @Test func aLongerRestAfterAForcedCutIsSentToPass2() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        let buffer = tone(seconds: 21, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        let cutJob = cutter.forceCutIfNeeded(buffer: buffer)
+        let cut = try #require(cutJob).coverage.end
+        let restJob = cutter.handle(.speechEnd(cut + 1.1), buffer: buffer)
+        let rest = try #require(restJob)
+        #expect(rest.span == TimeSpan(start: cut, end: cut + 1.1))
+        #expect(rest.coverage.start == cut)
+        #expect(abs(rest.coverage.end - (cut + 1.3)) < 1e-9)
+    }
+
+    @Test func aShortRestIsHeardWithTheSpeechThatFollowsIt() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20, joinLimit: 15)
+        let buffer = tone(seconds: 25, quiet: 17.0...17.1)
+        _ = cutter.handle(.speechStart(0), buffer: buffer)
+        let cutJob = cutter.forceCutIfNeeded(buffer: buffer)
+        let cut = try #require(cutJob).coverage.end
+        #expect(cutter.handle(.speechEnd(cut + 0.5), buffer: buffer) == nil)
+        _ = cutter.handle(.speechStart(20), buffer: buffer)
+        let nextJob = cutter.handle(.speechEnd(22), buffer: buffer)
+        let next = try #require(nextJob)
+        #expect(next.coverage.start == cut)
+        #expect(abs(next.coverage.end - 22.2) < 1e-9)
+    }
+
+    @Test func aShortUtteranceOfItsOwnIsStillSentToPass2() throws {
+        var cutter = SegmentCutter(padding: 0.2, maxDuration: 20)
+        let buffer = tone(seconds: 5)
+        _ = cutter.handle(.speechStart(1), buffer: buffer)
+        #expect(cutter.handle(.speechEnd(1.4), buffer: buffer) != nil)
     }
 
     @Test func coverageNeverRunsBackwards() throws {
