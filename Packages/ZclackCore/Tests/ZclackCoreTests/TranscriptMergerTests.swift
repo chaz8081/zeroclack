@@ -337,10 +337,8 @@ extension TranscriptMergerTests {
             merger.apply(.pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: start + 1))))
         }
         _ = merger.snapshot
-        let clock = ContinuousClock()
-        let start = clock.now
-        let text = merger.snapshot.text
-        let elapsed = clock.now - start
+        var text = ""
+        let elapsed = fastestRun { text = merger.snapshot.text }
         #expect(elapsed < .milliseconds(100), "took \(elapsed)")
         #expect(text.components(separatedBy: "today, and the tests").count == 151)
     }
@@ -353,10 +351,8 @@ extension TranscriptMergerTests {
         }
         #expect(merger.snapshot.text.components(separatedBy: "today. We should ship").count == 301)
         // Later snapshots (one per transcript event) reuse the drop decisions.
-        let clock = ContinuousClock()
-        let start = clock.now
-        let text = merger.snapshot.text
-        let elapsed = clock.now - start
+        var text = ""
+        let elapsed = fastestRun { text = merger.snapshot.text }
         // About 7 ms in a debug build and 3 ms in release on an M4 Max.
         #expect(elapsed < .milliseconds(50), "took \(elapsed)")
         #expect(!text.contains("We should. We should"))

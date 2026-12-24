@@ -798,7 +798,7 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         let clock = ContinuousClock()
         let start = clock.now
         let result = try #require(await session.stop())
-        #expect(clock.now - start < .milliseconds(50))
+        #expect(clock.now - start < .milliseconds(400)) // waiting for cleanup would take 800 ms
         #expect(result.text == "Hi there.")
     }
 

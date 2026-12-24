@@ -23,18 +23,11 @@ import Testing
         ]
     }
 
-    /// The fastest of 5 runs: other suites run in parallel, so one run can be slowed by load,
-    /// while backtracking makes every run slow.
-    private static func time(_ work: () -> Void) -> Duration {
-        let clock = ContinuousClock()
-        return (0..<5).map { _ in clock.measure(work) }.min()!
-    }
-
     @Test(arguments: cases)
     func longFillerRunsCleanQuickly(_ input: Case) {
         _ = RuleCleaner.clean("warm up, um, the regexes")
         var cleaned = ""
-        let elapsed = Self.time { cleaned = RuleCleaner.clean(input.text) }
+        let elapsed = fastestRun { cleaned = RuleCleaner.clean(input.text) }
         #expect(elapsed < .milliseconds(50), "took \(elapsed)")
         #expect(!cleaned.contains("um ") && !cleaned.contains("uh,") && !cleaned.contains("hmm"), "\(cleaned)")
     }
@@ -46,10 +39,10 @@ import Testing
         _ = RuleCleaner.clean("So yeah, warm up the regexes.")
         let run = Array(repeating: "so yeah, okay so, basically,", count: count).joined(separator: " ")
         var cleaned = ""
-        var elapsed = Self.time { cleaned = RuleCleaner.clean("Okay. " + run + " fine.") }
+        var elapsed = fastestRun { cleaned = RuleCleaner.clean("Okay. " + run + " fine.") }
         #expect(elapsed < .milliseconds(50), "took \(elapsed)")
         #expect(cleaned == "Okay. Fine.")
-        elapsed = Self.time { _ = RuleCleaner.clean("Okay. " + run + " ... " + run + " .") }
+        elapsed = fastestRun { _ = RuleCleaner.clean("Okay. " + run + " ... " + run + " .") }
         #expect(elapsed < .milliseconds(50), "took \(elapsed)")
     }
 
@@ -59,7 +52,7 @@ import Testing
         var text = ""
         while text.split(separator: " ").count < 2_000 { text += sentence }
         _ = RuleCleaner.clean(sentence)
-        let elapsed = Self.time { _ = RuleCleaner.clean(text) }
+        let elapsed = fastestRun { _ = RuleCleaner.clean(text) }
         #expect(elapsed < .milliseconds(100), "took \(elapsed)")
     }
 
@@ -73,7 +66,7 @@ import Testing
         var text = ""
         while text.split(separator: " ").count < 2_000 { text += unit }
         _ = RuleCleaner.clean(unit)
-        let elapsed = Self.time { _ = RuleCleaner.clean(text) }
+        let elapsed = fastestRun { _ = RuleCleaner.clean(text) }
         #expect(elapsed < .milliseconds(100), "took \(elapsed)")
     }
 }
