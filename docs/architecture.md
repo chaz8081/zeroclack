@@ -154,7 +154,7 @@ flowchart LR
 | Engine adapters | `Packages/ZclackEngines` | One package target per engine or library, so dropping one leaves nothing behind in the app. Third-party libraries are used here and nowhere else. |
 | Audio | `ZclackAudio` in `Packages/ZclackCore` | Microphone capture and audio files. No recognition. |
 | Core | `ZclackCore` in `Packages/ZclackCore` | The logic of all three passes and the roles the engines fill. No interface, no audio devices, no engines, no third-party code. This is why most of it is tested without a microphone, a model or a window. |
-| Developer tools | `Tools/spike`, and the targets `FluidModelDownload` and `WhisperKitEngine` | The evaluation tool runs the same core and adapters as the app. The code that can download a model lives here, outside the app. |
+| Developer tools | `Tools/spike`, and the targets `FluidModelDownload` and `WhisperKitEngine` | The evaluation tool runs the same core and adapters as the app. zclack's own code for downloading models lives here, outside the app. FluidAudio, which is in the app, brings a downloader of its own: zclack switches it off at launch, and the sandbox would block it anyway ([ADR-007](../DECISIONS.md#adr-007-fluidaudio-contains-model-download-networking-code)). |
 
 The package files (`Package.swift`) and `project.yml` set these directions. The privacy check fails if the app depends on any package product besides the five it needs, or if developer-only code reaches its release build. [Development](development.md#repository-layout) lists the folders.
 
