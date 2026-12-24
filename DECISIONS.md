@@ -29,12 +29,10 @@ The status is the one each entry records. The entry has the details.
 | [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003 |
 | [018](#adr-018-ux) | UX | 2026-12-22 | Accepted |
 | 019 | Joining dictations in a row (trial) | 2026-12-22 | Proposed, on the branch `poc/join-dictations` |
-| [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted for a branch |
-| [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted for a branch |
+| [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
+| [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 
 **ADR-019 is not in this file yet.** It is a trial on the branch `poc/join-dictations` ([backlog](docs/backlog.md), item 17) and arrives here if that branch is merged. To read it: `git show poc/join-dictations:DECISIONS.md`. Its number stays reserved.
-
-The code of ADR-020 and ADR-021 is in `main`. Their entries still have the status they were written with.
 
 ---
 
@@ -407,7 +405,7 @@ The code of ADR-020 and ADR-021 is in `main`. Their entries still have the statu
 
 ## ADR-020: Pass 2 hears the speech around a pause together
 - **Date:** 2026-12-23
-- **Status:** Accepted for a branch, 2026-12-23; the owner tries it before it goes into `main`. (ADR-019 is on the branch `poc/join-dictations`.)
+- **Status:** Accepted (owner, 2026-12-23), in `main`. The live check in `docs/verification/open-checks.md` is still open.
 - **Context:** The owner reported repeated words and wrong formatting after talking, pausing and talking again. Reproduced with the 25 recordings and a pause in the middle (`zclack-spike pauses`, results in `docs/records/evaluations/2026-12-23-pauses.md`). Three causes; only the second depends on timing:
   - **Words stretched over a pause.** Apple times words without gaps, so a word next to a pause gets all of it ("and", 4.14–6.36 s). The merge went by the word's midpoint. In a pause longer than about 0.8 s that falls between two pass-2 segments, so Apple's copy stayed next to Parakeet's: "4417. And And ask". The stray word also kept the seam rules (ADR-010, ADR-013) from working there.
   - **An unfinished result that outlived its final one.** Every word of an unfinished Apple result has the span of the whole result, which runs on into the pause. By midpoint, a sentence could count as later than its own final result, stay, and be pasted twice. Whether it happened depended on when Apple's last unfinished result came.
@@ -427,7 +425,7 @@ The code of ADR-020 and ADR-021 is in `main`. Their entries still have the statu
 
 ## ADR-021: A word said again after a pause is written once
 - **Date:** 2026-12-23
-- **Status:** Accepted for a branch; the owner tries it.
+- **Status:** Accepted (owner, 2026-12-23), in `main`. The live check in `docs/verification/open-checks.md` is still open.
 - **Context:** The owner reported a doubled word after saying a word, pausing and saying it again. Reproduced with 12 synthetic sentences and pauses of 1 and 2.5 s. This time both words were really spoken, so the merge (ADR-020) is right to keep them. ADR-013 drops only a restart that is a sentence of its own. Everything else was left to the model, which removed "the the", but not a noun after the false period that Parakeet writes at the pause ("restart the server. Server and check the logs."). With the model off, late or rejected, "the the" stayed too.
 - **Decision:** A rule, `RepeatedWords`, in the cleanup rules and between adjacent segments. It drops the second copy of 1 to 4 words, and the mark between the copies, when the repeat cannot be meant:
   - words that cannot end a sentence ("the", "my", "and", "it's"), also across a period;
