@@ -5,6 +5,7 @@ How to find your way in the source code, build zclack and check a change. To ins
 - [Repository layout](#repository-layout)
 - [Build and run](#build-and-run)
 - [Test and verify](#test-and-verify)
+- [On GitHub](#on-github)
 - [Measure](#measure)
 - [Make a change](#make-a-change)
 
@@ -23,6 +24,7 @@ How to find your way in the source code, build zclack and check a change. To ins
 | `Tools/models` | Model fingerprints and the script that stages models into the app |
 | `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
 | `Tools/axprobe` | Text-insertion probe (sandboxed vs not) |
+| `.github` | [Checks on GitHub](#on-github) and Dependabot |
 | `Tools/ci` | Tests and checks. `render-screens.sh` draws the app's screens into `build/screens` |
 | `Tests/fixtures` | Prompts and samples for tests and evaluations. The owner's voice recordings stay out of the repository |
 | `docs/` | Documentation: [the index](README.md) says what is where |
@@ -99,7 +101,8 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app and its source; see [below](#privacy-checks).
-- **License check** (`Tools/ci/check-licenses.sh`). Every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL, and every importable model in `Tools/models/models.json` has a row naming its license. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
+- **License check** (`Tools/ci/check-licenses.sh`). Every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL and version, and every importable model in `Tools/models/models.json` has a row naming its license. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
+- **Lint** (`Tools/ci/lint.sh`). The Swift rules in `.swift-format`, script syntax, stray whitespace, conflict markers, and the links between the Markdown files. It needs no build and takes a second. Layout findings are left out: the code is laid out by hand, so don't run the formatter over whole files.
 - **Check self-test** (`Tools/ci/test-checks.sh`). It plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 - **Installer tests** (`Tools/ci/test-install.sh`). They run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
 - **A test of `run-all.sh` itself** (`Tools/ci/test-run-all.sh`), with fakes: a failure in any part must fail the run.
@@ -119,6 +122,17 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 - **Clipboard:** every clipboard write in the source goes through the one function that keeps it on this Mac.
 - **History:** every history database in the source is set up with iCloud sync off.
 
+## On GitHub
+
+| Workflow | Runs | When |
+|---|---|---|
+| Lint (`.github/workflows/lint.yml`) | `Tools/ci/lint.sh` on Linux | Every pull request and every push to `main` |
+| Tests (`.github/workflows/tests.yml`) | `Tools/ci/run-all.sh` on macOS | The same, unless only documents changed |
+
+Both can also be started by hand on the repository's **Actions** page. While the repository is private, runs use up the account's included minutes, and macOS costs about ten times as much as Linux. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. Tests that need a microphone, Apple Intelligence or local recordings are skipped there, as they are on any Mac without them.
+
+Dependabot (`.github/dependabot.yml`) looks for new versions of the libraries and of the workflows' actions once a month and opens a pull request. Nothing is merged by itself. A pull request for a library fails the license check on purpose; see [Make a change](#make-a-change).
+
 ## Measure
 
 `Tools/spike` holds `zclack-spike`, the evaluation harness. It replays recordings through the same core and adapters as the app and reports accuracy, latency and punctuation. This lists its commands:
@@ -133,6 +147,7 @@ Commands that replay speech need recordings. The owner's are not in the reposito
 
 - **A license or privacy trade-off** needs an entry in [DECISIONS.md](../DECISIONS.md) and the owner's approval.
 - **A new dependency** needs a row in [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md); the license check fails without one.
+- **A new version of a dependency** (also from Dependabot) fails the license check until its row names that version. Look at the license of the new version and at its release notes first, for FluidAudio also at anything that touches the network (ADR-007). Then update the row and run `Tools/ci/run-all.sh`.
 - **A new importable model** needs its fingerprints, an entry in `Tools/models/models.json`, a license row and the owner's approval: see "Adding a model later" in [ADR-016](../DECISIONS.md#adr-016-verified-model-import).
 - **Another entitlement, or another package product in the app,** fails the privacy checks until the allowed list in `check-privacy.sh` changes with it.
 - **What zclack stores, sends or asks permission for** is described in [PRIVACY.md](../PRIVACY.md). Change both together.

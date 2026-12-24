@@ -188,9 +188,9 @@ The container is `~/Library/Containers/dev.zclack.app`. An update keeps it, and 
 | The models are the known ones | A list of fingerprints (SHA-256) | Every bundled file at build time, every imported file at import |
 | Copied text stays on this Mac | One function for all clipboard writes | A source check finds any other write |
 | History never syncs | iCloud is switched off for the database | A source check of every database setup |
-| Only approved code ships | The app's list of dependencies | The linked code, and a license entry for every library and importable model |
+| Only approved code ships | The app's list of dependencies | The linked code, and a license entry for every library, at its exact version, and every importable model |
 
-The checks run on the developer's Mac: `Tools/ci/run-all.sh` runs all of them, and `Tools/install.sh` runs the privacy checks before it installs anything. There is no hosted build service. A self-test plants violations and confirms that the checks catch them. See [Test and verify](development.md#test-and-verify).
+`Tools/ci/run-all.sh` runs all of them, on the developer's Mac and on GitHub's runners. `Tools/install.sh` runs the privacy checks before it installs anything, so what you install never depends on a hosted build. ([ADR-023](../DECISIONS.md#adr-023-checks-on-github-and-dependabot)) A self-test plants violations and confirms that the checks catch them. See [Test and verify](development.md#test-and-verify).
 
 ## Keeping the diagrams true
 
