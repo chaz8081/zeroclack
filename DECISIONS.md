@@ -2,6 +2,40 @@
 
 Short ADR-style log. Newest last. Every license or privacy trade-off gets an entry.
 
+The entries are a record: a later decision gets its own entry, and the earlier one only a new status or a dated note. For how zclack works today, read [docs/architecture.md](docs/architecture.md). "Spec" with a section number means [the design spec](docs/records/specs/2026-11-29-app-design.md).
+
+## Index
+
+The status is the one each entry records. The entry has the details.
+
+| ADR | Decision | Date | Status |
+|---|---|---|---|
+| [001](#adr-001-primary-use-case-is-dictation-into-other-apps) | Primary use case is dictation into other apps | 2026-11-29 | Accepted |
+| [002](#adr-002-insert-final-text-once-on-stop) | Insert final text once, on stop | 2026-11-29 | Accepted |
+| [003](#adr-003-distribute-directly-developer-id--notarization) | Distribute directly (Developer ID + notarization) | 2026-11-29 | Accepted. Sandbox question resolved by ADR-008, timing amended by ADR-017 |
+| [004](#adr-004-bundle-one-model-allow-user-import-no-network-entitlement) | Bundle one model, allow user import; no network entitlement | 2026-11-29 | Accepted |
+| [005](#adr-005-approve-cc-by-40-for-nvidia-parakeet-tdt-06b-v3-weights) | Approve CC-BY-4.0 for NVIDIA Parakeet TDT 0.6B v3 weights | 2026-11-29 | Accepted |
+| [006](#adr-006-exclude-nvidia-nemotron-streaming-weights-pending-review) | Exclude NVIDIA Nemotron streaming weights pending review | 2026-11-29 | Accepted |
+| [007](#adr-007-fluidaudio-contains-model-download-networking-code) | FluidAudio contains model-download networking code | 2026-11-29 | Resolved by ADR-008 |
+| [008](#adr-008-speech-stack-chosen-from-spike) | Speech stack chosen from spike | 2026-11-29 | Accepted |
+| [009](#adr-009-dictation-core-slice) | Dictation core slice | 2026-11-30 | Accepted. Parts superseded by ADR-018 |
+| [010](#adr-010-text-cleanup-pass-3) | Text cleanup (pass 3) | 2026-11-30 | Accepted. Parts superseded by ADR-018 |
+| [011](#adr-011-spoken-numbers-as-digits) | Spoken numbers as digits | 2026-12-01 | Accepted |
+| [012](#adr-012-audio-capture-robustness) | Audio capture robustness | 2026-12-01 | Accepted, owner to confirm |
+| [013](#adr-013-confirmation-latency-and-cross-pause-restarts) | Confirmation latency and cross-pause restarts | 2026-12-02 | Accepted by the agent, owner away |
+| [014](#adr-014-settings-window-and-configurable-hotkey) | Settings window and configurable hotkey | 2026-12-02 | Accepted, owner to confirm. Parts superseded by ADR-018 |
+| [015](#adr-015-opt-in-local-history) | Opt-in local history | 2026-12-02 | Accepted, owner to confirm |
+| [016](#adr-016-verified-model-import) | Verified model import | 2026-12-02 | Accepted. Its place in Settings superseded by ADR-018 |
+| [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003 |
+| [018](#adr-018-ux) | UX | 2026-12-22 | Accepted |
+| 019 | Joining dictations in a row (trial) | 2026-12-22 | Proposed, on the branch `poc/join-dictations` |
+| [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted for a branch |
+| [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted for a branch |
+
+**ADR-019 is not in this file yet.** It is a trial on the branch `poc/join-dictations` ([backlog](docs/backlog.md), item 17) and arrives here if that branch is merged. To read it: `git show poc/join-dictations:DECISIONS.md`. Its number stays reserved.
+
+The code of ADR-020 and ADR-021 is in `main`. Their entries still have the status they were written with.
+
 ---
 
 ## ADR-001: Primary use case is dictation into other apps
@@ -372,7 +406,7 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
 - **Consequences:** Existing installs have no `setupFinished` record, so setup is shown once after updating.
 
 ## ADR-020: Pass 2 hears the speech around a pause together
-
+- **Date:** 2026-12-23
 - **Status:** Accepted for a branch, 2026-12-23; the owner tries it before it goes into `main`. (ADR-019 is on the branch `poc/join-dictations`.)
 - **Context:** The owner reported repeated words and wrong formatting after talking, pausing and talking again. Reproduced with the 25 recordings and a pause in the middle (`zclack-spike pauses`, results in `docs/records/evaluations/2026-12-23-pauses.md`). Three causes; only the second depends on timing:
   - **Words stretched over a pause.** Apple times words without gaps, so a word next to a pause gets all of it ("and", 4.14–6.36 s). The merge went by the word's midpoint. In a pause longer than about 0.8 s that falls between two pass-2 segments, so Apple's copy stayed next to Parakeet's: "4417. And And ask". The stray word also kept the seam rules (ADR-010, ADR-013) from working there.
@@ -392,7 +426,6 @@ Short ADR-style log. Newest last. Every license or privacy trade-off gets an ent
   - A number split by a pause can be read as one number ("twenty… five" as "20.5"; before, "20. Five.").
 
 ## ADR-021: A word said again after a pause is written once
-
 - **Date:** 2026-12-23
 - **Status:** Accepted for a branch; the owner tries it.
 - **Context:** The owner reported a doubled word after saying a word, pausing and saying it again. Reproduced with 12 synthetic sentences and pauses of 1 and 2.5 s. This time both words were really spoken, so the merge (ADR-020) is right to keep them. ADR-013 drops only a restart that is a sentence of its own. Everything else was left to the model, which removed "the the", but not a noun after the false period that Parakeet writes at the pause ("restart the server. Server and check the logs."). With the model off, late or rejected, "the the" stayed too.
