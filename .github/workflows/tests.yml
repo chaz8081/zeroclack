@@ -1,5 +1,5 @@
 # Builds the app and runs every test and check (Tools/ci/run-all.sh), as on the developer's Mac.
-# Not for changes to documents only: macOS runners use up the included minutes quickly.
+# Not for changes to documents only: a run takes long, and there can be a queue for the Mac.
 # PRIVACY.md and THIRD_PARTY_LICENSES.md do count, because they are part of the app.
 name: Tests
 

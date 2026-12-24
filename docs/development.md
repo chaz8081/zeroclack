@@ -97,7 +97,7 @@ To run only the app tests (they build into `build/TestDerivedData.noindex`, away
 xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData.noindex test
 ```
 
-`run-all.sh` builds the Release app once, then tests the core on its own, because those tests follow deadlines in real time. Then it runs the rest at the same time:
+`run-all.sh` builds the Release app once, then tests the core on its own, because those tests follow deadlines in real time. On a Mac with fewer than 8 cores, such as GitHub's, it also runs them one at a time. Then it runs the rest at the same time:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app and its source; see [below](#privacy-checks).
@@ -129,7 +129,7 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 | Lint (`.github/workflows/lint.yml`) | `Tools/ci/lint.sh` on Linux | Every pull request and every push to `main` |
 | Tests (`.github/workflows/tests.yml`) | `Tools/ci/run-all.sh` on macOS | The same, unless only documents changed |
 
-Both can also be started by hand on the repository's **Actions** page. While the repository is private, runs use up the account's included minutes, and macOS costs about ten times as much as Linux. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. Tests that need a microphone, Apple Intelligence or local recordings are skipped there, as they are on any Mac without them.
+Both can also be started by hand on the repository's **Actions** page. GitHub's standard runners cost nothing for a public repository, but the Mac is small and slow, and there can be a queue for it. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. Tests that need a microphone, Apple Intelligence or local recordings are skipped there, as they are on any Mac without them.
 
 Dependabot (`.github/dependabot.yml`) looks for new versions of the libraries and of the workflows' actions once a month and opens a pull request. Nothing is merged by itself. A pull request for a library fails the license check on purpose; see [Make a change](#make-a-change).
 
