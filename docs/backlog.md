@@ -34,7 +34,9 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 - **21. A local error log.** Raw errors are not recorded anywhere, so a failure can't be looked into later. Proposal: macOS's own log, on this Mac only, error types and codes, never dictated text. Needs a yes, because PRIVACY.md would have to say so.
 - **27. A length cap for saved audio.** Audio saved with history has no limit. Decide the longest recording to keep.
 
-## Only if zclack will be shared
+## Only if the built app will be shared
+
+The source code has been public since 2026-12-23. This is about giving others an app that is ready to run.
 
 - **12. Developer ID signing and notarization.** Needs a paid Apple Developer account (owner decision). Replaces the local self-signed identity for anything shared.
     - Before that, re-read the Apple pages that could not be fetched for `docs/legal/foundation-models-terms.md` (item 13).
@@ -44,7 +46,7 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 | # | Item | Where |
 |---|---|---|
 | 2, 3 | Microphone changes during a dictation; clipped first words | ADR-012 |
-| 4 | A private remote on GitHub, 2026-12-23 | `origin` |
+| 4 | A remote on GitHub, 2026-12-23: private at first, public since the same day | `origin` |
 | 5 | Settings window and configurable hotkey | ADR-014, ADR-018 |
 | 6, 7 | Faster confirmation (measured, no change); restarts across a pause | ADR-013 |
 | 8 | History | ADR-015 |

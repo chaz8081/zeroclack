@@ -108,6 +108,8 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 - **Installer tests** (`Tools/ci/test-install.sh`). They run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
 - **A test of `run-all.sh` itself** (`Tools/ci/test-run-all.sh`), with fakes: a failure in any part must fail the run.
 
+Some tests run only when an environment variable asks for them, so `run-all.sh` skips them on every Mac: most tests of the real engines (`ZCLACK_INTEGRATION=1`), the ones that turn the microphone on (`ZCLACK_MIC_TESTS=1`) and one that measures memory (`ZCLACK_MEMORY_TEST=1`). The test files say what each needs.
+
 ### Privacy checks
 
 `check-privacy.sh` fails unless all of this is true:
@@ -128,9 +130,9 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 | Workflow | Runs | When |
 |---|---|---|
 | Lint (`.github/workflows/lint.yml`) | `Tools/ci/lint.sh` on Linux | Every pull request and every push to `main` |
-| Tests (`.github/workflows/tests.yml`) | `Tools/ci/run-all.sh` on macOS | The same, unless only documents changed |
+| Tests (`.github/workflows/tests.yml`) | `Tools/ci/run-all.sh` on macOS | The same, unless only documents changed. `PRIVACY.md` and `THIRD_PARTY_LICENSES.md` are part of the app, so they do count |
 
-Both can also be started by hand on the repository's **Actions** page. GitHub's standard runners cost nothing for a public repository, but the Mac is small and slow, and there can be a queue for it. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. Tests that need a microphone, Apple Intelligence or local recordings are skipped there, as they are on any Mac without them.
+Both can also be started by hand on the repository's **Actions** page. GitHub's standard runners cost nothing for a public repository, but the Mac is small and slow, and there can be a queue for it. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. GitHub's Mac builds with Xcode 27.2, the oldest version zclack supports; yours may be newer. The test that needs Apple Intelligence is skipped there, as it is on any Mac without it.
 
 Dependabot (`.github/dependabot.yml`) looks for new versions of the libraries and of the workflows' actions once a month and opens a pull request. Nothing is merged by itself. A pull request for a library fails the license check on purpose; see [Make a change](#make-a-change).
 

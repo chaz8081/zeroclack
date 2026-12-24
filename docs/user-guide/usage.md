@@ -44,7 +44,7 @@ A small panel at the bottom of the screen shows what is happening:
 - **Didn't catch that** when there were no words.
 - **Copied. Press ⌘V to paste.** when zclack could not paste.
 - **Not pasted: a password field is active.** with **Copy** and **Dismiss**.
-- **Basic accuracy** while the better speech model is still loading (about 20 seconds after a launch) or is unavailable.
+- **Basic accuracy** while the better speech model is still loading (about 20 seconds at the first launch) or is unavailable.
 
 If you change microphones in the middle of a dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If it can't, the dictation ends, the text heard so far is pasted or copied, and the panel says why.
 
