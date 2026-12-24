@@ -20,7 +20,7 @@ let package = Package(
     dependencies: [
         .package(path: "../ZclackCore"),
         // Apache-2.0. traits: [] drops the prebuilt NemoTextProcessing binary, TTS and diarizer.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5", traits: []),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: []),
         // MIT.
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
     ],
