@@ -1,5 +1,5 @@
-# Quick checks that need no build, on every change. Linux, because macOS runners cost ten times
-# as much. The same checks run in Tools/ci/run-all.sh.
+# Quick checks that need no build, on every change. On Linux, where a runner starts within seconds.
+# The same checks run in Tools/ci/run-all.sh.
 name: Lint
 
 on:
