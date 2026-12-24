@@ -11,8 +11,10 @@ import ZclackCore
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["ZCLACK_RENDER"] == "1"))
 struct RenderTests {
-    static func png(_ view: some View, dark: Bool) throws -> Data {
-        let host = NSHostingView(rootView: view.padding(24).background(Color(nsColor: .windowBackgroundColor)))
+    static func png(
+        _ view: some View, dark: Bool, margin: CGFloat = 24, background: Color = Color(nsColor: .windowBackgroundColor)
+    ) throws -> Data {
+        let host = NSHostingView(rootView: view.padding(margin).background(background))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -25,9 +27,12 @@ struct RenderTests {
         return try #require(image.representation(using: .png, properties: [:]))
     }
 
-    static func attach(_ name: String, _ view: some View) throws {
+    static func attach(
+        _ name: String, _ view: some View, margin: CGFloat = 24, background: Color = Color(nsColor: .windowBackgroundColor)
+    ) throws {
         for dark in [false, true] {
-            Attachment.record(try png(view, dark: dark), named: "\(name)-\(dark ? "dark" : "light").png")
+            let image = try png(view, dark: dark, margin: margin, background: background)
+            Attachment.record(image, named: "\(name)-\(dark ? "dark" : "light").png")
         }
     }
 
@@ -55,6 +60,24 @@ struct RenderTests {
             let content = try #require(PanelContent(
                 state: state, hasText: !snapshot.isEmpty, stopHint: stopHint, accuracyNote: "Basic accuracy"))
             try Self.attach("panel-\(name)", PanelBody(content: content, snapshot: snapshot, level: { 0.7 }))
+        }
+    }
+
+    /// The panel's pictures in the README and the user guide (docs/assets/README.md): once Parakeet
+    /// has loaded, so without a note, and on nothing, so they fit a light and a dark page.
+    @Test func documentationPanel() throws {
+        let text = TranscriptSnapshot(runs: [
+            .init(text: "Let's move the review to Thursday,", style: .confirmed),
+            .init(text: "and send the notes to", style: .tentative),
+        ])
+        let states: [(String, AppModel.PanelState, TranscriptSnapshot)] = [
+            ("listening", .listening, .empty), ("speaking", .listening, text), ("pasted", .pasted, text),
+        ]
+        for (name, state, snapshot) in states {
+            let content = try #require(PanelContent(
+                state: state, hasText: !snapshot.isEmpty, stopHint: "Release to paste", accuracyNote: nil))
+            let panel = PanelBody(content: content, snapshot: snapshot, level: { 0.7 })
+            try Self.attach("panel-\(name)", panel, margin: 4, background: .clear)
         }
     }
 

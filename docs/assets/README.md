@@ -20,4 +20,10 @@ To change the logo or a badge, edit the script and run it from the repository's 
 xcrun swift docs/assets/make-assets.swift docs/assets
 ```
 
-**Screens** (`screens/`) are drawn by the app's own panel view (`PanelBody`) with the sample text of `App/Tests/RenderTests.swift`, on a transparent background at twice the size. They show the panel once Parakeet has loaded, so without the "Basic accuracy" note that `Tools/ci/render-screens.sh` includes. Draw them again when the panel's design changes.
+**Screens** (`screens/`) are drawn by the app's own panel view with sample text (`documentationPanel` in `App/Tests/RenderTests.swift`), on a transparent background. They show the panel once Parakeet has loaded, so without the "Basic accuracy" note. When the panel's design changes, draw them again on a Retina display, with the speech models [already downloaded](../user-guide/install.md#what-the-install-script-does):
+
+```bash
+Tools/models/stage-models.sh
+Tools/ci/render-screens.sh
+cp build/screens/panel-{listening,speaking,pasted}-*.png docs/assets/screens/
+```
