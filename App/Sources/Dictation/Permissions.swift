@@ -1,6 +1,6 @@
+import AVFoundation
 import AppKit
 import ApplicationServices
-import AVFoundation
 import Observation
 import ZclackAudio
 

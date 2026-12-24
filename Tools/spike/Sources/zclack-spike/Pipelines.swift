@@ -5,6 +5,7 @@ import WhisperKitEngine
 import ZclackCore
 
 enum PipelineID: String, CaseIterable {
+    // swift-format-ignore: AlwaysUseLowerCamelCase
     case A, B, C
     case cSmall = "C-small"
 

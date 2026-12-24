@@ -85,4 +85,3 @@ private func approx(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1
     #expect(approx(Stats.percentile([4, 1, 3, 2], -5), 1))
     #expect(approx(Stats.percentile([4, 1, 3, 2], 150), 4))
 }
-

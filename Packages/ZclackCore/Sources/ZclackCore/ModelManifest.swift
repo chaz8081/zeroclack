@@ -165,6 +165,6 @@ public enum ModelManifestError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-private extension String {
-    var isASCII: Bool { unicodeScalars.allSatisfy(\.isASCII) }
+extension String {
+    fileprivate var isASCII: Bool { unicodeScalars.allSatisfy(\.isASCII) }
 }

@@ -307,7 +307,8 @@ public enum RuleCleaner {
         for match in Patterns.fillerOpeners.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             if continuing, match.range.location == 0 { continue }
             let boundary = match.range(at: 1)
-            if boundary.length > 0, ns.character(at: boundary.location) == 0x2E /* . */,
+            let period: unichar = 0x2E
+            if boundary.length > 0, ns.character(at: boundary.location) == period,
                !periodEndsSentence(
                    after: ns.substring(to: boundary.location), before: ns.substring(from: boundary.location + 1))
             {
