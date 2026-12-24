@@ -26,6 +26,8 @@ The commands below use [Task](https://taskfile.dev), a small command runner, and
 brew install go-task
 ```
 
+If you don't have the source code yet, get it with `git clone https://github.com/chaz8081/zeroclack.git`, which puts it in a new folder, `zeroclack`.
+
 Then, in the folder that holds this source code, install XcodeGen if it is missing, and see what is left to do by hand (Xcode and the certificate):
 
 ```bash

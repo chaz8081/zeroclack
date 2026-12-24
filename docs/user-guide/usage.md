@@ -13,7 +13,7 @@ A window titled **Set Up zclack** walks through four steps. Steps already done a
 
 1. **Let zclack hear you.** Click **Allow Microphone**. If access was refused before, the button is **Open System Settings**.
 2. **Get Apple's speech model.** Click **Download**. macOS downloads it from Apple, once. **Try Again** appears if it fails.
-3. **Let zclack paste for you.** Click **Open System Settings** and turn on **zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** on older macOS). If macOS shows a message first, click **Open System Settings** there too. If zclack is not listed, click **+** below the list and choose it in your Applications folder. The setup window stays in view at the right edge of the screen and continues by itself once zclack is on. If it doesn't, click **Restart zclack** (greyed out during a dictation); setup then continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
+3. **Let zclack paste for you.** Click **Open System Settings** and turn on **zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** on older macOS). If macOS shows a message first, click **Open System Settings** there too. If zclack is not listed, click **+** below the list and choose it in your Applications folder. The setup window stays in view at the right edge of the screen and continues by itself once zclack is on. If it doesn't, click **Restart zclack** (grayed out during a dictation); setup then continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
 4. **Try it.** Dictate into the text field. **Open at Login** is here, off by default. Click **Done**.
 
 Setup opens at each launch until you click **Done** once. After that it opens only when the microphone or the speech model is missing.
@@ -31,7 +31,7 @@ A small panel at the bottom of the screen shows what is happening:
   </picture><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/panel-speaking-dark.png">
-    <img src="../assets/screens/panel-speaking-light.png" alt="The panel with text: confirmed words, then grey words that may still change. Below them are the level meter, “Release to paste” and a stop button." width="528">
+    <img src="../assets/screens/panel-speaking-light.png" alt="The panel with text: confirmed words, then gray words that may still change. Below them are the level meter, “Release to paste” and a stop button." width="528">
   </picture><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/panel-pasted-dark.png">
@@ -39,7 +39,7 @@ A small panel at the bottom of the screen shows what is happening:
   </picture>
 </p>
 
-- **Listening**, then your words as they arrive. Grey words may still change. **Stop** is always there.
+- **Listening**, then your words as they arrive. Gray words may still change. **Stop** is always there.
 - **Finishing**, then **Pasted**. "Pasted" means zclack sent ⌘V; macOS does not say whether the app accepted it.
 - **Didn't catch that** when there were no words.
 - **Copied. Press ⌘V to paste.** when zclack could not paste.
@@ -48,12 +48,14 @@ A small panel at the bottom of the screen shows what is happening:
 
 If you change microphones in the middle of a dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If it can't, the dictation ends, the text heard so far is pasted or copied, and the panel says why.
 
+If speech recognition fails while you speak, nothing is inserted. The panel gives the reason and **Your text was not pasted.**, and keeps the words heard so far, with **Copy** and **Dismiss**. If it fails after you stop, your words are pasted or copied as usual, and the panel adds that the end may be missing. If no words were heard, there is only a message.
+
 ## The menu
 
 - The first line is the state, for example **Ready**, **Ready (copies only)** or **Listening**.
 - When something needs you, one more item appears under it: **Finish Setup…**, **Choose Another Hotkey…** or **Fix Hotkey Conflict…**. ⌃⌥Space is also macOS's "Select next source in Input menu" shortcut; if that is on, this item leads to the instructions.
 - **Start Dictation** (with the hotkey in its name) or **Stop Dictation**.
-- **Copy Last Dictation** copies the last text again. zclack keeps it in memory only, until the next dictation or until you quit. It is greyed out for text that a password field blocked.
+- **Copy Last Dictation** copies the last text again. zclack keeps it in memory only, until the next dictation or until you quit. It is grayed out for text that a password field blocked.
 - **History…**, while history is on or saved history exists. It lists dictations newest first, with search, **Copy** and **Delete** (and play and **Delete Audio** for entries with audio).
 - **Settings…** (⌘,), **About zclack** with the version and build number, and **Quit zclack** (⌘Q). **About zclack** opens Settings → About.
 
