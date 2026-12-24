@@ -33,6 +33,8 @@ part() {
   "$@" >"$OUT/${#NAMES[@]}" 2>&1 &
   PIDS+=($!)
 }
+# Waits until the last started part has ended. Its status is still read by finish_parts.
+let_it_end() { while kill -0 "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null; do sleep 0.1; done; }
 # Waits for every part, in order, and prints it. A failed part does not hide the others.
 FAILED=()
 finish_parts() {
@@ -49,7 +51,9 @@ echo "=== Build app (Release)"
 APP="$("$CI/build-app.sh")"
 echo "$APP"
 
+# These follow deadlines in real time, so nothing may compile next to them.
 part "ZclackCore tests" core
+let_it_end
 part "ZclackEngines tests" engines
 part "App tests" app_tests
 part "Privacy checks" "$CI/check-privacy.sh" "$APP"

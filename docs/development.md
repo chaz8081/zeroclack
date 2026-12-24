@@ -97,7 +97,7 @@ To run only the app tests (they build into `build/TestDerivedData.noindex`, away
 xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData.noindex test
 ```
 
-`run-all.sh` builds the Release app once, then runs these at the same time:
+`run-all.sh` builds the Release app once, then tests the core on its own, because those tests follow deadlines in real time. Then it runs the rest at the same time:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app and its source; see [below](#privacy-checks).
