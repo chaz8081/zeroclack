@@ -31,6 +31,7 @@ The status is the one each entry records. The entry has the details.
 | 019 | Joining dictations in a row (trial) | 2026-12-22 | Proposed, on the branch `poc/join-dictations` |
 | [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
+| [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
 
 **ADR-019 is not in this file yet.** It is a trial on the branch `poc/join-dictations` ([backlog](docs/backlog.md), item 17) and arrives here if that branch is merged. To read it: `git show poc/join-dictations:DECISIONS.md`. Its number stays reserved.
 
@@ -436,3 +437,12 @@ The status is the one each entry records. The entry has the details.
 - **Kept:** "had had", "that that", "very, very", "no, no", numbers, names, plurals ("the tests. Tests for…"), "I called Sam. Sam said no.", and anything across a line break, "?" or "!".
 - **Not chosen:** dropping every doubled word (it breaks correct English), and relying on the model (it can be off or late, and misses the nouns).
 - **Consequences:** Other repeated nouns and verbs stay unless the model removes them. In rare cases a meant repeat goes ("I drank the coffee. Coffee and tea are…").
+
+## ADR-022: zclack's own code is under Apache 2.0
+- **Date:** 2026-12-23
+- **Status:** Accepted (owner, 2026-12-23)
+- **Context:** The repository had no license, so nobody but the owner had the right to use the code. It is private today and may be shared later.
+- **Decision:** Apache License 2.0 for zclack's own code: the text in `LICENSE`, the copyright notice in `NOTICE`. Libraries and models keep their own licenses (`THIRD_PARTY_LICENSES.md`), including CC-BY-4.0 for the Parakeet weights (ADR-005).
+- **Why:** It is on the list of licenses zclack accepts from others, and FluidAudio uses it too. Unlike MIT, it grants patent rights explicitly and says that the name and logo are not licensed as trademarks.
+- **Not chosen:** MIT (shorter, but silent on both points); no license until zclack is shared.
+- **Consequences:** The owner can license later versions differently, but copies already shared under Apache 2.0 keep that license.

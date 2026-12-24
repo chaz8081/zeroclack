@@ -18,7 +18,7 @@ How zclack is built, and why. This page describes the parts and rules that shoul
 3. **Text is inserted once, when you stop.** Everything before that happens in zclack's own panel, never in the other app. ([ADR-002](../DECISIONS.md#adr-002-insert-final-text-once-on-stop))
 4. **Each pass can only improve the text.** If a later pass is slow, missing or fails, the text of the pass before it stays. Later passes never hold up the live text. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-010](../DECISIONS.md#adr-010-text-cleanup-pass-3))
 5. **Engines are replaceable.** Each one sits behind an adapter, and the pipeline knows only the adapter's role. ([ADR-008](../DECISIONS.md#adr-008-speech-stack-chosen-from-spike))
-6. **Permissive licenses only.** An exception needs the owner's approval and an entry in the decisions. There is one: CC-BY-4.0 for the Parakeet model. ([ADR-005](../DECISIONS.md#adr-005-approve-cc-by-40-for-nvidia-parakeet-tdt-06b-v3-weights), [register](../THIRD_PARTY_LICENSES.md))
+6. **Permissive licenses only.** This holds for zclack's own code ([Apache 2.0](../LICENSE)) and for everything it uses. An exception needs the owner's approval and an entry in the decisions. There is one: CC-BY-4.0 for the Parakeet model. ([ADR-005](../DECISIONS.md#adr-005-approve-cc-by-40-for-nvidia-parakeet-tdt-06b-v3-weights), [ADR-022](../DECISIONS.md#adr-022-zclacks-own-code-is-under-apache-20), [register](../THIRD_PARTY_LICENSES.md))
 7. **Measure, decide, write it down.** Engines and tuning are chosen by [measurements](README.md#records), and the reasons are kept. ([ADR-008](../DECISIONS.md#adr-008-speech-stack-chosen-from-spike), [ADR-013](../DECISIONS.md#adr-013-confirmation-latency-and-cross-pause-restarts))
 
 ## What stays on the Mac
