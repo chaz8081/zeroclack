@@ -1,0 +1,31 @@
+# Proposes updates as pull requests; nothing is merged by itself. A new version of a library
+# fails the license check until its license has been looked at again and its row in
+# THIRD_PARTY_LICENSES.md updated (docs/development.md, "Make a change").
+version: 2
+updates:
+  - package-ecosystem: swift
+    # The evaluation tool resolves the same libraries, so both change in one pull request.
+    directories:
+      - /Packages/ZclackEngines
+      - /Tools/spike
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      swift-packages:
+        patterns: ['*']
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci

@@ -32,6 +32,7 @@ The status is the one each entry records. The entry has the details.
 | [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
+| [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
 
 ---
 
@@ -464,3 +465,16 @@ The status is the one each entry records. The entry has the details.
 - **Why:** It is on the list of licenses zclack accepts from others, and FluidAudio uses it too. Unlike MIT, it grants patent rights explicitly and says that the name and logo are not licensed as trademarks.
 - **Not chosen:** MIT (shorter, but silent on both points); no license until zclack is shared.
 - **Consequences:** The owner can license later versions differently, but copies already shared under Apache 2.0 keep that license.
+
+## ADR-023: Checks on GitHub, and Dependabot
+- **Date:** 2026-12-23
+- **Status:** Accepted (asked for by the owner, 2026-12-23)
+- **Context:** Every check ran only on the owner's Mac, when someone remembered to run it. Nothing said when a library had a new version.
+- **Decision:**
+  - GitHub Actions runs the same scripts as the Mac: `Tools/ci/lint.sh` on Linux for every change, `Tools/ci/run-all.sh` on macOS unless only documents changed. The workflows contain no checks of their own.
+  - Dependabot proposes new versions once a month, a week or more after their release. Nothing is merged by itself.
+  - The license check compares versions too, so an updated library fails until its license has been looked at again.
+  - Lint uses `swift format`, which comes with Xcode. Its layout findings are left out; the code is laid out by hand.
+- **Privacy:** the app does not change. The runners get what is already on GitHub: the source, never the owner's recordings, which are not in the repository. The workflows have read-only access and no secrets, publish nothing, and use two actions, both by GitHub (MIT) and pinned to a commit. They download the speech models from Hugging Face and XcodeGen from Homebrew, as a developer's Mac does.
+- **Not chosen:** ShellCheck (GPL-3.0, against the project's license rule); SwiftLint (a new dependency where Xcode's tool will do); a status badge (it changes by itself, see `docs/assets/README.md`); signing or releasing from GitHub (the certificate stays on the owner's Mac).
+- **Consequences:** While the repository is private, macOS runs use up the account's included minutes. When they are gone, runs stop until the next month, or cost money if the account has a payment method and a budget. `run-all.sh` on the Mac stays the check that counts.

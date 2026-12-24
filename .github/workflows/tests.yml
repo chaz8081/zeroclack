@@ -1,0 +1,58 @@
+# Builds the app and runs every test and check (Tools/ci/run-all.sh), as on the developer's Mac.
+# Not for changes to documents only: macOS runners use up the included minutes quickly.
+# PRIVACY.md and THIRD_PARTY_LICENSES.md do count, because they are part of the app.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!LICENSE'
+      - '!NOTICE'
+      - '!.github/dependabot.yml'
+      - '!.github/workflows/lint.yml'
+      - PRIVACY.md
+      - THIRD_PARTY_LICENSES.md
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Build, tests, privacy and license checks
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number counts the commits
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_ANALYTICS: 1
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      # The build compares every model file with Tools/models/models.sha256, wherever it came from.
+      - name: Speech models from the cache
+        id: models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Application Support/zclack-spike/Models
+          key: models-${{ hashFiles('Tools/models/models.sha256') }}
+      - name: Download the speech models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: xcrun swift run --package-path Tools/spike zclack-spike fetch-models --app-only
+      - name: Build and run every check
+        run: Tools/ci/run-all.sh
