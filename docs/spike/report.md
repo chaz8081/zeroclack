@@ -1,5 +1,7 @@
 # zclack Spike Report
 
+> **Record.** The comparison of 2026-11-29 that chose the speech stack ([ADR-008](../../DECISIONS.md#adr-008-speech-stack-chosen-from-spike)). `zclack-spike report` rewrites the results table in place. Later measurements are in [docs/records/evaluations](../records/evaluations/).
+
 Date: 2026-11-29 (update when re-run)
 Machine: Apple M4 Max, 128 GB, macOS 27.2.1, Xcode 27.2
 

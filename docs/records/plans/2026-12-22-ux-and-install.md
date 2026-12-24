@@ -1,5 +1,7 @@
 # UX Polish and Simple Install Implementation Plan
 
+> **Record, not instructions.** Plan of 2026-12-22, carried out as [ADR-017](../../../DECISIONS.md#adr-017-local-installer) and [ADR-018](../../../DECISIONS.md#adr-018-ux). For zclack as it is now, read [the architecture](../../architecture.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** zclack installs and updates with one command, guides a new user to a first dictation, and is quiet and clear in daily use.

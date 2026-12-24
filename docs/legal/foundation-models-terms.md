@@ -1,5 +1,7 @@
 # Foundation Models framework terms review
 
+> **Review of 2026-12-01.** To be repeated before zclack is shared ([backlog](../backlog.md), item 12).
+
 Date: 2026-12-01. Backlog item 13. Related: ADR-010 (AI cleanup), PRIVACY.md, THIRD_PARTY_LICENSES.md.
 
 This is an engineering reading of public Apple pages, not legal advice.

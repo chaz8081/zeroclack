@@ -1,5 +1,7 @@
 # Rules-only cleanup re-run: spoken numbers as digits
 
+> **Record.** Measurement of 2026-12-01 behind [ADR-011](../../../DECISIONS.md#adr-011-spoken-numbers-as-digits).
+
 - **Date:** 2026-12-01
 - **Commit:** df1e3d8 on `claude/charming-darwin-b27419` (ADR-011)
 - **Command:** `xcrun swift run --package-path Tools/spike zclack-spike cleanup --rules-only`

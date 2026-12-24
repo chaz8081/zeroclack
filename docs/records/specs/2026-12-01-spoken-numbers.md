@@ -1,5 +1,7 @@
 # Spoken numbers as digits (inverse text normalization)
 
+> **Record.** Design of 2026-12-01, built as [ADR-011](../../../DECISIONS.md#adr-011-spoken-numbers-as-digits). For zclack as it is now, read [the architecture](../../architecture.md).
+
 - **Date:** 2026-12-01
 - **Status:** Design approved by the owner (2026-12-01)
 - **Context:** In the owner's check (`docs/records/checks/2026-12-01-text-cleanup.md`), numbers were

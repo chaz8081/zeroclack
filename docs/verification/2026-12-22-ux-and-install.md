@@ -15,7 +15,7 @@ Go from top to bottom. Each part leaves zclack ready for the next. Write "ok" or
 
 It will not ask to download the speech models if they are already in `~/Library/Application Support/zclack-spike/Models`. They were there when this list was written, so the download itself is not checked here.
 
-Check that the signing certificate is there. The list should include `zclack Local Signing`. If it does not, follow "Signing certificate" in `README.md`.
+Check that the signing certificate is there. The list should include `zclack Local Signing`. If it does not, follow [Signing certificate](../user-guide/install.md#signing-certificate).
 
 ```bash
 security find-identity -v -p codesigning

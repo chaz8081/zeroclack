@@ -1,5 +1,7 @@
 # zclack App Scaffold Implementation Plan
 
+> **Record, not instructions.** Plan of 2026-11-29, carried out: the app shell, built on [ADR-008](../../../DECISIONS.md#adr-008-speech-stack-chosen-from-spike). For zclack as it is now, read [the architecture](../../architecture.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Create the zclack macOS menu-bar app shell. It links the speech packages chosen in ADR-008, runs sandboxed with no network entitlement, forces FluidAudio offline at launch, and shows Acknowledgements and Privacy windows. Repeatable checks prove the privacy and license guarantees.

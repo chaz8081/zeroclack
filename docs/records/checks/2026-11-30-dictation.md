@@ -1,5 +1,7 @@
 # Owner end-to-end check: dictation core slice
 
+> **Record.** Finished owner check of 2026-11-30, of [ADR-009](../../../DECISIONS.md#adr-009-dictation-core-slice). What is still open is in [open hand checks](../../verification/open-checks.md).
+
 - **Date:** 2026-11-30
 - **macOS:** 27.2.1 (Apple Silicon, M4 Max)
 - **Commit:** 6cd3db4 on `dictation/core-slice`

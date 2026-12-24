@@ -1,4 +1,4 @@
-# zclack backlog
+# Backlog
 
 Groomed 2026-12-22, after the new interface and installer (ADR-017, ADR-018) went into `main`. Every open item was checked against the code that day. Items 18 to 20 and 22 to 26 were finished the same night and are in `main`. Item numbers never change or get reused, so gaps are normal.
 

@@ -1,5 +1,7 @@
 # Confirmation latency (Silero minimum silence)
 
+> **Record.** Measurement of 2026-12-01 behind [ADR-013](../../../DECISIONS.md#adr-013-confirmation-latency-and-cross-pause-restarts).
+
 - Date: 2026-12-01
 - macOS: 27.2.1 (Apple Silicon, M4 Max), Xcode 27.2
 - Backlog item 6. Decision: ADR-013 in `DECISIONS.md`.

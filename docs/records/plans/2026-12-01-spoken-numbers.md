@@ -1,5 +1,7 @@
 # Spoken Numbers as Digits Implementation Plan
 
+> **Record, not instructions.** Plan of 2026-12-01, carried out as [ADR-011](../../../DECISIONS.md#adr-011-spoken-numbers-as-digits). For zclack as it is now, read [the architecture](../../architecture.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Pass 3 rules write spoken numbers as digits where a writer would (design:

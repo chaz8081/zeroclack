@@ -1,5 +1,7 @@
 # zclack (zero clack) — Design Spec
 
+> **Record.** The first design, written 2026-11-29 and updated until 2026-12-22. It does not include [ADR-020](../../../DECISIONS.md#adr-020-pass-2-hears-the-speech-around-a-pause-together) and [ADR-021](../../../DECISIONS.md#adr-021-a-word-said-again-after-a-pause-is-written-once). Code comments that say "spec §" mean the sections below. For zclack as it is now, read [the architecture](../../architecture.md).
+
 Date: 2026-11-29
 Status: Approved design; spike complete (ADR-008); dictation core slice built (ADR-009)
 

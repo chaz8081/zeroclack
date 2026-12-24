@@ -1,5 +1,7 @@
 # zclack Dictation (Core Slice) Implementation Plan
 
+> **Record, not instructions.** Plan of 2026-11-30, carried out as [ADR-009](../../../DECISIONS.md#adr-009-dictation-core-slice). For zclack as it is now, read [the architecture](../../architecture.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Hold ⌃⌥Space, speak, see live text in a floating panel that is refined in place by Parakeet, release, and have the final text pasted into the app you were typing in, fully offline.
