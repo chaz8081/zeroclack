@@ -48,7 +48,7 @@ A small panel at the bottom of the screen shows what is happening:
 
 If you change microphones in the middle of a dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If it can't, the dictation ends, the text heard so far is pasted or copied, and the panel says why.
 
-If speech recognition fails while you speak, nothing is inserted. The panel gives the reason and **Your text was not pasted.**, and keeps the words heard so far, with **Copy** and **Dismiss**. If it fails after you stop, your words are pasted or copied as usual, and the panel adds that the end may be missing. If no words were heard, there is only a message.
+If speech recognition fails while you speak, nothing is inserted. The panel gives the reason, says that your text was not pasted, and keeps the words heard so far, with **Copy** and **Dismiss**. If it fails after you stop, your words are pasted or copied as usual, and the panel adds that the end may be missing. If no words were heard, there is only a message.
 
 ## The menu
 
