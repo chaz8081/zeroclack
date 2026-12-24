@@ -19,6 +19,9 @@ usage: zclack-spike <command> [options]
                                      --tail: also S seconds of silence after each recording
                                      --chain: N recordings in a row make one dictation
                                      --no-join: pass 2 hears each side of a pause alone (as before ADR-020)
+  endings [--set NAME] [--length S]... [--tail S] [--verbose]
+                                     dictations that end S seconds after they began (default: 18 to 20.5):
+                                     lists those that end with a word nobody said
   confirm-latency FILE...            per run: WER, segments, pause→confirm and speech-end→final (Markdown)
   live [--pipeline B]                live mic transcription in the terminal
   cleanup [--limit N] [--rules-only]       pass-3 cleanup report over dictation transcripts + rambling samples
@@ -77,6 +80,11 @@ do {
             chain: max(1, option("--chain").flatMap(Int.init) ?? 1), joins: !args.contains("--no-join"), limit: option("--limit").flatMap(Int.init),
             only: options("--only"), realtime: args.contains("--realtime"), useModel: !args.contains("--rules-only"),
             verbose: args.contains("--verbose"))
+    case "endings":
+        let lengths = options("--length").compactMap(Double.init)
+        try await endingsEval(
+            set: option("--set") ?? "dictation", lengths: lengths.isEmpty ? [18, 18.5, 19, 19.5, 20, 20.5] : lengths,
+            tail: option("--tail").flatMap(Double.init) ?? 0.4, verbose: args.contains("--verbose"))
     case "confirm-latency": try confirmLatencyTable(Array(args.dropFirst()))
     case "report": try generateReport(includePartial: args.contains("--all"))
     default: print(usage)

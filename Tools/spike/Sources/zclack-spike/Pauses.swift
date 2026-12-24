@@ -42,17 +42,13 @@ func pausesEval(
             }
             let id = dictation.map(\.id).joined(separator: "+")
             let reference = dictation.map(\.reference).joined(separator: " ")
-            let recognizer = RecordingRecognizer(
-                base: DictationPipeline(pass1: pass1, refinement: .init(detector: detector, pass2: pass2),
-                    joinLimit: joins ? DictationPipeline.defaultJoinLimit : 0))
-            let capture = ReplayCapture(samples: samples, realtime: realtime)
-            let session = DictationSession(
-                capture: capture, inserter: NoInserter(), stopDeadline: realtime ? .milliseconds(1500) : .seconds(60))
-            guard session.start(with: recognizer, cleanup: CleanupPipeline(rules: true, model: model)) else { continue }
-            await capture.delivered()
-            let stopped = ContinuousClock.now
-            guard let result = await session.stop() else { continue }
-            stops.append(seconds(stopped.duration(to: .now)))
+            guard let run = await dictate(
+                samples, base: DictationPipeline(pass1: pass1, refinement: .init(detector: detector, pass2: pass2),
+                    joinLimit: joins ? DictationPipeline.defaultJoinLimit : 0),
+                cleanup: CleanupPipeline(rules: true, model: model), realtime: realtime)
+            else { continue }
+            let (result, recognizer) = (run.result, run.recognizer)
+            stops.append(run.stop)
 
             let wer = WordErrorRate.compute(reference: reference, hypothesis: result.text)
             total = total + wer
@@ -77,6 +73,72 @@ func pausesEval(
     }
 }
 
+/// `zclack-spike endings`: dictations that end `length` seconds after they began, one for each
+/// recording, with the recordings before it in front. A dictation that ends near the pipeline's
+/// 20 s cut leaves a short rest, in which pass 2 can write words nobody said. Lists every
+/// dictation whose last word is not among the last words that were read out.
+@MainActor
+func endingsEval(set name: String, lengths: [TimeInterval], tail: TimeInterval, verbose: Bool) async throws {
+    let set = try FixtureSet.load(name)
+    let pass1 = AppleStreamingRecognizer()
+    let detector = SileroUtteranceDetector(modelRoot: Paths.modelsRoot)
+    let pass2 = ParakeetSegmentRecognizer(modelRoot: Paths.modelsRoot)
+    try await pass1.prepare()
+    try await detector.prepare()
+    try await pass2.prepare()
+    let onset = SpeechOnsetDetector(modelRoot: Paths.modelsRoot)
+    var recordings: [(id: String, reference: String, samples: [Float], end: Int)] = []
+    for item in set.items {
+        let samples = try AudioFileLoader.loadPipelineSamples(url: set.audioURL(item))
+        guard let span = try await onset.speechSpan(samples) else { continue }
+        let end = min(samples.count, Int((span.end * Double(AudioChunk.sampleRate)).rounded()))
+        recordings.append((item.id, item.reference, samples, end))
+    }
+    var suspects = 0
+    var total = 0
+    for length in lengths {
+        let wanted = Int(length * Double(AudioChunk.sampleRate))
+        for last in recordings.indices {
+            let final = recordings[last]
+            var samples = Array(final.samples[..<final.end])
+            var index = last
+            while samples.count < wanted {
+                index = (index + recordings.count - 1) % recordings.count
+                samples = recordings[index].samples + samples
+            }
+            samples = Array(samples.suffix(wanted)) + roomNoise(tail, of: final.samples)
+            guard let run = await dictate(
+                samples, base: DictationPipeline(pass1: pass1, refinement: .init(detector: detector, pass2: pass2)),
+                cleanup: CleanupPipeline(rules: true, model: nil), realtime: false)
+            else { continue }
+            total += 1
+            let read = TextNormalizer.words(final.reference).suffix(3)
+            guard let word = TextNormalizer.words(run.result.text).last, !read.contains(word) else { continue }
+            suspects += 1
+            print(String(format: "%@ ending at %.1f s: …%@", final.id, length, String(run.result.text.suffix(70))))
+            print("   read out: …\(final.reference.suffix(50))")
+            if verbose { for line in run.recognizer.log() where line.contains("pass 2") { print("   " + line) } }
+        }
+    }
+    print("== \(suspects) of \(total) dictations end with a word that was not read out there")
+}
+
+/// One dictation through the app's own session code.
+@MainActor
+private func dictate(
+    _ samples: [Float], base: DictationPipeline, cleanup: CleanupPipeline, realtime: Bool
+) async -> (result: DictationResult, recognizer: RecordingRecognizer, stop: TimeInterval)? {
+    let recognizer = RecordingRecognizer(base: base)
+    let capture = ReplayCapture(samples: samples, realtime: realtime)
+    let session = DictationSession(
+        capture: capture, inserter: NoInserter(), stopDeadline: realtime ? .milliseconds(1500) : .seconds(60))
+    guard session.start(with: recognizer, cleanup: cleanup) else { return nil }
+    await capture.delivered()
+    let stopped = ContinuousClock.now
+    guard let result = await session.stop() else { return nil }
+    return (result, recognizer, seconds(stopped.duration(to: .now)))
+}
+
 private func describe(_ word: TimedWord) -> String {
     String(format: "\"%@\" %.2f–%.2f", word.text, word.span.start, word.span.end)
 }
@@ -90,13 +152,19 @@ private func withPause(_ pause: TimeInterval, in samples: [Float], speech: TimeS
     buffer.append(AudioChunk(samples: samples, startSample: 0))
     let third = (speech.end - speech.start) / 3
     let at = buffer.quietestTime(from: speech.start + third, to: speech.end - third, frame: 0.08)
-    // The quietest stretch before or after the speech, played forwards and backwards: no clicks.
+    let index = Int((at * rate).rounded())
+    return Array(samples[..<index]) + roomNoise(pause, of: samples) + Array(samples[index...])
+        + roomNoise(tail, of: samples)
+}
+
+/// `seconds` of the quietest stretch before or after the speech, played forwards and backwards: no clicks.
+private func roomNoise(_ seconds: TimeInterval, of samples: [Float]) -> [Float] {
+    var buffer = SampleBuffer()
+    buffer.append(AudioChunk(samples: samples, startSample: 0))
     let room = buffer.quietestTime(from: 0, to: buffer.duration, frame: 0.2)
     let noise = buffer.slice(from: room - 0.1, to: room + 0.1)
     let loop = noise + noise.reversed()
-    let index = Int((at * rate).rounded())
-    func quiet(_ seconds: TimeInterval) -> [Float] { (0..<Int(seconds * rate)).map { loop[$0 % loop.count] } }
-    return Array(samples[..<index]) + quiet(pause) + Array(samples[index...]) + quiet(tail)
+    return (0..<Int(seconds * Double(AudioChunk.sampleRate))).map { loop[$0 % loop.count] }
 }
 
 private final class NoInserter: TextInserter {
