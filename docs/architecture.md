@@ -77,7 +77,7 @@ flowchart TB
     paste["<b>Final rules,<br/>then paste</b>"]
     mic --> live
     mic --> pause
-    pause -->|"speech up to a pause"| refiner
+    pause -->|"a stretch of speech"| refiner
     refiner --> rules
     rules --> model
     model --> guard
@@ -91,7 +91,7 @@ flowchart TB
 ```
 
 1. **Pass 1 is fast.** The live recognizer shows words as you speak, in gray, because they may still change.
-2. **Pass 2 is accurate.** When the pause detector hears the end of a stretch of speech, the refiner transcribes that stretch again, and its text replaces the gray words. If you go on after a pause, the refiner hears the speech on both sides of the pause together, so text already confirmed can still change. ([ADR-008](../DECISIONS.md#adr-008-speech-stack-chosen-from-spike), [ADR-020](../DECISIONS.md#adr-020-pass-2-hears-the-speech-around-a-pause-together))
+2. **Pass 2 is accurate.** When you pause or stop, the refiner transcribes that stretch again, and its text replaces the gray words. If you go on after a pause, the refiner hears the speech on both sides of the pause together, so text already confirmed can still change. ([ADR-008](../DECISIONS.md#adr-008-speech-stack-chosen-from-spike), [ADR-020](../DECISIONS.md#adr-020-pass-2-hears-the-speech-around-a-pause-together))
 3. **Pass 3 tidies.**
    - **Rules** run as soon as a stretch arrives. They remove fillers ("um", "so yeah"), fix spacing and capitals, turn a spoken "new line" or "new paragraph" into a line break, and write spoken numbers as digits. They also drop a restart that a pause split ("I want to. / I want to say thanks.") and a word said again after a pause ("send the the report"). ([ADR-010](../DECISIONS.md#adr-010-text-cleanup-pass-3), [ADR-011](../DECISIONS.md#adr-011-spoken-numbers-as-digits), [ADR-013](../DECISIONS.md#adr-013-confirmation-latency-and-cross-pause-restarts), [ADR-021](../DECISIONS.md#adr-021-a-word-said-again-after-a-pause-is-written-once))
    - **The model** then removes false starts and restarts, if it is available and switched on. A guard accepts its text only if it changed little and kept every number, name and negation. Otherwise the rules' text stays. ([ADR-010](../DECISIONS.md#adr-010-text-cleanup-pass-3), [evaluation](records/evaluations/2026-12-01-text-cleanup.md))
