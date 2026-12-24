@@ -270,7 +270,7 @@ check "the doctor says so" says "OK    XcodeGen"
 check "a missing XcodeGen is found" finds sandboxed env PATH="$SYSTEM_PATH" "$DOCTOR" --prerequisites
 check "it says how to get XcodeGen" says "Run: brew install xcodegen"
 check "a missing certificate is found" finds sandboxed env ZCLACK_SIGN_IDENTITY="zclack no such certificate" "$DOCTOR" --prerequisites
-check "it says where to read about it" says 'see "Signing certificate" in README.md'
+check "it says where to read about it" says 'see "Signing certificate" in docs/user-guide/install.md'
 check "a missing Xcode is found" finds sandboxed env DEVELOPER_DIR="$WORK/none" "$DOCTOR" --prerequisites
 check "it says Xcode is missing" says "FIX   Xcode is missing."
 check "no write access is found" finds sandboxed env ZCLACK_INSTALL_DIR="$WORK/readonly" "$DOCTOR" --prerequisites

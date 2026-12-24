@@ -62,9 +62,9 @@ check_certificate() {
   if [[ "$valid" == *"\"$IDENTITY\""* ]]; then ok "Signing certificate \"$IDENTITY\""; return; fi
   all="$(security find-identity -p codesigning)"
   if [[ "$all" == *"\"$IDENTITY\""* ]]; then
-    fix "macOS does not trust the signing certificate \"$IDENTITY\"." "Set Code Signing to Always Trust: see \"Signing certificate\" in README.md."
+    fix "macOS does not trust the signing certificate \"$IDENTITY\"." "Set Code Signing to Always Trust: see \"Signing certificate\" in docs/user-guide/install.md."
   else
-    fix "There is no signing certificate named \"$IDENTITY\"." "Create it once: see \"Signing certificate\" in README.md."
+    fix "There is no signing certificate named \"$IDENTITY\"." "Create it once: see \"Signing certificate\" in docs/user-guide/install.md."
   fi
 }
 
