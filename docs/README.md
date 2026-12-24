@@ -51,6 +51,7 @@ Code comments that say "spec §" mean the sections of the 2026-11-29 spec.
 | 2026-12-01 | [Where does punctuation go wrong?](records/evaluations/2026-12-01-punctuation.md) | ADR-010 |
 | 2026-12-01 | [Can text be confirmed sooner?](records/evaluations/2026-12-01-confirmation-latency.md) | ADR-013 |
 | 2026-12-23 | [What happens around a pause?](records/evaluations/2026-12-23-pauses.md) | ADR-020 |
+| 2026-12-23 | [Does FluidAudio 0.18.7 keep the words of long speech?](records/evaluations/2026-12-23-fluidaudio-0.18.7.md) | None needed: zclack uses 0.18.7 |
 
 ### Finished checks and reviews
 

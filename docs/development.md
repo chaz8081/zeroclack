@@ -148,6 +148,13 @@ Commands that replay speech need recordings. The owner's are not in the reposito
 - **A license or privacy trade-off** needs an entry in [DECISIONS.md](../DECISIONS.md) and the owner's approval.
 - **A new dependency** needs a row in [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md); the license check fails without one.
 - **A new version of a dependency** (also from Dependabot) fails the license check until its row names that version. Look at the license of the new version and at its release notes first, for FluidAudio also at anything that touches the network (ADR-007). Then update the row and run `Tools/ci/run-all.sh`.
+- **A new version of FluidAudio** also needs a test with long speech, before and after the update, because `run-all.sh` does not measure accuracy. This plays the LibriSpeech clips (see [Measure](#measure)) five in a row, without pauses, and takes about a minute once it is built:
+
+  ```bash
+  xcrun swift run -c release --package-path Tools/spike zclack-spike pauses --set librispeech --rules-only --chain 5 --pause 0
+  ```
+
+  The last line gives the word error rate (WER), which must not rise. It is 3.28% with 0.18.7. With 0.18.5 it was 5.98%, because words were lost in speech longer than 15 s; the same clips one at a time showed nothing ([evaluation](records/evaluations/2026-12-23-fluidaudio-0.18.7.md)).
 - **A new importable model** needs its fingerprints, an entry in `Tools/models/models.json`, a license row and the owner's approval: see "Adding a model later" in [ADR-016](../DECISIONS.md#adr-016-verified-model-import).
 - **Another entitlement, or another package product in the app,** fails the privacy checks until the allowed list in `check-privacy.sh` changes with it.
 - **What zclack stores, sends or asks permission for** is described in [PRIVACY.md](../PRIVACY.md). Change both together.
