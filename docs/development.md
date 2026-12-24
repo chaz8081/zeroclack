@@ -1,0 +1,137 @@
+# Development
+
+How to find your way in the source code, build zclack and check a change. To install zclack for daily use, follow [Install](user-guide/install.md) instead. For the design behind the folders, read [Architecture](architecture.md).
+
+- [Repository layout](#repository-layout)
+- [Build and run](#build-and-run)
+- [Test and verify](#test-and-verify)
+- [Measure](#measure)
+- [Make a change](#make-a-change)
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `App/` | macOS menu-bar app (SwiftUI), generated into an Xcode project by XcodeGen |
+| `project.yml` | The app's definition for XcodeGen: contents, entitlements, dependencies |
+| `Packages/ZclackCore` | Pipeline logic without any interface (`ZclackCore`), and audio input and files (`ZclackAudio`) |
+| `Packages/ZclackEngines` | Engine adapters: Apple Speech, FluidAudio (Parakeet + Silero), Apple Intelligence (on-device text cleanup), WhisperKit (spike only), and the dev-only model downloader `FluidModelDownload` (not linked into the app) |
+| `Taskfile.yml` | Shortcuts (`task`) for the scripts below |
+| `Tools/install.sh` | Installs, updates and uninstalls zclack |
+| `Tools/doctor.sh` | Checks what installing needs, and the installed app |
+| `Tools/icon` | Draws the app icon |
+| `Tools/models` | Model fingerprints and the script that stages models into the app |
+| `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
+| `Tools/axprobe` | Text-insertion probe (sandboxed vs not) |
+| `Tools/ci` | Tests and checks. `render-screens.sh` draws the app's screens into `build/screens` |
+| `Tests/fixtures` | Prompts and samples for tests and evaluations. The owner's voice recordings stay out of the repository |
+| `docs/` | Documentation: [the index](README.md) says what is where |
+| `DECISIONS.md` | [The decisions](../DECISIONS.md) and their reasons |
+| `PRIVACY.md`, `THIRD_PARTY_LICENSES.md` | [Privacy](../PRIVACY.md) and [licenses](../THIRD_PARTY_LICENSES.md). Both are also shown in the app |
+
+## Build and run
+
+The requirements are those of [Install](user-guide/install.md), except that the [signing certificate](user-guide/install.md#signing-certificate) is optional here.
+
+Set the Xcode to use:
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+```
+
+If `swift` on your PATH comes from swiftly or another toolchain, it may shadow Xcode's. Run Swift commands as `xcrun swift …` with `DEVELOPER_DIR` set.
+
+The app bundles the Parakeet and Silero models, so a build needs them on disk once. The fetch is a dev-only step that uses the network; the app itself never does. If zclack was installed from this source code before, they are already there. Otherwise fetch them, once:
+
+```bash
+xcrun swift run --package-path Tools/spike zclack-spike fetch-models --app-only
+```
+
+Without `--app-only`, the command also fetches the Whisper models, which only the evaluation harness uses.
+
+Build the Release app. This checks the models against `Tools/models/models.sha256`:
+
+```bash
+Tools/ci/build-app.sh
+```
+
+Open it. Quit an installed zclack first, or the two copies compete for the hotkey:
+
+```bash
+open build/DerivedData.noindex/Build/Products/Release/Zclack.app
+```
+
+### In Xcode
+
+Run `Tools/models/stage-models.sh` once, then:
+
+```bash
+xcodegen generate
+open Zclack.xcodeproj
+```
+
+### Signing
+
+`build-app.sh` signs ad hoc unless `ZCLACK_SIGN_IDENTITY` names your certificate:
+
+```bash
+ZCLACK_SIGN_IDENTITY="zclack Local Signing" Tools/ci/build-app.sh
+```
+
+An ad-hoc signature changes on every build, so macOS asks for the permissions again, and you must remove the old zclack entry from Device Control and Data Access with **−** before adding the new build. Builds from Xcode or `xcodebuild test` are always ad-hoc signed. The privacy checks pass with either signature.
+
+## Test and verify
+
+Run everything (or `task test`). It takes one to two minutes once everything has been built:
+
+```bash
+Tools/ci/run-all.sh
+```
+
+To run only the app tests (they build into `build/TestDerivedData.noindex`, away from the Release build):
+
+```bash
+xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData.noindex test
+```
+
+`run-all.sh` builds the Release app once, then runs these at the same time:
+
+- **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
+- **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app and its source; see [below](#privacy-checks).
+- **License check** (`Tools/ci/check-licenses.sh`). Every remote package in the committed `Package.resolved` files and in the app's own package resolution has a row in `THIRD_PARTY_LICENSES.md` with the same source URL, and every importable model in `Tools/models/models.json` has a row naming its license. Binary targets fetched by URL and vendored sources are not visible to it; they are covered by hand in the register.
+- **Check self-test** (`Tools/ci/test-checks.sh`). It plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
+- **Installer tests** (`Tools/ci/test-install.sh`). They run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
+- **A test of `run-all.sh` itself** (`Tools/ci/test-run-all.sh`), with fakes: a failure in any part must fail the run.
+
+### Privacy checks
+
+`check-privacy.sh` fails unless all of this is true:
+
+- **Signature:** the code signature is valid and hardened runtime is on.
+- **Entitlements:** they are exactly App Sandbox, audio input and user-selected read-only file access (for model import, ADR-016), each on. Any other key fails, including any network entitlement, read-write file access or bookmarks.
+- **Code in the app:** the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries.
+- **Dependencies:** the app depends on exactly five package products (`ZclackCore`, `ZclackAudio`, `AppleSpeechEngine`, `FluidAudioEngine` and `AppleIntelligenceEngine`), and its Release link inputs contain no WhisperKit or dev-downloader code.
+- **Apple Intelligence stays on this Mac:** no source (app, packages, spike) names Private Cloud Compute, and the executable references it neither as a symbol nor as a string, in any architecture. The check fails if a tool fails.
+- **Offline library:** the launch code calls `AppBootstrap.run()`, which calls `FluidOffline.enforce()`.
+- **Bundled models:** the files are exactly those in `Tools/models/models.sha256`, each with its recorded SHA-256 (no extra files, symlinks or executable files).
+- **Import manifest:** the one in the app (`models.sha256`, `models.json`) is byte for byte `Tools/models`.
+- **Clipboard:** every clipboard write in the source goes through the one function that keeps it on this Mac.
+- **History:** every history database in the source is set up with iCloud sync off.
+
+## Measure
+
+`Tools/spike` holds `zclack-spike`, the evaluation harness. It replays recordings through the same core and adapters as the app and reports accuracy, latency and punctuation. This lists its commands:
+
+```bash
+xcrun swift run --package-path Tools/spike zclack-spike --help
+```
+
+Commands that replay speech need recordings. The owner's are not in the repository; `Tools/spike/scripts/fetch-librispeech.sh` downloads a public test set. `report` rewrites the results table in [the spike report](spike/report.md) from `docs/spike/results`. Put a new evaluation in `docs/records/evaluations`.
+
+## Make a change
+
+- **A license or privacy trade-off** needs an entry in [DECISIONS.md](../DECISIONS.md) and the owner's approval.
+- **A new dependency** needs a row in [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md); the license check fails without one.
+- **A new importable model** needs its fingerprints, an entry in `Tools/models/models.json`, a license row and the owner's approval: see "Adding a model later" in [ADR-016](../DECISIONS.md#adr-016-verified-model-import).
+- **Another entitlement, or another package product in the app,** fails the privacy checks until the allowed list in `check-privacy.sh` changes with it.
+- **What zclack stores, sends or asks permission for** is described in [PRIVACY.md](../PRIVACY.md). Change both together.
