@@ -4,7 +4,7 @@
 
 - **Date:** 2026-12-01
 - **macOS:** 27.2.1 (Apple Silicon, M4 Max)
-- **Commit:** 1a46ec6 on `cleanup/pass3`
+- **Commit:** f77b2bb on `cleanup/pass3`
 - **Build:** `Tools/ci/build-app.sh`, Release
 - **Checklist:** plan Task 10 (`docs/records/plans/2026-11-30-text-cleanup.md`)
 
