@@ -1,5 +1,7 @@
 # zclack Text Cleanup (Pass 3) Implementation Plan
 
+> **Record, not instructions.** Plan of 2026-11-30, carried out as [ADR-010](../../../DECISIONS.md#adr-010-text-cleanup-pass-3). For zclack as it is now, read [the architecture](../../architecture.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Tidy each refined stretch of dictation before it is pasted. Rules remove fillers, fix spacing and capitals, and turn spoken "new line" and "new paragraph" into line breaks. Apple Intelligence's on-device model then removes false starts and repeated restarts, guarded so that numbers, names and negations never change.

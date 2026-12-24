@@ -1,5 +1,7 @@
 # UX polish and simple install
 
+> **Record.** Design of 2026-12-22, built as [ADR-017](../../../DECISIONS.md#adr-017-local-installer) and [ADR-018](../../../DECISIONS.md#adr-018-ux). For zclack as it is now, read [the architecture](../../architecture.md).
+
 - **Date:** 2026-12-22
 - **Status:** Design approved by the owner in chat (2026-12-22: "Just me for now", panel A). Written spec approved 2026-12-22.
 - **Context:** Dictation, cleanup, settings, history and model import work, but zclack still looks like a development build. It runs from `build/DerivedData`, has no icon, opens on a dense checklist, shows engine names while you talk, and has an 11-item menu.

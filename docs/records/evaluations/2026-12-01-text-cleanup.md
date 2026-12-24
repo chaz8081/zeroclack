@@ -1,5 +1,7 @@
 # Cleanup pass 3 evaluation
 
+> **Record.** Measurements of 2026-12-01 to 2026-12-02 behind [ADR-010](../../../DECISIONS.md#adr-010-text-cleanup-pass-3) and [ADR-013](../../../DECISIONS.md#adr-013-confirmation-latency-and-cross-pause-restarts).
+
 - Date: 2026-12-01
 - macOS: 27.2.1
 - Commits: baseline at b4069a2 (plus the uncommitted eval command); tuning on top of 8e0dc23;

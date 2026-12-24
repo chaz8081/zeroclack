@@ -1,5 +1,7 @@
 # Owner check: text cleanup (pass 3)
 
+> **Record.** Finished owner check of 2026-12-01, of [ADR-010](../../../DECISIONS.md#adr-010-text-cleanup-pass-3). What is still open is in [open hand checks](../../verification/open-checks.md).
+
 - **Date:** 2026-12-01
 - **macOS:** 27.2.1 (Apple Silicon, M4 Max)
 - **Commit:** 1a46ec6 on `cleanup/pass3`

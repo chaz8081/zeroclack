@@ -1,5 +1,7 @@
 # Punctuation evaluation
 
+> **Record.** Measurement of 2026-12-01 behind the seam rule in [ADR-010](../../../DECISIONS.md#adr-010-text-cleanup-pass-3). [The evaluation of pauses](2026-12-23-pauses.md) has later numbers.
+
 - Date: 2026-12-01
 - macOS: 27.2.1 (Apple Silicon, M4 Max), Apple Intelligence available (on-device model)
 - Base: `main` at 109f952 (text cleanup, ADR-010)
