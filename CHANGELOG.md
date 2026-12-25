@@ -56,6 +56,7 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - An app that is slow to hand over what you copied no longer holds up the paste.
 - Typing in the History window's search field no longer stalls with a long history.
 - The speech library no longer writes its progress messages to macOS's log or the console.
+- Opening another copy of zclack, outside your Applications folder, no longer makes that copy the one that opens at login.
 
 ## [0.2.0] - 2026-12-22
 

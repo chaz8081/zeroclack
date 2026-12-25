@@ -5,7 +5,13 @@ import Testing
 
 @MainActor
 private final class FakeLoginItem: LoginItemService {
-    var status: SMAppService.Status = .notRegistered
+    var stored: SMAppService.Status = .notRegistered
+    /// How often zclack asked macOS for the state.
+    private(set) var reads = 0
+    var status: SMAppService.Status {
+        get { reads += 1; return stored }
+        set { stored = newValue }
+    }
     /// What registering leads to.
     var afterRegister: SMAppService.Status = .enabled
     var fails = false
@@ -57,5 +63,22 @@ private final class FakeLoginItem: LoginItemService {
     @Test func onlyAnInstalledCopyCanOpenAtLogin() {
         #expect(item().isInstalled)
         #expect(!item(at: "/Users/me/zeroclack/build/Release/Zclack.app").isInstalled)
+    }
+
+    /// macOS moves the login item to whichever copy asks about it, even if it only reads the state.
+    @Test func aCopyOutsideApplicationsNeverAsksMacOS() {
+        service.stored = .enabled
+        let item = item(at: "/Users/me/zeroclack/build/Release/Zclack.app")
+        item.refresh()
+        item.set(true)
+        item.set(false)
+        #expect(service.reads == 0 && service.stored == .enabled)
+        #expect(!item.isOn && item.error == nil)
+    }
+
+    /// The tests run inside a Debug build of zclack. With the installed copy's identifier it would
+    /// share that copy's login item, permissions, settings and history.
+    @Test func theTestsRunInACopyWithItsOwnIdentifier() {
+        #expect(Bundle.main.bundleIdentifier == "dev.zclack.app.debug")
     }
 }

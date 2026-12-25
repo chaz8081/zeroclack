@@ -71,6 +71,10 @@ targets:
         # Debug keeps the default so tests and the debugger can attach.
         Release:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        # The tests run inside a Debug build. With an identifier of its own, it can't take the login
+        # item, the permissions, the settings or the history of the installed copy (ADR-017).
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.zclack.app.debug
     dependencies:
       - package: ZclackCore
         product: ZclackCore

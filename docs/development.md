@@ -86,6 +86,8 @@ ZCLACK_SIGN_IDENTITY="zclack Local Signing" Tools/ci/build-app.sh
 
 An ad-hoc signature changes on every build, so macOS asks for the permissions again, and you must remove the old zclack entry from Device Control and Data Access (System & App Protection Override on macOS 27.3) with **−** before adding the new build. Builds from Xcode or `xcodebuild test` are always ad-hoc signed. The privacy checks pass with either signature.
 
+A Debug build, which is what Xcode and the tests run, has the identifier `dev.zclack.app.debug`. To macOS it is another app, with its own permissions, settings and history. So it can't disturb the zclack in your Applications folder ([ADR-017](../DECISIONS.md#adr-017-local-installer)). A Release build has the real identifier `dev.zclack.app`: quit the installed zclack before you open one from the build folder.
+
 ## Test and verify
 
 Run everything (or `task test`). It takes one to two minutes once everything has been built:

@@ -23,7 +23,9 @@ struct SystemLoginItem: LoginItemService {
 final class LoginItem {
     private(set) var status: SMAppService.Status
     private(set) var error: String?
-    /// A login item registered from a build folder would break at the next build.
+    /// Only the copy in Applications has to do with the login item. One registered from a build folder
+    /// would break at the next build. And macOS moves the login item to whichever copy asks about it,
+    /// even if it only reads the state, so any other copy must not ask at all.
     let isInstalled: Bool
     private let service: any LoginItemService
     private let log: ErrorLog
@@ -32,9 +34,10 @@ final class LoginItem {
         self.log = log
         let service = service ?? SystemLoginItem()
         self.service = service
-        status = service.status
-        isInstalled = appURL.deletingLastPathComponent().path(percentEncoded: false)
+        let isInstalled = appURL.deletingLastPathComponent().path(percentEncoded: false)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "Applications"
+        self.isInstalled = isInstalled
+        status = isInstalled ? service.status : .notRegistered
     }
 
     /// On, or waiting for the user's approval in System Settings.
@@ -43,10 +46,12 @@ final class LoginItem {
 
     /// Re-reads the setting: the user can change it in System Settings at any time.
     func refresh() {
+        guard isInstalled else { return }
         if status != service.status { status = service.status }
     }
 
     func set(_ on: Bool) {
+        guard isInstalled else { return }
         error = nil
         var thrown: (any Error)?
         do {
