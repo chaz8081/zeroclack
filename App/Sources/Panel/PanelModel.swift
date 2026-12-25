@@ -107,12 +107,12 @@ final class PanelModel {
 
     /// Something read the text after all: the last one that nothing had taken. Returns that text. A
     /// dictation that is running keeps the panel.
-    func textWasTaken(clipboardLoss: ClipboardLoss?) -> String? {
+    func textWasTaken(clipboardLoss: @autoclosure () -> ClipboardLoss?) -> String? {
         guard let index = unpasted.lastIndex(where: \.mayStillBeTaken) else { return nil }
         let isShown = showsUnpastedText
         let taken = unpasted.remove(at: index)
         if isShown {
-            let report = PanelReport.pasted(clipboardLoss: clipboardLoss)
+            let report = PanelReport.pasted(clipboardLoss: clipboardLoss())
             present(report.state, hideAfter: report.hideAfter)
         }
         return taken.text

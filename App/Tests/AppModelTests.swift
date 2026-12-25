@@ -84,6 +84,18 @@ import ZclackCore
         #expect(model.panel.state == .listening)
         #expect(await eventually { !model.session.snapshot.isEmpty })
     }
+    /// The report of a paste nobody took says nothing about the old clipboard, so it is still to tell.
+    @Test func aClosedClipboardIsStillMentionedAfterAPasteNobodyTook() async {
+        let inserter = FakeInserter(outcome: .notTaken(nil))
+        inserter.clipboardLoss = ClipboardLoss(reason: .notAllowed, isPartial: false)
+        let model = makeModel(inserter: inserter)
+        model.startDictation()
+        while model.session.snapshot.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await model.stopDictation()
+        inserter.onLateRead?()
+        #expect("\(model.panel.state)".contains("read the clipboard"))
+    }
+
     @Test func launchWorkIsSkippedWhileHostingTests() {
         // AppDelegate calls launch() (hotkey registration, setup window) only when this is false.
         #expect(AppModel.isHostingTests)

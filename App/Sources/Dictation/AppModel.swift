@@ -415,13 +415,15 @@ final class AppModel {
     /// Shows how a finished dictation went: after a stop, or after the microphone ended it.
     private func show(_ result: DictationResult) {
         permissions.refresh()
+        // Only the report of a paste says it.
+        let loss = result.outcome == .pasted ? clipboardLossToTell() : nil
         panel.present(
-            PanelReport(result: result, canPaste: permissions.accessibility, clipboardLoss: clipboardLossToTell()),
+            PanelReport(result: result, canPaste: permissions.accessibility, clipboardLoss: loss),
             text: result.text)
     }
 
     /// Why the old clipboard is not put back, for the panel. If macOS doesn't let zclack read it, that
-    /// is so every time, and said only the first time.
+    /// is so every time, and said only the first time. Ask only when the panel will show it.
     private func clipboardLossToTell() -> ClipboardLoss? {
         guard let loss = inserter.clipboardLoss, loss.reason == .notAllowed else { return inserter.clipboardLoss }
         defer { toldClipboardIsClosed = true }
