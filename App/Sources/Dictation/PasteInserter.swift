@@ -111,6 +111,9 @@ final class PasteInserter: TextInserter {
         self.log = log
     }
 
+    /// A reader from the start of the dictation is still held (for tests).
+    var hasEarlyReader: Bool { early != nil }
+
     /// The old clipboard has not come back yet.
     var hasPendingRestore: Bool { current != nil }
 
@@ -179,8 +182,10 @@ final class PasteInserter: TextInserter {
     private func oldContents() async -> PasteboardSnapshot {
         // The clipboard still holds the previous dictation: what was there before it is known.
         if holdsOurText, let current { return current.old }
-        let unchanged = early.flatMap { $0.changeCount == pasteboard.changeCount ? $0 : nil }
-        let reader = unchanged ?? readClipboard(pasteLimits)
+        // Ended before a second reader starts: with two at work while the clipboard changes, AppKit
+        // can throw an exception (ADR-027).
+        if let early, early.changeCount != pasteboard.changeCount { unprepare() }
+        let reader = early ?? readClipboard(pasteLimits)
         let old = await reader.snapshot(within: pasteLimits.time)
         // Copied in this very moment: too late to read it, and what was read is out of date.
         return reader.changeCount == pasteboard.changeCount ? old : .lost(.tooSlow)

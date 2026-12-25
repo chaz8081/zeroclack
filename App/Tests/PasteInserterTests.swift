@@ -79,7 +79,11 @@ final class FakeEnvironment: InsertionEnvironment {
     var onPaste: (() -> Void)?
     func waitForModifierRelease(timeout: Duration) async -> Bool { modifiersReleased }
     var clipboardIsOpen = true
-    func mayRead(_ pasteboard: NSPasteboard) -> Bool { clipboardIsOpen }
+    var onMayRead: (() -> Void)?
+    func mayRead(_ pasteboard: NSPasteboard) -> Bool {
+        onMayRead?()
+        return clipboardIsOpen
+    }
     func postCommandV() {
         pastes += 1
         onPaste?()
@@ -573,6 +577,19 @@ final class FakeEnvironment: InsertionEnvironment {
         #expect(inserter.clipboardLoss == nil)
         #expect(pasteboard.string(forType: .string) == "copied meanwhile")
         pasteboard.releaseGlobally()
+    }
+
+    /// Two readers at work while the clipboard changes can make AppKit throw.
+    @Test func theEarlyReaderEndsBeforeASecondOneStarts() async {
+        putOldContents()
+        let inserter = inserter()
+        inserter.prepare()
+        pasteboard.writeLocal(string: "copied while speaking")
+        var heldAtSecondReading: Bool?
+        environment.onMayRead = { heldAtSecondReading = inserter.hasEarlyReader }
+        _ = await insertAndRestore("new", with: inserter)
+        #expect(heldAtSecondReading == false)
+        #expect(pasteboard.string(forType: .string) == "copied while speaking")
     }
 
     @Test func contentsThatAreTooBigAreNotPutBack() async {
