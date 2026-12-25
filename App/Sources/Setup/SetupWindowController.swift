@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The setup window as `AppModel` sees it; faked in tests.
+/// The setup window as `SetupModel` sees it; faked in tests.
 @MainActor
 protocol SetupWindowPresenting: AnyObject {
     var isVisible: Bool { get }
@@ -87,7 +87,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate, SetupWindowPresen
                 guard let self else { return }
                 let before = (self.model.permissions.microphone, self.model.permissions.accessibility)
                 self.model.permissions.refresh()
-                self.model.updateSetup()
+                self.model.setup.update()
                 let after = (self.model.permissions.microphone, self.model.permissions.accessibility)
                 // A permission changed in System Settings: bring the window back into view
                 // (without activating zclack) so the user sees the next step after closing Settings.

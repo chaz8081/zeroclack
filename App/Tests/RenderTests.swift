@@ -82,7 +82,7 @@ struct RenderTests {
     }
 
     private static func setup(_ name: String, _ world: SetupWorld, openedPasteSettings: Bool = false) throws {
-        if openedPasteSettings { world.model.openPasteSettings() }
+        if openedPasteSettings { world.model.setup.openPasteSettings() }
         let view = SetupView(model: world.model)
         // Draws the buttons as in the front window, so the prominent one shows.
         try attach("setup-\(name)", view.environment(\.controlActiveState, .key))
@@ -110,7 +110,7 @@ struct RenderTests {
                                    hotkeyConflict: hotkeyConflict, hearsText: hearsText)
             worlds.append(world)
             await world.engines.prepareSpeechModel()
-            world.model.updateSetup()
+            world.model.setup.update()
             return world
         }
 
@@ -121,13 +121,13 @@ struct RenderTests {
         try Self.setup("2-model-needed", speech)
         var download = Task { await speech.engines.downloadSpeechModel() }
         while speech.engines.speechModel != .downloading { try await Task.sleep(for: .milliseconds(5)) }
-        speech.model.updateSetup()
+        speech.model.setup.update()
         try Self.setup("2-model-downloading", speech)
         // The download asks for the continuation a moment after the state changes.
         try await Task.sleep(for: .milliseconds(50))
         speech.speech.failDownload()
         await download.value
-        speech.model.updateSetup()
+        speech.model.setup.update()
         try Self.setup("2-model-failed", speech)
         let checking = await world(paste: false, speech: .supported)
         checking.speech.holdStatus()
@@ -146,15 +146,15 @@ struct RenderTests {
         try Self.setup("3-paste", await world(paste: false))
         try Self.setup("3-paste-opened", await world(paste: false), openedPasteSettings: true)
         let restarted = await world(paste: false)
-        restarted.model.showSetup(resuming: .paste)
+        restarted.model.setup.show(resuming: .paste)
         try Self.setup("3-paste-still-off", restarted)
         try Self.setup("3-paste-still-off-opened", restarted, openedPasteSettings: true)
         // The most this step can hold: still off, and the next restart failed too.
-        restarted.model.relaunch()
-        while !restarted.model.restartFailed { try await Task.sleep(for: .milliseconds(5)) }
+        restarted.model.setup.relaunch()
+        while !restarted.model.setup.restartFailed { try await Task.sleep(for: .milliseconds(5)) }
         try Self.setup("3-paste-restart-failed", restarted, openedPasteSettings: true)
         let waiting = await world(paste: false, hearsText: true)
-        waiting.model.showSetup(resuming: .paste)
+        waiting.model.setup.show(resuming: .paste)
         try await waiting.leaveUnpastedText()
         try Self.setup("3-paste-unpasted-text", waiting, openedPasteSettings: true)
 
@@ -163,12 +163,12 @@ struct RenderTests {
         try Self.setup("4-try", ready)
         try Self.setup("4-try-loading-accuracy", await world())
         let copies = await world(paste: false, installed: false)
-        copies.model.skipPasteSetup()
+        copies.model.setup.skipPaste()
         try Self.setup("4-try-no-paste-not-installed", copies)
         // The most this step can hold: a long hotkey warning and approval needed.
         let busy = await world(paste: false, hotkeyConflict: true)
         busy.model.hotkey.inputSourceChanged()
-        busy.model.skipPasteSetup()
+        busy.model.setup.skipPaste()
         busy.loginService.status = .requiresApproval
         busy.model.loginItem.refresh()
         busy.model.hotkey.mode = .toggle
@@ -186,7 +186,7 @@ struct RenderTests {
         failed.model.hotkey.activate()
         defer { failed.model.hotkey.deactivate() }
         #expect(failed.model.hotkey.error != nil)
-        failed.model.skipPasteSetup()
+        failed.model.setup.skipPaste()
         failed.loginService.status = .requiresApproval
         failed.model.loginItem.refresh()
         try Self.setup("4-try-hotkey-error", failed)

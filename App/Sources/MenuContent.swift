@@ -42,7 +42,7 @@ struct MenuContent: View {
     private func fix(_ problem: MenuStatus.Problem) {
         switch problem {
         case .setup:
-            model.showSetup()
+            model.setup.show()
         case .chooseHotkey, .hotkeyConflict:
             model.settingsTab = .general // says what is wrong, next to the hotkey
             show(WindowID.settings)

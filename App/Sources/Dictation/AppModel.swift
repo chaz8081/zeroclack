@@ -24,19 +24,11 @@ final class AppModel {
     let loginItem: LoginItem
     let hotkey: HotkeyModel
     let panel: PanelModel
+    let setup: SetupModel
     @ObservationIgnored private let capture: any AudioCapture
     /// The last dictation that ended with words, without its audio, for Copy Last Dictation.
     /// Kept here because `session.lastResult` is replaced when a later dictation starts.
     private var lastDictation: DictationResult?
-    /// The step the setup window shows.
-    private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: .working, paste: false))
-    /// Setup has never been finished: it opens at launch.
-    private(set) var setupUnfinished: Bool
-    /// Restart zclack couldn't start the new copy; cleared by the next try.
-    private(set) var restartFailed = false
-    static let restartFailure = "zclack couldn't restart. Quit it from the menu, then open it again."
-    /// Setup's Open System Settings was clicked on the paste step.
-    private(set) var openedPasteSettings = false
 
     var cleanupRules: Bool { didSet { defaults.set(cleanupRules, forKey: Self.cleanupRulesKey) } }
     /// Join a dictation to the one pasted just before it (ADR-019, a trial).
@@ -77,15 +69,6 @@ final class AppModel {
     @ObservationIgnored private var launched = false
     /// Builds a dictation's recognizer; the flag is whether Parakeet may refine it.
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
-    @ObservationIgnored private let makeSetupWindow: @MainActor (AppModel) -> any SetupWindowPresenting
-    @ObservationIgnored private var setupWindow: (any SetupWindowPresenting)?
-    /// Setup opens by itself at most once per launch, and not after the user has seen it.
-    @ObservationIgnored private var setupHasOpened = false
-    /// Download was clicked in the open setup window.
-    @ObservationIgnored private var agreedToDownload = false
-    /// Restart zclack was clicked and the new copy is starting.
-    @ObservationIgnored private var isRelaunching = false
-    @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     @ObservationIgnored private let joiner: DictationJoiner
     private let system: SystemCalls
@@ -95,8 +78,6 @@ final class AppModel {
     private static let aiCleanupKey = "aiCleanup"
     private static let joinsDictationsKey = "joinsDictations"
     private static let speechModeKey = "speechMode"
-    private static let setupFinishedKey = "setupFinished"
-    private static let setupStepKey = "setupStepAfterRestart"
 
     /// The defaults are the app's production wiring; tests pass fakes.
     init(
@@ -136,7 +117,6 @@ final class AppModel {
         joiner.isEnabled = defaults.bool(forKey: Self.joinsDictationsKey)
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
-        setupUnfinished = !defaults.bool(forKey: Self.setupFinishedKey)
         self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
         let capture = capture ?? MicrophoneSource()
         self.capture = capture
@@ -144,14 +124,18 @@ final class AppModel {
             capture: capture, inserter: inserter ?? PasteInserter(joiner: joiner), stopDeadline: stopDeadline)
         hotkey = HotkeyModel(defaults: defaults, session: session, system: system)
         panel = PanelModel(session: session, system: system)
+        setup = SetupModel(
+            defaults: defaults, permissions: self.permissions, engines: self.engines, session: session,
+            hotkey: hotkey, panel: panel, system: system)
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         let makePanel = makePanel ?? { PanelController(model: $0) }
-        self.makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
+        let makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.panel.present(.finishing) }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
         hotkey.onAction = { [weak self] action in self?.perform(action) }
         panel.makeWindow = { [weak self] in self.map { makePanel($0) } }
+        setup.makeWindow = { [weak self] in self.map { makeSetupWindow($0) } }
     }
 
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
@@ -183,10 +167,10 @@ final class AppModel {
         // Built now so the first dictation shows it at once.
         panel.prepareWindow()
         checkAICleanup()
-        openSetupAtLaunch()
+        setup.openAtLaunch()
         Task {
             await engines.prepareSpeechModel()
-            if speechModelNeedsSetup { openSetupIfNeeded() }
+            if setup.speechModelNeedsSetup { setup.openIfNeeded() }
         }
         // Parakeet's first load takes up to 20 s; dictation works without it meanwhile. Not
         // loaded at all while Settings says Apple only. An imported model whose files changed
@@ -194,16 +178,6 @@ final class AppModel {
         Task {
             await models.launchChecks()
             if speechMode == .parakeet { await engines.prepareRefinement() }
-        }
-    }
-
-    /// Back from setup's Restart button: carry on there. Otherwise open setup if it has never
-    /// been finished or a permission is missing; no need to wait for the engines.
-    func openSetupAtLaunch() {
-        if let step = takeRememberedSetupStep() {
-            showSetup(resuming: step)
-        } else {
-            openSetupIfNeeded()
         }
     }
 
@@ -216,25 +190,12 @@ final class AppModel {
 
     var isDictating: Bool { session.phase == .listening }
 
-    /// Something only the user can fix keeps zclack from dictating. Accessibility is not one of
-    /// them: without it zclack copies the text instead of pasting it.
-    var needsSetup: Bool {
-        permissions.microphone != .granted || speechModelNeedsSetup
-    }
-
-    private var speechModelNeedsSetup: Bool {
-        switch engines.speechModel {
-        case .needsDownload, .unsupported, .failed: true
-        default: false
-        }
-    }
-
     enum SettingsTab: String { case general, dictation, privacy, about }
     /// The Settings tab in front; a menu item that fixes something chooses it.
     var settingsTab: SettingsTab = .general
 
     var menuStatus: MenuStatus {
-        MenuStatus(phase: session.phase, needsSetup: needsSetup, speechModelReady: engines.canDictate,
+        MenuStatus(phase: session.phase, needsSetup: setup.isNeeded, speechModelReady: engines.canDictate,
                    downloadingSpeechModel: engines.speechModel == .downloading,
                    canPaste: permissions.accessibility, hotkey: hotkey.status)
     }
@@ -284,145 +245,10 @@ final class AppModel {
         return permissions.accessibility ? "Release to paste" : "Release to copy"
     }
 
-    // MARK: Setup (ADR-018)
-
-    var setupStatus: SetupFlow.Status {
-        SetupFlow.Status(
-            microphone: permissions.microphone == .granted,
-            speechModel: setupSpeechModel,
-            paste: permissions.accessibility)
-    }
-
-    private var setupSpeechModel: SetupFlow.SpeechModel {
-        switch engines.speechModel {
-        case .ready: .ready
-        case .unknown, .checking, .preparing: .working
-        case .needsDownload, .downloading, .unsupported, .failed: .needsUser
-        }
-    }
-
-    /// Setup's Download button: the click is the user's consent to the download.
-    func downloadSpeechModel() async {
-        agreedToDownload = true
-        await engines.downloadSpeechModel()
-    }
-
-    /// Setup's Try Again button. Goes on to download again only if the user clicked Download in
-    /// this window: without that click nothing is downloaded.
-    func retrySpeechModel() async {
-        await engines.prepareSpeechModel()
-        if agreedToDownload, engines.speechModel == .needsDownload {
-            await engines.downloadSpeechModel()
-        }
-    }
-
-    var shouldOpenSetup: Bool { needsSetup || setupUnfinished }
-
-    /// Settings' Allow… and Run Setup Again…: unlike the menu and the hotkey, they also move an
-    /// open window to the first step that needs doing, such as a paste step skipped earlier.
-    func runSetupAgain() {
-        permissions.refresh()
-        if setupWindow?.isVisible == true {
-            // A rebuilt setup starts without the consent to download, like a newly opened one.
-            agreedToDownload = false
-            moveSetup(to: SetupFlow(status: setupStatus, resuming: setup.pasteStillOff ? .paste : nil))
-        }
-        showSetup()
-    }
-
-    /// Opens setup at the first step that still needs doing, or brings it forward. An open
-    /// window keeps its step, and with it a skipped paste step.
-    func showSetup(resuming step: SetupFlow.Step? = nil) {
-        permissions.refresh()
-        setupHasOpened = true
-        if setupWindow?.isVisible != true {
-            setup = SetupFlow(status: setupStatus, resuming: step)
-            agreedToDownload = false
-            openedPasteSettings = false
-        }
-        if setupWindow == nil { setupWindow = makeSetupWindow(self) }
-        setupWindow?.show()
-    }
-
-    /// A permission or the speech model changed while setup is open. Assigns only changes, so
-    /// polling does not redraw the views that read the step.
-    func updateSetup() {
-        var updated = setup
-        updated.update(setupStatus)
-        moveSetup(to: updated)
-    }
-
-    func skipPasteSetup() {
-        var updated = setup
-        updated.skipPaste(setupStatus)
-        moveSetup(to: updated)
-    }
-
-    /// The step can change while the user is looking at the window, so VoiceOver is told. Not
-    /// during a dictation: the microphone would pick up the announcement.
-    private func moveSetup(to updated: SetupFlow) {
-        guard updated != setup else { return }
-        let isNewStep = updated.step != setup.step
-        setup = updated
-        if isNewStep { setupWindow?.setAside(false) }
-        if isNewStep, setupWindow?.isVisible == true, session.phase == .idle {
-            system.announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
-        }
-    }
-
-    func finishSetup() {
-        setupUnfinished = false
-        defaults.set(true, forKey: Self.setupFinishedKey)
-        setupWindow?.close()
-    }
-
-    /// Kept in preferences because macOS ignores launch arguments from a sandboxed app.
-    func rememberSetupStep(_ step: SetupFlow.Step) { defaults.set(step.rawValue, forKey: Self.setupStepKey) }
-
-    func takeRememberedSetupStep() -> SetupFlow.Step? {
-        defer { defaults.removeObject(forKey: Self.setupStepKey) }
-        return defaults.string(forKey: Self.setupStepKey).flatMap(SetupFlow.Step.init(rawValue:))
-    }
-
-    /// Setup's Open System Settings on the paste step. The window moves aside and stays above
-    /// System Settings, so its steps can be followed there.
-    func openPasteSettings() {
-        openedPasteSettings = true
-        setupWindow?.setAside(true)
-        permissions.requestAccessibility()
-    }
-
-    /// Not during a dictation, and not while the panel holds unpasted text: a restart loses both.
-    var canRelaunch: Bool { session.phase == .idle && !panel.hasUnpastedText }
-
-    /// Starts a fresh zclack and quits this one, for when macOS doesn't tell this copy that the
-    /// paste permission changed (seen on 2026-11-30, not on 2026-12-22). Setup reopens at its
-    /// step.
-    func relaunch() {
-        guard !isRelaunching, canRelaunch else { return }
-        isRelaunching = true
-        restartFailed = false
-        rememberSetupStep(setup.step)
-        // Both copies run for a moment: the new one must find the hotkey free.
-        let hadHotkey = hotkey.isActive
-        hotkey.deactivate()
-        Task {
-            if await system.startNewInstance() {
-                system.quit()
-            } else {
-                _ = takeRememberedSetupStep() // the next ordinary launch must not resume it
-                if hadHotkey { hotkey.activate() }
-                isRelaunching = false
-                restartFailed = true
-                system.announce(Self.restartFailure)
-            }
-        }
-    }
-
     /// What quitting now would lose, if anything: the app asks first (`AppDelegate`).
     var quitWarning: QuitWarning? {
-        // The new copy is already running (`relaunch()`, which waits for both of these).
-        guard !isRelaunching else { return nil }
+        // The new copy is already running (`SetupModel.relaunch()`, which waits for both of these).
+        guard !setup.isRelaunching else { return nil }
         if session.phase == .listening || session.phase == .finishing { return .dictating }
         return panel.hasUnpastedText ? .unpastedText : nil
     }
@@ -465,7 +291,7 @@ final class AppModel {
 
     func startDictation() {
         // This copy is about to quit: words spoken now would be lost.
-        guard !isRelaunching else { return }
+        guard !setup.isRelaunching else { return }
         // Before the hotkey's own release can be counted.
         let countsAtStart = joiner.currentCounts()
         // Started from the menu while Settings records a shortcut: the hotkey must work again,
@@ -478,7 +304,7 @@ final class AppModel {
         if !knownGranted { permissions.refreshMicrophone() }
         guard permissions.microphone == .granted else {
             if panel.hasUnpastedText { panel.presentStartFailure("Microphone access is off.") }
-            showSetup()
+            setup.show()
             return
         }
         guard let recognizer = makeRecognizer(engines, speechMode == .parakeet) else {
@@ -487,7 +313,7 @@ final class AppModel {
                 panel.presentStartFailure("Still loading. Try again in a few seconds.")
             default:
                 panel.presentStartFailure("Finish setup to start dictating.")
-                showSetup()
+                setup.show()
             }
             return
         }
@@ -584,26 +410,5 @@ final class AppModel {
         saveToHistory(result)
         guard result.interruption == nil else { return show(result) }
         panel.present(PanelReport(failed: result), text: result.text)
-    }
-
-    /// Opens setup unprompted if it is still needed, at most once per launch, and never during a
-    /// dictation: activating zclack would take keyboard focus from the app being dictated into.
-    /// Waits for the session to go idle instead.
-    func openSetupIfNeeded() {
-        guard shouldOpenSetup, !setupHasOpened else { return }
-        guard session.phase == .idle else {
-            guard !setupDeferred else { return }
-            setupDeferred = true
-            withObservationTracking {
-                _ = session.phase
-            } onChange: { [weak self] in
-                Task { @MainActor in
-                    self?.setupDeferred = false
-                    self?.openSetupIfNeeded()
-                }
-            }
-            return
-        }
-        showSetup()
     }
 }

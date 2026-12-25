@@ -12,7 +12,7 @@ struct SetupView: View {
 
     var body: some View {
         Group {
-            switch model.setup.step {
+            switch model.setup.flow.step {
             case .microphone: MicrophoneStep(model: model)
             case .speechModel: SpeechModelStep(model: model)
             case .paste: PasteStep(model: model)
@@ -22,7 +22,7 @@ struct SetupView: View {
         .padding(28)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
         // The window's timer covers the permissions; this covers the speech model.
-        .onChange(of: model.setupStatus) { model.updateSetup() }
+        .onChange(of: model.setup.status) { model.setup.update() }
     }
 }
 
@@ -117,10 +117,10 @@ private struct SpeechModelStep: View {
         } buttons: {
             switch model.engines.speechModel {
             case .needsDownload:
-                Button("Download") { Task { await model.downloadSpeechModel() } }
+                Button("Download") { Task { await model.setup.downloadSpeechModel() } }
                     .buttonStyle(.borderedProminent)
             case .failed:
-                Button("Try Again") { Task { await model.retrySpeechModel() } }
+                Button("Try Again") { Task { await model.setup.retrySpeechModel() } }
                     .buttonStyle(.borderedProminent)
             case .unknown, .checking, .downloading, .preparing, .unsupported, .ready:
                 EmptyView()
@@ -145,28 +145,28 @@ private struct PasteStep: View {
             text: "zclack pastes your words into the app you're using. macOS needs your permission for that."
         ) {
             VStack(alignment: .leading, spacing: 6) {
-                if model.setup.pasteStillOff { warning("Pasting is still off.") }
+                if model.setup.flow.pasteStillOff { warning("Pasting is still off.") }
                 Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
                 Text("2. Turn on **zclack** in the list.")
-                Text(model.openedPasteSettings
+                Text(model.setup.openedPasteSettings
                     ? "Setup then continues by itself. If it doesn't, click **Restart zclack**."
                     : "Setup then continues by itself.")
                 Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
                     .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
-                if model.openedPasteSettings, model.panel.hasUnpastedText {
+                if model.setup.openedPasteSettings, model.panel.hasUnpastedText {
                     warning("To restart, copy or dismiss the text in zclack's panel first. A restart would lose it.")
-                } else if model.restartFailed {
-                    warning(AppModel.restartFailure)
+                } else if model.setup.restartFailed {
+                    warning(SetupModel.restartFailure)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
-            Button("Skip, I'll Press ⌘V") { model.skipPasteSetup() }
-            if model.openedPasteSettings {
-                Button("Restart zclack") { model.relaunch() }
-                    .disabled(!model.canRelaunch)
+            Button("Skip, I'll Press ⌘V") { model.setup.skipPaste() }
+            if model.setup.openedPasteSettings {
+                Button("Restart zclack") { model.setup.relaunch() }
+                    .disabled(!model.setup.canRelaunch)
             }
-            Button("Open System Settings") { model.openPasteSettings() }
+            Button("Open System Settings") { model.setup.openPasteSettings() }
                 .buttonStyle(.borderedProminent)
         }
     }
@@ -209,7 +209,7 @@ struct TryItStep: View {
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
             // Not the default button: Return belongs to the text field.
-            Button("Done") { model.finishSetup() }.buttonStyle(.borderedProminent)
+            Button("Done") { model.setup.finish() }.buttonStyle(.borderedProminent)
         }
         .onAppear { focused = true }
     }

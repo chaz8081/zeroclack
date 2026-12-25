@@ -70,7 +70,7 @@ final class SetupWorld {
                 startNewInstance: { false },
                 quit: {}))
         model.permissions.refresh()
-        model.updateSetup()
+        model.setup.update()
     }
 
     private static func hearOneSentence(_: EngineHub, _: Bool) -> (any DictationRecognizer)? { OneSentence() }

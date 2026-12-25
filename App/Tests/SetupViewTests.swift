@@ -55,7 +55,7 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
 
         func check(_ name: String, _ step: SetupFlow.Step) async throws {
             try await settle()
-            #expect(model.setup.step == step, "\(name)")
+            #expect(model.setup.flow.step == step, "\(name)")
             try #require(loopGuard.resizes == 0, "\(name): the window resized \(loopGuard.resizes) times")
             #expect(window.contentView?.frame.size == SetupView.size, "\(name)")
         }
@@ -79,8 +79,8 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         world.speech.finishDownload()
         await download.value
         try await check("speech model ready", .paste)
-        model.rememberSetupStep(.paste)
-        model.skipPasteSetup()
+        model.setup.rememberStep(.paste)
+        model.setup.skipPaste()
         try await check("try it, paste skipped", .tryIt)
         world.loginService.afterRegister = .requiresApproval
         model.loginItem.set(true)
@@ -97,14 +97,14 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         defer { world.cleanUp() }
         let model: AppModel = world.model
         await world.engines.prepareSpeechModel()
-        model.showSetup()
+        model.setup.show()
         let window = show(model)
         defer { dismiss(window) }
         try await settle()
-        #expect(model.setup.step == .paste)
+        #expect(model.setup.flow.step == .paste)
 
-        model.skipPasteSetup()
-        #expect(model.setup.step == .tryIt)
+        model.setup.skipPaste()
+        #expect(model.setup.flow.step == .tryIt)
         #expect(await eventually { window.firstResponder is NSTextView })
         let field = try #require(window.firstResponder as? NSTextView)
 
@@ -115,7 +115,7 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         window.sendEvent(key)
         try await settle()
         #expect(field.string == "\n")
-        #expect(model.setupUnfinished) // Done was not clicked
+        #expect(model.setup.isUnfinished) // Done was not clicked
     }
 
     /// zclack pastes by sending ⌘V, which reaches the field only through an Edit menu.
@@ -134,14 +134,14 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         let world = SetupWorld(microphone: .notDetermined, paste: false)
         defer { world.cleanUp() }
         let model: AppModel = world.model
-        model.showSetup()
+        model.setup.show()
         #expect(world.announcements.isEmpty) // opening: VoiceOver reads the window itself
         world.microphone = .granted
         model.permissions.refresh()
-        model.updateSetup()
-        model.updateSetup() // the next poll
+        model.setup.update()
+        model.setup.update() // the next poll
         #expect(world.announcements == ["Step 3 of 4: Let zclack paste for you"])
-        model.skipPasteSetup()
+        model.setup.skipPaste()
         #expect(world.announcements.last == "Step 4 of 4: Try it")
         #expect(world.announcements.count == 2)
     }
@@ -163,7 +163,7 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         defer { world.cleanUp() }
         world.microphone = .granted
         world.model.permissions.refresh()
-        world.model.updateSetup()
+        world.model.setup.update()
         #expect(world.announcements.isEmpty)
     }
 }
@@ -202,7 +202,7 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         let world = SetupWorld()
         defer { world.cleanUp() }
         await world.engines.prepareSpeechModel()
-        world.model.updateSetup()
+        world.model.setup.update()
         // Weak: a closed window's content must be let go. AppKit may keep the window itself longer.
         weak var first: NSViewController?
         weak var latest: NSWindow?
@@ -239,17 +239,17 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
     /// Clicks Download and lets the download fail.
     private func failADownload(_ world: SetupWorld) async {
         let model: AppModel = world.model
-        let click = Task { await model.downloadSpeechModel() }
+        let click = Task { await model.setup.downloadSpeechModel() }
         #expect(await eventually { world.speech.isDownloading })
         world.speech.failDownload()
         await click.value
-        model.updateSetup()
+        model.setup.update()
     }
 
     private func onTheSpeechStep(_ speech: AssetInventory.Status = .supported) async -> SetupWorld {
         let world = SetupWorld(speech: speech)
         await world.engines.prepareSpeechModel()
-        world.model.showSetup()
+        world.model.setup.show()
         return world
     }
 
@@ -260,25 +260,25 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         await failADownload(world)
 
         world.speech.holdStatus()
-        let retry = Task { await model.retrySpeechModel() }
+        let retry = Task { await model.setup.retrySpeechModel() }
         #expect(await eventually { world.engines.speechModel == .checking })
-        model.updateSetup()
-        #expect(model.setup.step == .speechModel)
+        model.setup.update()
+        #expect(model.setup.flow.step == .speechModel)
         world.speech.release()
 
         #expect(await eventually { world.speech.isDownloading })
         #expect(world.speech.installCalls == 2)
-        model.updateSetup()
+        model.setup.update()
         world.speech.holdPrepare()
         world.speech.finishDownload()
         #expect(await eventually { world.engines.speechModel == .preparing })
-        model.updateSetup()
-        #expect(model.setup.step == .speechModel)
+        model.setup.update()
+        #expect(model.setup.flow.step == .speechModel)
         #expect(world.announcements.isEmpty)
         world.speech.release()
         await retry.value
-        model.updateSetup()
-        #expect(model.setup.step == .tryIt)
+        model.setup.update()
+        #expect(model.setup.flow.step == .tryIt)
         #expect(world.announcements == ["Step 4 of 4: Try it"])
     }
 
@@ -289,11 +289,11 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         let model: AppModel = world.model
         world.speech.failPrepare()
         await world.engines.prepareSpeechModel()
-        model.showSetup()
-        #expect(model.setup.step == .speechModel)
+        model.setup.show()
+        #expect(model.setup.flow.step == .speechModel)
 
         world.speech.setStatus(.supported) // macOS no longer has it
-        let retry = Task { await model.retrySpeechModel() }
+        let retry = Task { await model.setup.retrySpeechModel() }
         #expect(await eventually { world.engines.speechModel == .needsDownload })
         try? await Task.sleep(for: .milliseconds(50))
         #expect(world.speech.installCalls == 0)
@@ -306,10 +306,10 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         defer { world.cleanUp() }
         let model: AppModel = world.model
         await failADownload(world)
-        model.finishSetup() // closes the window
-        model.showSetup()
+        model.setup.finish() // closes the window
+        model.setup.show()
 
-        let retry = Task { await model.retrySpeechModel() }
+        let retry = Task { await model.setup.retrySpeechModel() }
         #expect(await eventually { world.engines.speechModel == .needsDownload })
         try? await Task.sleep(for: .milliseconds(50))
         #expect(world.speech.installCalls == 1)
@@ -323,9 +323,9 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         defer { world.cleanUp() }
         let model: AppModel = world.model
         await failADownload(world)
-        model.runSetupAgain()
+        model.setup.runAgain()
 
-        let retry = Task { await model.retrySpeechModel() }
+        let retry = Task { await model.setup.retrySpeechModel() }
         #expect(await eventually { world.engines.speechModel == .needsDownload })
         try? await Task.sleep(for: .milliseconds(50))
         #expect(world.speech.installCalls == 1)

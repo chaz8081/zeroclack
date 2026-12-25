@@ -41,12 +41,12 @@ struct GeneralSettings: View {
             }
             Section("Permissions") {
                 PermissionRow(title: "Microphone", granted: model.permissions.microphone == .granted,
-                              off: "Off: zclack can't hear you", action: "Allow microphone") { model.runSetupAgain() }
+                              off: "Off: zclack can't hear you", action: "Allow microphone") { model.setup.runAgain() }
                 PermissionRow(title: "Paste into apps", granted: model.permissions.accessibility,
                               off: "Off: zclack copies, you press ⌘V", action: "Allow pasting into apps") {
-                    model.runSetupAgain()
+                    model.setup.runAgain()
                 }
-                Button("Run Setup Again…") { model.runSetupAgain() }
+                Button("Run Setup Again…") { model.setup.runAgain() }
             }
         }
         .formStyle(.grouped)
