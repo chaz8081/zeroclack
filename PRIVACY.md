@@ -72,6 +72,29 @@ When a new version of zclack changes the history database, it changes a copy fir
 - **Delete All**, turning history off with **Delete**, deleting the last entry, and turning history off with nothing saved all remove the whole folder: every database file (including `-wal` and `-shm`), the change-tracking records and every recording. **Delete All** stays available whenever the folder exists, even if the database can't be opened.
 - When you delete a single entry (and others remain), its row and recording are removed at once. macOS's database engine (SQLite) overwrites deleted text only where that costs no extra writing (its "fast" secure-delete mode), so the text of a long entry can remain in unused space inside `History.store`, and recent text can remain in `History.store-wal` while zclack is running, until SQLite reuses that space. SwiftData offers no way to make deletion overwrite everything or to compact (`VACUUM`) the file. Use **Delete All** to be sure nothing remains.
 
+## What zclack logs
+
+zclack notes failures in macOS's own log, so that a problem can be looked into afterwards. The log stays on this Mac and zclack sends it nowhere. It never holds dictated text, audio, a path, a file name, your name, your computer's name or the name of an app.
+
+**Events.** These are all of them:
+
+- zclack started, with its version and build;
+- an error, with where it happened and what kind of error it was (below);
+- a dictation missed its stop deadline;
+- the end of a dictation may be missing, because nothing had heard it when the deadline passed.
+
+**Where an error happened** is one of: microphone start, microphone restart, microphone audio, recognition, speech model download, speech model reservation, speech model loading, refinement, hotkey, history, model import, model removal, model check, login item.
+
+**About an error**, only these fields are kept: the name of its type in the program, the name of its case (such as `modelMissing`, without any value the case carries), and macOS's domain and code for it. An error's own message is never read, because it can contain a path or a name. A domain that does not look like a system domain is written as `other`.
+
+**Where and how long.** Each line goes to macOS's log under `dev.zclack.app`, with the time and process that macOS adds to every line. macOS decides how long to keep it, typically some days; zclack cannot read the lines back or delete them. zclack also keeps the last 100 events in memory, with their times, until you quit, for its diagnostics report. To read the log, in Terminal:
+
+`log show --last 1d --predicate 'subsystem == "dev.zclack.app"'`
+
+A system report (sysdiagnose) that you make and send to Apple includes macOS's log, and so these lines.
+
+**Lines from FluidAudio.** The library that runs the Parakeet and Silero models writes its own lines to the same log, under `com.fluidinference`: models loading, how long that took, the Mac's chip and memory, counts and timings. macOS hides the parts filled in while running (they read `<private>`), unless private data logging has been switched on for this Mac; then they can include the folder the models load from, which for an imported copy contains your account name. None of the lines on the way zclack uses the library contains dictated text. In FluidAudio 0.18.7, only its sliding-window recognizer logs text, and zclack does not use it. This was checked by running zclack's two models on test speech and reading every message. These lines are informational, which macOS normally keeps in memory only.
+
 ## Permissions
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.

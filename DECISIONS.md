@@ -35,6 +35,7 @@ The status is the one each entry records. The entry has the details.
 | [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
 | [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
 | [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
+| [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
 
 ---
 
@@ -570,3 +571,17 @@ The status is the one each entry records. The entry has the details.
   - A recording can outlive its date while zclack is not running or not used.
   - An update needs disk space for a second copy of the database for a moment.
   - An earlier version of zclack could still open an updated store in a test. It does not know about expiry, so recordings stay, and it may drop the dates.
+## ADR-028: A local error log, without words
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** zclack wrote no log. An unknown recognition error became "Speech recognition stopped unexpectedly. Try again.", and nobody could find out why (backlog 21). A log is a new place where data ends up, and zclack handles dictated text.
+- **Decision:**
+  - **macOS's own log**, subsystem `dev.zclack.app`, and the last 100 events in memory for a diagnostics report the user reads and copies. No file of zclack's own, and nothing is sent.
+  - **The log takes no text.** An event is one of a short, fixed list. An error contributes its type name, its enum case without values, and its NSError domain and code. A domain must look like a system domain.
+  - **One place writes it.** The privacy check fails if other code in the app or its packages calls a logging function.
+  - **PRIVACY.md lists every event and field.**
+- **Not chosen:** error descriptions, which can contain paths and names; marking them private in the log, which a configuration profile undoes; a log file in the container, which zclack would have to size, protect and delete; crash or telemetry services.
+- **Consequences:**
+  - A failure can be named afterwards, but an error whose cause is only in its message (FluidAudio's `processingFailed`) says no more than its case.
+  - zclack cannot delete lines from macOS's log, and a system report sent to Apple includes them.
+  - FluidAudio writes its own lines to macOS's log. On the calls zclack makes they hold no dictated text, and macOS hides their run-time parts. This has to be checked again when FluidAudio is updated.
