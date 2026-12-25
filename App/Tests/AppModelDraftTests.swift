@@ -188,6 +188,37 @@ import ZclackCore
         #expect(third.panel.state == .hidden)
     }
 
+    // MARK: Text that nothing took (ADR-027)
+
+    @Test func textNothingTookIsInTheDraftUntilItIsTaken() async throws {
+        let inserter = Fake.FakeInserter(outcome: .notTaken(nil))
+        let model = makeModel(inserter: inserter)
+        try await start(model)
+        await model.stopDictation()
+        #expect(saved() == "hunter2")
+        #expect(model.quitWarning == .unpastedTextInDraft)
+        inserter.onLateRead?()
+        #expect(!onDisk("hunter2"))
+        #expect(model.quitWarning == nil)
+    }
+
+    /// The panel keeps the text from the password field. The late read must not bring it into the draft.
+    @Test func aLateReadPutsNoTextFromAPasswordFieldOnDisk() async throws {
+        let inserter = Fake.FakeInserter(outcome: .blockedBySecureInput)
+        let model = makeModel(inserter: inserter)
+        try await start(model)
+        await model.stopDictation()
+        #expect(!onDisk("hunter2"))
+        inserter.outcome = .notTaken(nil)
+        try await start(model)
+        await model.stopDictation()
+        #expect(saved() == "hunter2") // the second one
+        #expect(model.quitWarning == .unpastedText) // the first one would be lost
+        inserter.onLateRead?()
+        #expect(!onDisk("hunter2"))
+        #expect(model.panel.unpastedText?.lowercased() == "hunter2")
+    }
+
     @Test func aDraftFromBeforeWaitsThroughTheNextDictation() async throws {
         var model: AppModel? = makeModel(heard: "earlier", fails: true)
         try await leaveUnpasted(model!)
