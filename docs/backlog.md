@@ -24,7 +24,6 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 
 ## Later
 
-- **29. A phrase only Apple heard.** Parakeet's text replaces Apple's, even where Parakeet skipped a phrase: 24 words in one place in 60 minutes of public clips, at most 2 in 3 hours of the owner's voice (2026-12-24). ADR-024 covers only a second hearing. Idea: keep Apple's words where Parakeet lacks three or more in a row, after measuring that it brings back no misheard words.
 - **28. Microphone edge cases.** Aggregate and Continuity microphones are still prepared ahead, and stopping during a microphone switch can briefly stall the interface. Needs the real devices to check.
 - **10. Neural Engine memory and power.** Not measured in the spike. The owner runs `sudo powermetrics` during dictation; the results go next to the spike report.
 - **11. More voices and rooms.** All 25 test recordings are from one speaker. Add other speakers and noisy rooms before trusting the word error rate more widely.
@@ -61,3 +60,4 @@ The source code has been public since 2026-12-23. This is about giving others an
 | 24 | CloudKit check: containers written as `.init(for:)`, quotes in regex literals | `Tools/ci/check-privacy.sh` |
 | 25 | Answers after a question and a line break are kept (after `?"` they already were); the restart cache forgets only the oldest | ADR-013 |
 | 26 | Settings names the character an ⌥ hotkey takes from typing | ADR-014 |
+| 29 | A phrase that only Apple heard is put back | ADR-026 |
