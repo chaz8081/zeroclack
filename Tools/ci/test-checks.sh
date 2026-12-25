@@ -31,7 +31,9 @@ settle() {
     PRINTED=$((PRINTED + 1))
     cat "$WORK/result.$PRINTED"
     # Anything but a PASS counts as a failure, also a check that ended without saying anything.
-    head -1 "$WORK/result.$PRINTED" | grep -q '^PASS  ' || { echo "FAIL  check $PRINTED did not pass"; FAIL=1; }
+    if ! head -1 "$WORK/result.$PRINTED" | grep -q '^PASS  ' || grep -q '^FAIL  ' "$WORK/result.$PRINTED"; then
+      echo "FAIL  check $PRINTED did not pass"; FAIL=1
+    fi
   done
 }
 
@@ -47,6 +49,24 @@ caught() {
   else
     echo "PASS  caught: $desc"
   fi
+}
+
+# expect_each <description> <regex> [<description> <regex>...] -- <command...>
+# One run for several violations planted together: each needs a FAIL line of its own.
+expect_each() { start caught_each "$@"; }
+caught_each() {
+  local out="$1" rc=0 i; shift
+  local wanted=()
+  while [[ "$1" != -- ]]; do wanted+=("$1" "$2"); shift 2; done
+  shift
+  "$@" >"$out" 2>&1 || rc=$?
+  for ((i = 0; i < ${#wanted[@]}; i += 2)); do
+    if [[ $rc != 0 ]] && grep -Eq "^FAIL  .*(${wanted[i + 1]})" "$out"; then
+      echo "PASS  caught: ${wanted[i]}"
+    else
+      echo "FAIL  check did not catch: ${wanted[i]} (wanted /${wanted[i + 1]}/, exit $rc)"; sed 's/^/      /' "$out"
+    fi
+  done
 }
 
 # expect_pass <description> <regex a PASS line must match> <command...>
@@ -303,6 +323,121 @@ expect_fail "unreadable source scan root" "cannot scan sources for Private Cloud
 settle
 chmod 755 "$WORK/unreadable-src"
 
+section "privacy: the typing promise, in the source"
+# plant <directory> <file> <source line>
+plant() { mkdir -p "$WORK/$1"; printf '%s\n' "$3" >>"$WORK/$1/$2.swift"; }
+cp -R "$ROOT/App/Sources" "$WORK/keys-src"
+plant keys-src Tap 'let tap = CGEvent.tapCreate(tap: .cgSessionEventTap)'
+plant keys-src CTap 'let tap = CGEventTapCreateForPid(1)'
+plant keys-src Global 'let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { _ in }'
+plant keys-src HID 'let hid = IOHIDManagerCreate(nil, 0)'
+plant keys-src HIDSystem 'let hid = IOHIDEventSystemClientCreate(nil)'
+plant keys-src Listen 'let ok = CGRequestListenEventAccess()'
+plant keys-src Preflight 'let ok = CGPreflightListenEventAccess()'
+plant keys-src KeyState $'let down = CGEventSource\n    .keyState(.hidSystemState, key: 0)'
+plant keys-src CKeyState 'let down = CGEventSourceKeyState(.hidSystemState, 0)'
+plant keys-src Keys 'func f() { var map = KeyMap(); GetKeys(&map) }'
+plant keys-src Carbon 'let target = GetEventMonitorTarget()'
+plant keys-src Observer 'var observer: AXObserver?'
+plant keys-src Element 'let other = AXUIElementCreateSystemWide()'
+plant keys-src Windows 'let list = CGWindowListCopyWindowInfo(.optionAll, 0)'
+plant keys-src Capture 'import ScreenCaptureKit'
+# The shortcut recorder's exception is that one file, not its folder.
+plant keys-src Settings/Other 'let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { $0 }'
+key() { echo "key-watching API: $1.swift:"; }
+other() { echo "API that reads other apps: $1.swift:"; }
+expect_each \
+  "an event tap (tapCreate)" "$(key Tap)" \
+  "an event tap (CGEventTapCreate…)" "$(key CTap)" \
+  "a global event monitor" "$(key Global)" \
+  "IOHIDManager" "$(key HID)" \
+  "IOHIDEventSystem" "$(key HIDSystem)" \
+  "CGRequestListenEventAccess" "$(key Listen)" \
+  "CGPreflightListenEventAccess" "$(key Preflight)" \
+  "CGEventSource.keyState, over two lines" "$(key KeyState)" \
+  "CGEventSourceKeyState" "$(key CKeyState)" \
+  "GetKeys" "$(key Keys)" \
+  "Carbon's monitor of other apps' events" "$(key Carbon)" \
+  "AXObserver" "$(other Observer)" \
+  "AXUIElement" "$(other Element)" \
+  "the list of other apps' windows" "$(other Windows)" \
+  "screen capture" "$(other Capture)" \
+  "a local event monitor outside ShortcutRecorder.swift" "local event monitor outside .*: Settings/Other.swift:" \
+  -- env ZCLACK_APP_SOURCES="$WORK/keys-src" "$PRIVACY" "$APP"
+for dir in "$ROOT"/Packages/*/Sources; do
+  package="$(basename "$(dirname "$dir")")"
+  mkdir -p "$WORK/keys-packages/$package"; cp -R "$dir" "$WORK/keys-packages/$package/Sources"
+done
+LINKED="ZclackCore/Sources/ZclackCore ZclackCore/Sources/ZclackAudio ZclackEngines/Sources/AppleSpeechEngine
+  ZclackEngines/Sources/FluidAudioEngine ZclackEngines/Sources/AppleIntelligenceEngine"
+wanted=()
+for target in $LINKED; do
+  plant "keys-packages/$target" Planted 'let tap = CGEvent.tapCreate()'
+  wanted+=("an event tap in the linked package source ${target##*/}" "key-watching API: $target/Planted.swift:1")
+done
+expect_each "${wanted[@]}" -- env ZCLACK_PACKAGES="$WORK/keys-packages" "$PRIVACY" "$APP"
+expect_fail "a linked package's sources missing" "no Swift sources under .*ZclackAudio" \
+  env ZCLACK_PACKAGES="$WORK/no-packages" "$PRIVACY" "$APP"
+cp -R "$ROOT/App/Sources" "$WORK/keys-words"
+plant keys-words Words $'// CGEvent.tapCreate\nlet s = "AXUIElement, GetKeys" /* addGlobalMonitorForEvents */'
+expect_pass "key APIs named only in comments and strings" "no source watches keys" \
+  env ZCLACK_APP_SOURCES="$WORK/keys-words" "$PRIVACY" "$APP"
+
+section "verify-app.sh, the check that needs only the app"
+# Run as a download would be: copied somewhere on its own, with no developer tools to call.
+mkdir "$WORK/alone"; cp "$ROOT/Tools/verify-app.sh" "$WORK/alone/verify-app.sh"
+VERIFY=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin DEVELOPER_DIR=/nonexistent /bin/bash "$WORK/alone/verify-app.sh")
+expect_pass "the clean app, downloaded script alone, no developer tools" "no key-watching APIs" "${VERIFY[@]}" "$APP"
+copy_app Altered
+echo >>"$WORK/Altered.app/Contents/Resources/PRIVACY.md"
+expect_fail "a file changed after signing" "code signature invalid" "${VERIFY[@]}" "$WORK/Altered.app"
+expect_fail "hardened runtime off" "hardened runtime not enabled" "${VERIFY[@]}" "$WORK/NoRuntime.app"
+expect_fail "an extra entitlement" "not allowed: com.apple.security.network.client" "${VERIFY[@]}" "$WORK/NetClient.app"
+expect_fail "a missing entitlement" "app-sandbox must be true" "${VERIFY[@]}" "$WORK/NoSandbox.app"
+expect_fail "other code in the app" "nested code: Mach-O Contents/Helpers/tool" "${VERIFY[@]}" "$WORK/Nested.app"
+printf 'void planted(void){}\n' >"$WORK/lib.c"
+printf 'void planted(void);\nint main(void){planted();return 0;}\n' >"$WORK/uses-lib.c"
+xcrun clang -dynamiclib -install_name /usr/local/lib/libplanted.dylib "$WORK/lib.c" -o "$WORK/libplanted.dylib"
+xcrun clang "$WORK/uses-lib.c" "$WORK/libplanted.dylib" -o "$WORK/uses-lib"
+rename_exe OwnLibrary "$WORK/uses-lib"
+expect_fail "a library that is not part of macOS" "non-system libraries linked \(arm64\): /usr/local/lib/libplanted.dylib" \
+  "${VERIFY[@]}" "$WORK/OwnLibrary.app"
+expect_fail "a reference to Private Cloud Compute" "executable references Private Cloud Compute \(arm64\)" \
+  "${VERIFY[@]}" "$WORK/RenamedCloud.app"
+expect_fail "Private Cloud Compute in a string only" "executable contains the string PrivateCloudCompute" \
+  "${VERIFY[@]}" "$WORK/CloudString.app"
+
+# A real program that watches keys: each API as an import, the monitor as a selector, and one
+# more API only named, as dlsym would be given it.
+KEY_APIS="CGEventTapCreate IOHIDManagerCreate IOHIDEventSystemClientCreate CGRequestListenEventAccess
+  CGPreflightListenEventAccess CGEventSourceKeyState GetKeys GetEventMonitorTarget AXObserverCreate
+  AXUIElementCreateSystemWide CGWindowListCopyWindowInfo"
+{ echo '#import <Foundation/Foundation.h>'
+  echo '@interface NSEvent : NSObject + (id)addGlobalMonitorForEventsMatchingMask:(long)m handler:(id)h; @end'
+  for api in $KEY_APIS; do echo "extern void $api(void);"; done
+  echo 'int main(void){'
+  for api in $KEY_APIS; do echo "$api();"; done
+  echo 'puts("CGEventTapCreateForPid"); [NSEvent addGlobalMonitorForEventsMatchingMask:0 handler:nil]; return 0;}'
+} >"$WORK/keys.m"
+xcrun clang -fobjc-arc -framework Foundation -Wl,-undefined,dynamic_lookup "$WORK/keys.m" -o "$WORK/keys" 2>"$WORK/keys.err" \
+  || { cat "$WORK/keys.err"; echo "FAIL  cannot build the key-watching stub"; exit 1; }
+rename_exe Watches "$WORK/keys"
+wanted=()
+for api in $KEY_APIS; do wanted+=("the app imports $api" "key-watching API \(arm64\): executable imports _$api\$"); done
+expect_each "${wanted[@]}" \
+  "the app names an event tap in a string" "executable names CGEventTapCreateForPid in a string" \
+  "the app has the global monitor's selector" "selector of the global event monitor" \
+  -- "${VERIFY[@]}" "$WORK/Watches.app"
+expect_fail "check-privacy.sh reports a key-watching app too" "executable imports _CGEventTapCreate" \
+  "$PRIVACY" "$WORK/Watches.app"
+# Only the second architecture is wrong.
+xcrun clang -arch x86_64 -framework Foundation -Wl,-undefined,dynamic_lookup "$WORK/keys.m" -fobjc-arc -o "$WORK/keys-intel" 2>"$WORK/keys.err" \
+  || { cat "$WORK/keys.err"; echo "FAIL  cannot build the x86_64 stub"; exit 1; }
+xcrun lipo -create "$APP/Contents/MacOS/Zclack" "$WORK/keys-intel" -output "$WORK/universal" 2>"$WORK/keys.err" \
+  || { cat "$WORK/keys.err"; echo "FAIL  cannot build the universal stub"; exit 1; }
+rename_exe Universal "$WORK/universal"
+expect_fail "key watching in one architecture of two" "key-watching API \(x86_64\)" "${VERIFY[@]}" "$WORK/Universal.app"
+
 section "licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
 # A workspace state with only a local package, so each case below controls the remote set.
@@ -432,6 +567,14 @@ expect_fail "model identities missing from the app" "import manifest missing fro
 sed 's/"Silero VAD"/"Silero VAD 2"/' "$ROOT/Tools/models/models.json" >"$WORK/renamed-models.json"
 expect_fail "published model identities differ from the app's" "import manifest in the app differs from .*models.json" \
   env ZCLACK_MODELS_IDENTITIES="$WORK/renamed-models.json" "$PRIVACY" "$APP"
+
+section "verify-app.sh: the bundled models"
+expect_fail "a model file that differs from the app's own list" "bundled model hash mismatch against the fingerprints inside" \
+  "${VERIFY[@]}" "$WORK/ModelTampered.app"
+sed '1s/^./0/' "$ROOT/Tools/models/models.sha256" >"$WORK/other.sha256"
+cmp -s "$ROOT/Tools/models/models.sha256" "$WORK/other.sha256" && sed '1s/^./1/' "$ROOT/Tools/models/models.sha256" >"$WORK/other.sha256"
+expect_fail "models that differ from the published list" "bundled model hash mismatch against $WORK/other.sha256" \
+  "${VERIFY[@]}" "$APP" "$WORK/other.sha256"
 
 section "licenses: importable models"
 grep -v "Silero VAD weights" "$REGISTER" >"$WORK/no-silero.md"

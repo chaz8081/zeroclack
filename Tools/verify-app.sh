@@ -87,7 +87,7 @@ for my $slice (@slices) {
              : $cpu == 0x0100000c ? (($sub & 0xffffff) == 2 ? 'arm64e' : 'arm64')
              : die "unknown processor type $cpu\n";
     print "arch $arch\n";
-    my ($at, $libs, @imports) = (32, 0);
+    my ($at, $libs, @imports, @strings) = (32, 0);
     for (1 .. $ncmds) {
         my ($cmd, $size) = unpack('V2', bytes_at($slice, $at, 8));
         die "bad load command\n" if $size < 8;
@@ -100,6 +100,11 @@ for my $slice (@slices) {
             print "keys $arch $name\n" if $name =~ m{/(?:ScreenCaptureKit|ScriptingBridge)\.framework/};
         } elsif ($cmd == 0x27) {             # LC_DYLD_ENVIRONMENT redirects library loading
             print "badlib $arch (a DYLD environment setting)\n";
+        } elsif ($cmd == 0x19) {             # LC_SEGMENT_64: collect the C string sections
+            for my $i (0 .. unpack('x64 V', $body) - 1) {
+                my ($length, $offset, $flags) = unpack('x40 Q< V x12 V', bytes_at($body, 72 + 80 * $i, 80));
+                push @strings, split(/\0/, bytes_at($slice, $offset, $length)) if ($flags & 0xff) == 2;
+            }
         } elsif ($cmd == 0x2) {              # LC_SYMTAB
             my ($symoff, $nsyms, $stroff, $strsize) = unpack('x8 V4', $body);
             my $strings = bytes_at($slice, $stroff, $strsize);
@@ -113,7 +118,6 @@ for my $slice (@slices) {
         $at += $size;
     }
     die "no libraries found ($arch)\n" unless $libs;
-    die "no imported symbols found ($arch)\n" unless @imports;
 
     my %seen;
     print "cloudimport $arch\n" if grep { /PrivateCloudCompute/ } @imports;
@@ -124,7 +128,9 @@ for my $slice (@slices) {
         print "keys $arch imports $_\n";
     }
     # A whole C string: what dlsym or NSSelectorFromString would be given.
-    while ($slice =~ /(?<=\0)_?($api)(?=\0)/g) {
+    # The second scan finds names outside the string sections, such as in the import tables.
+    for (@strings, $slice =~ /(?<=\0)_?$api(?=\0)/g) {
+        next unless /^_?($api)$/;
         print "keys $arch names $1 in a string\n" unless $seen{$1}++;
     }
     print "keys $arch has the selector of the global event monitor\n"
