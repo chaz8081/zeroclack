@@ -55,7 +55,7 @@ History is off until you turn on **Save history** in Settings → Privacy.
 
 zclack does not save which app or window you dictated into. Text that macOS blocked because a password field was active is never saved.
 
-**Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history. Only the first 10 minutes of a dictation's audio are kept; the text is complete, and History says when a recording was cut.
+**Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history. Only the first 10 minutes of a dictation's audio are kept (the limit does not shorten the text), and History says when a recording was cut.
 
 **How long:**
 
@@ -66,7 +66,7 @@ zclack does not save which app or window you dictated into. Text that macOS bloc
 - Recordings made while the switch is off, and recordings saved by an earlier version of zclack, never expire by themselves.
 - zclack removes expired recordings when it reads history and when it saves a dictation, so a file can stay somewhat past its date if zclack is not running or not used. The date comes from your Mac's clock: if the clock is set far ahead, recordings are deleted early.
 
-When a new version of zclack changes the history database, it changes a copy first and replaces the old database only when the copy is complete. The copy is inside the history folder and is removed afterwards.
+When a new version of zclack changes the history database, it changes a copy first and replaces the old database only when the copy is complete. The copy is inside the history folder and is removed afterwards; if zclack is stopped during the replacement, it stays until the next open finishes it. If zclack finds recordings but no entries at all, it does not delete them: it moves them to `Audio set aside` in the history folder, where they stay until you delete them or **Delete All**.
 
 **Where:** one folder in zclack's own sandbox container, `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/History.noindex`. It holds the history database files (`History.store`, Apple's SwiftData, with its `History.store-wal` and `History.store-shm` companions) and an `Audio` folder. Besides your entries, the database keeps SwiftData's own change-tracking records: which entries were added, changed or deleted, and when, but not their text.
 

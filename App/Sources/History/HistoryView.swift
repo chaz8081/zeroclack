@@ -124,7 +124,7 @@ private struct HistoryRow: View {
                     Text("Recording kept until you delete it.")
                 }
                 if item.audioCut {
-                    Text("The recording holds only the first 10 minutes. The text is complete.")
+                    Text("The recording holds only the first 10 minutes of the dictation.")
                 }
             }
             .font(.caption)
