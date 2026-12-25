@@ -2,182 +2,17 @@ import Foundation
 import Synchronization
 import Testing
 @testable import ZclackCore
-
-private struct MicFailure: Error {}
+import ZclackCoreTestSupport
 
 /// An error whose description is already written for the user.
 private struct WrittenForUsers: LocalizedError {
     var errorDescription: String? { "Ask your administrator to allow the microphone." }
-}
-private struct EngineFailure: Error {}
-
-private final class FakeCapture: AudioCapture, @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: AsyncStream<AudioChunk>.Continuation?
-    private var next = 0
-    private var _starts = 0
-    private var _stops = 0
-    private var _interruption: CaptureInterruption?
-    var failStart = false
-    /// Thrown by `start()` in place of the usual failure.
-    var startError: (any Error)?
-    /// Reported whether or not the capture runs: the session must gate it.
-    let level: Float = 0.5
-
-    var starts: Int { lock.withLock { _starts } }
-    var stops: Int { lock.withLock { _stops } }
-
-    func start() throws -> AsyncStream<AudioChunk> {
-        if let startError { throw startError }
-        if failStart { throw MicFailure() }
-        let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
-        lock.withLock {
-            self.continuation = continuation
-            next = 0
-            _starts += 1
-            _interruption = nil
-        }
-        return stream
-    }
-
-    var interruption: CaptureInterruption? { lock.withLock { _interruption } }
-
-    /// Ends the stream by itself, like the microphone after the input device changed.
-    func interrupt(_ reason: CaptureInterruption) {
-        lock.withLock {
-            _interruption = reason
-            continuation?.finish()
-            continuation = nil
-        }
-    }
-
-    func stop() {
-        lock.withLock {
-            _stops += 1
-            continuation?.finish()
-            continuation = nil
-        }
-    }
-
-    /// Sends 100 ms of silence.
-    func send() {
-        lock.withLock {
-            continuation?.yield(AudioChunk(samples: Array(repeating: 0, count: 1600), startSample: next))
-            next += 1600
-        }
-    }
-}
-
-/// Holds a run open until `open()`. Ignores cancellation, like an engine call that cannot be
-/// interrupted, so the run outlives the stop deadline even after the session cancels it.
-private final class Gate: Sendable {
-    private let state = Mutex<(open: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
-    func open() {
-        let waiters = state.withLock { state in
-            state.open = true
-            defer { state.waiters = [] }
-            return state.waiters
-        }
-        waiters.forEach { $0.resume() }
-    }
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = state.withLock { state in
-                if !state.open { state.waiters.append(continuation) }
-                return state.open
-            }
-            if resumeNow { continuation.resume() }
-        }
-    }
-}
-
-/// Counts finished steps of a slow tail.
-private final class Steps: Sendable {
-    private let count = Mutex(0)
-    func step() { count.withLock { $0 += 1 } }
-    var value: Int { count.withLock { $0 } }
-}
-
-/// After the audio ends, works through `steps` cancellable sleeps (like pass 2 refining a
-/// backlog of segments one at a time).
-private struct SlowTail: DictationRecognizer {
-    let refines = true
-    let done: Steps
-    var steps = 10
-    var step: Duration = .milliseconds(300)
-
-    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
-        for await _ in audio { emit(final("rough", 0, 1)) }
-        for _ in 0..<steps {
-            try await Task.sleep(for: step)
-            done.step()
-        }
-    }
-}
-
-private struct Scripted: DictationRecognizer {
-    var refines = false
-    var perChunk: [TranscriptEvent] = []
-    var atEnd: [TranscriptEvent] = []
-    var gate: Gate?
-    var afterGate: [TranscriptEvent] = []
-    var failImmediately = false
-    /// Emits `atEnd` right away, then fails (an engine dying mid-dictation).
-    var failAfterAtEnd = false
-
-    func run(audio: AsyncStream<AudioChunk>, emit: @escaping @Sendable (TranscriptEvent) -> Void) async throws {
-        if failImmediately { throw EngineFailure() }
-        if failAfterAtEnd {
-            atEnd.forEach(emit)
-            throw EngineFailure()
-        }
-        for await _ in audio { perChunk.forEach(emit) }
-        atEnd.forEach(emit)
-        if let gate { await gate.wait() }
-        afterGate.forEach(emit)
-    }
-}
-
-@MainActor
-private final class RecordingInserter: TextInserter {
-    var texts: [String] = []
-    var outcome: InsertionOutcome = .pasted
-    var isSecureInputActive = false
-    func insert(_ text: String) async -> InsertionOutcome {
-        texts.append(text)
-        return outcome
-    }
-}
-
-private func final(_ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
-    let span = TimeSpan(start: start, end: end)
-    let words = TimedTokenizer.words(from: [.init(text: text, span: span)], fallback: span)
-    return .pass1(Pass1Result(text: text, words: words, span: span, isFinal: true))
 }
 
 private func volatile(_ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
     let span = TimeSpan(start: start, end: end)
     let words = TimedTokenizer.words(from: [.init(text: text, span: span)], fallback: span)
     return .pass1(Pass1Result(text: text, words: words, span: span, isFinal: false))
-}
-
-@MainActor
-private func eventually(_ condition: () -> Bool) async -> Bool {
-    let clock = ContinuousClock()
-    let end = clock.now + .seconds(2)
-    while clock.now < end {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    return condition()
-}
-
-private struct SlowCleaner: TextCleaner {
-    let delay: Duration
-    func clean(_ text: String, context: CleanupContext) async throws -> String {
-        try await Task.sleep(for: delay)
-        return text
-    }
 }
 
 private actor CleanOrder {
@@ -195,37 +30,6 @@ private struct RecordingCleaner: TextCleaner {
         await order.record(text, context)
         return text
     }
-}
-
-/// Counts calls, waits `delay` (cancellable, or not), then returns `transform(text)`.
-private final class ScriptedCleaner: TextCleaner {
-    private let calls = Mutex(0)
-    let delay: Duration
-    let ignoresCancellation: Bool
-    let transform: @Sendable (String) -> String
-
-    init(delay: Duration, ignoresCancellation: Bool = false, transform: @escaping @Sendable (String) -> String = { $0 }) {
-        self.delay = delay
-        self.ignoresCancellation = ignoresCancellation
-        self.transform = transform
-    }
-
-    var count: Int { calls.withLock { $0 } }
-
-    func clean(_ text: String, context: CleanupContext) async throws -> String {
-        calls.withLock { $0 += 1 }
-        if ignoresCancellation {
-            let end = ContinuousClock.now + delay
-            while ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
-        } else {
-            try await Task.sleep(for: delay)
-        }
-        return transform(text)
-    }
-}
-
-private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Double) -> TranscriptEvent {
-    .pass2(ConfirmedSegment(index: index, text: text, coverage: TimeSpan(start: start, end: end)))
 }
 
 @MainActor
@@ -358,25 +162,6 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.endMayBeMissing == isMissing)
     }
 
-    @Test func runIsCancelledWhenTheDeadlinePasses() async throws {
-        let done = Steps()
-        let session = session(deadline: .milliseconds(100))
-        session.start(with: SlowTail(done: done))
-        capture.send()
-        #expect(await eventually { session.snapshot.text == "rough" })
-        let result = try #require(await session.stop())
-        #expect(result.hitDeadline)
-        #expect(result.text == "rough")
-        let stopped = ContinuousClock.now
-        #expect(await eventually { session.phase == .idle })
-        #expect(ContinuousClock.now - stopped < .seconds(1))
-        let stepsAtIdle = done.value
-        #expect(stepsAtIdle <= 1)
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(done.value == stepsAtIdle) // the tail stopped instead of running on unseen
-        #expect(session.lastResult == result) // the cancelled run does not report a failure
-    }
-
     /// The words heard before the failure may be a password: the result says a password field was
     /// active, and nothing is inserted either way.
     @Test(arguments: [true, false]) func pipelineFailureNotesAnActivePasswordField(_ secure: Bool) async {
@@ -504,17 +289,6 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.text == "um hello there")
     }
 
-    @Test func stopWaitsAtMostTheCleanupDeadline() async throws {
-        let session = DictationSession(capture: capture, inserter: inserter, cleanupDeadline: .milliseconds(100))
-        let pipeline = CleanupPipeline(rules: true, model: SlowCleaner(delay: .seconds(5)), budget: .seconds(10))
-        session.start(with: Scripted(refines: true, atEnd: [segment(0, "um, hello", 0, 1)]), cleanup: pipeline)
-        let clock = ContinuousClock()
-        let start = clock.now
-        let result = try #require(await session.stop())
-        #expect(clock.now - start < .seconds(1))
-        #expect(result.text == "Hello") // the final rules pass still ran
-    }
-
     @Test func segmentsAreCleanedInOrderWithEarlierCleanedTextAsContext() async throws {
         let order = CleanOrder()
         let session = session()
@@ -526,51 +300,7 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(await order.contexts == ["", "First."])
     }
 
-    @Test func rulesApplyAtOnceAndTheModelRefinesLater() async throws {
-        // The model takes 1 s; the rules text must show well before that, even on a loaded machine.
-        let model = ScriptedCleaner(delay: .seconds(1)) { $0.replacingOccurrences(of: "go.", with: "leave.") }
-        let session = session()
-        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, so we should go.", 0, 1)]),
-                      cleanup: CleanupPipeline(rules: true, model: model, budget: .seconds(2)))
-        let sent = ContinuousClock.now
-        capture.send()
-        #expect(await eventually { session.snapshot.text == "So we should go." })
-        #expect(ContinuousClock.now - sent < .milliseconds(800)) // did not wait for the model
-        #expect(await eventually { session.snapshot.text == "So we should leave." })
-        let result = try #require(await session.stop())
-        #expect(result.text == "So we should leave.")
-    }
-
-    private static let longSegment =
-        "We really really tested the build. " + (0..<95).map { "word\($0)" }.joined(separator: " ") + "."
-
-    @Test func aLongSegmentGetsTheLongerModelBudgetWhileListening() async throws {
-        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "really really", with: "really") }
-        let session = session()
-        session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
-                      cleanup: CleanupPipeline(rules: true, model: model))
-        capture.send()
-        #expect(await eventually { session.snapshot.text.hasPrefix("We really tested the build. ") })
-        let result = try #require(await session.stop())
-        #expect(result.text.hasPrefix("We really tested the build. "))
-    }
-
-    @Test func stopWaitsAtMostTheCleanupDeadlineForALongSegment() async throws {
-        // Within the long segment's 1.4 s budget the model would be used; stop does not wait for it.
-        let model = ScriptedCleaner(delay: .milliseconds(1200)) { $0.replacingOccurrences(of: "really really", with: "really") }
-        let session = session() // default cleanupDeadline: 0.8 s
-        session.start(with: Scripted(refines: true, perChunk: [segment(0, Self.longSegment, 0, 30)]),
-                      cleanup: CleanupPipeline(rules: true, model: model))
-        capture.send()
-        #expect(await eventually { model.count == 1 })
-        let clock = ContinuousClock()
-        let start = clock.now
-        let result = try #require(await session.stop())
-        let elapsed = clock.now - start
-        #expect(elapsed < .milliseconds(1000), "took \(elapsed)")
-        #expect(result.text == RuleCleaner.clean(Self.longSegment)) // the rules text
-        #expect(result.text.hasPrefix("We really really tested the build. Word0 "))
-    }
+    private static let longSegment = longTestSegment
 
     @Test func theModelsAnswerForAnEarlierHearingIsNotUsed() async throws {
         // Pass 2 hears the segment again, with the speech after a pause, while the model still
@@ -804,19 +534,6 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         #expect(result.hitDeadline)
         #expect(result.text == "So we go. And then")
         #expect(session.snapshot.runs == [.init(text: "So we go. And then", style: .confirmed)])
-    }
-
-    @Test func stopWithRulesOnlyDoesNotWaitForCleanup() async throws {
-        let session = session()
-        session.start(with: Scripted(refines: true, perChunk: [segment(0, "Um, hi there.", 0, 1)]),
-                      cleanup: CleanupPipeline(rules: true, model: nil))
-        capture.send()
-        #expect(await eventually { session.snapshot.text == "Hi there." })
-        let clock = ContinuousClock()
-        let start = clock.now
-        let result = try #require(await session.stop())
-        #expect(clock.now - start < .milliseconds(400)) // waiting for cleanup would take 800 ms
-        #expect(result.text == "Hi there.")
     }
 
     // MARK: History (ADR-015)

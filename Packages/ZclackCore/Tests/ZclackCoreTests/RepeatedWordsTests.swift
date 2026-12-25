@@ -107,9 +107,4 @@ import Testing
         #expect(drops > 1_000)
         #expect(failures.isEmpty, "\(failures.prefix(10).joined(separator: "\n"))")
     }
-
-    @Test func longTextIsQuick() {
-        let text = String(repeating: "We tested the build and the server. ", count: 300)
-        #expect(fastestRun { _ = RepeatedWords.dropping(in: text) } < .milliseconds(500))
-    }
 }

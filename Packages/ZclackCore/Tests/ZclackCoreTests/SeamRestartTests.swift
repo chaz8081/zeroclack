@@ -225,9 +225,4 @@ struct RestartCase: Sendable, CustomTestStringConvertible {
         let rules = CleanupPipeline(rules: true).rulesOnly("Um, I want to. I want to say thanks.", context: CleanupContext())
         #expect(rules.text == "I want to say thanks.")
     }
-
-    @Test func aLongSegmentWithoutRestartsIsQuick() {
-        let text = String(repeating: "We tested the build. ", count: 200)
-        #expect(fastestRun { _ = RuleCleaner.droppingRestarts(in: text) } < .milliseconds(500))
-    }
 }

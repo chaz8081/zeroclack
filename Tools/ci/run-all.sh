@@ -20,10 +20,14 @@ FAILURES='Test run with|^error:|: error:|✘|↳ [a-z]| failed after |Test Case 
 
 # The core's tests follow deadlines in real time. All at once, they starve each other on a machine with few
 # cores (GitHub's has 3), so there they run one at a time: slower, but each one gets the time it expects.
+# Tests whose result depends on how fast or how busy the Mac is are a target of their own (TIMING). They
+# run after the others, alone and one at a time on every Mac.
 CORE_ORDER=--parallel
 [[ "${ZCLACK_CORES:-$(sysctl -n hw.ncpu)}" -ge 8 ]] || CORE_ORDER=--no-parallel
 
-core() { $SWIFT test "$CORE_ORDER" --package-path Packages/ZclackCore 2>&1 | grep -E "$FAILURES"; }
+TIMING=ZclackCoreTimingTests
+core() { $SWIFT test "$CORE_ORDER" --package-path Packages/ZclackCore --skip "$TIMING" 2>&1 | grep -E "$FAILURES"; }
+timing() { $SWIFT test --no-parallel --package-path Packages/ZclackCore --filter "$TIMING" 2>&1 | grep -E "$FAILURES"; }
 engines() { $SWIFT test --package-path Packages/ZclackEngines --skip transcribesSmokeFixture 2>&1 | grep -E "$FAILURES"; }
 app_tests() {
   $XCODEBUILD -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' \
@@ -60,6 +64,8 @@ echo "$APP"
 
 # These follow deadlines in real time, so nothing may compile next to them.
 part "ZclackCore tests" core
+let_it_end
+part "ZclackCore timing tests" timing
 let_it_end
 part "ZclackEngines tests" engines
 part "App tests" app_tests

@@ -5,16 +5,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d /tmp/zclack-test-run-all.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 FAIL=0
-PARTS=("ZclackCore tests" "ZclackEngines tests" "App tests" "Privacy checks" "License checks" "Lint" "Check self-test" "Installer tests")
+PARTS=("ZclackCore tests" "ZclackCore timing tests" "ZclackEngines tests" "App tests" "Privacy checks" "License checks" "Lint" "Check self-test" "Installer tests")
 SCRIPTS=(build-app.sh check-privacy.sh check-licenses.sh lint.sh test-checks.sh test-install.sh)
 
 # fake <file> <exit status>
 fake() { printf '#!/bin/bash\necho "Test run with fakes: %s $*"\nexit %s\n' "$(basename "$1")" "$2" >"$1"; chmod +x "$1"; }
-# run [failing fake]: runs run-all.sh with every fake passing except that one.
+# tool <file> <exit status>: a fake that also logs when it starts and ends, and takes a moment, so that
+# a part that should have waited for it shows in the log.
+tool() {
+  printf '#!/bin/bash\necho "start %s $*" >>"%s"\nsleep 0.3\necho "end %s $*" >>"%s"\necho "Test run with fakes: %s $*"\nexit %s\n' \
+    "$(basename "$1")" "$WORK/log" "$(basename "$1")" "$WORK/log" "$(basename "$1")" "$2" >"$1"
+  chmod +x "$1"
+}
+# run [failing fake]: runs run-all.sh with every fake passing except that one. "timing" fails only the
+# fake swift that runs the timing tests.
 run() {
   local f
-  for f in "${SCRIPTS[@]}" swift xcodebuild; do fake "$WORK/$f" 0; done
-  [[ -z "${1:-}" ]] || fake "$WORK/$1" 3
+  : >"$WORK/log"
+  for f in "${SCRIPTS[@]}"; do fake "$WORK/$f" 0; done
+  for f in swift xcodebuild; do tool "$WORK/$f" 0; done
+  case "${1:-}" in
+    '') ;;
+    timing) printf '#!/bin/bash\necho "Test run with fakes: swift $*"\n[[ "$*" != *--filter* ]]\n' >"$WORK/swift" ;;
+    swift | xcodebuild) tool "$WORK/$1" 3 ;;
+    *) fake "$WORK/$1" 3 ;;
+  esac
   ZCLACK_CI="$WORK" ZCLACK_SWIFT="$WORK/swift" ZCLACK_XCODEBUILD="$WORK/xcodebuild" \
     "$ROOT/Tools/ci/run-all.sh" >"$WORK/out" 2>&1
 }
@@ -35,6 +50,7 @@ while IFS='|' read -r script part; do
 done <<'LIST'
 swift|ZclackCore tests
 swift|ZclackEngines tests
+timing|ZclackCore timing tests
 xcodebuild|App tests
 check-privacy.sh|Privacy checks
 check-licenses.sh|License checks
@@ -43,7 +59,15 @@ test-checks.sh|Check self-test
 test-install.sh|Installer tests
 LIST
 check "a failed build stops the run" fails_build
-core_runs_with() { ZCLACK_CORES="$1" run && says "swift test $2 --package-path Packages/ZclackCore"; }
+core_runs_with() { ZCLACK_CORES="$1" run && says "swift test $2 --package-path Packages/ZclackCore --skip ZclackCoreTimingTests"; }
 check "the core tests run all at once on many cores" core_runs_with 8 --parallel
 check "the core tests run one at a time on few cores" core_runs_with 3 --no-parallel
+timing_runs_with() { ZCLACK_CORES="$1" run && says "swift test --no-parallel --package-path Packages/ZclackCore --filter ZclackCoreTimingTests"; }
+check "the timing tests run one at a time on many cores" timing_runs_with 8
+check "the timing tests run one at a time on few cores" timing_runs_with 3
+# The first four lines of the log: the core tests, then the timing tests, each ended before anything else started.
+timing_runs_alone() {
+  run && [[ "$(head -4 "$WORK/log" | sed -E 's/^(start|end) swift test .*--(skip|filter) .*/\1 \2/')" == $'start skip\nend skip\nstart filter\nend filter' ]]
+}
+check "the timing tests run alone, after the other core tests and before anything else compiles" timing_runs_alone
 exit $FAIL

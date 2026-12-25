@@ -2,21 +2,9 @@ import Foundation
 import Synchronization
 import Testing
 @testable import ZclackCore
+import ZclackCoreTestSupport
 
 private struct ModelFailure: Error {}
-
-private struct FakeModel: TextCleaner {
-    let respond: @Sendable (String, CleanupContext) async throws -> String
-    func clean(_ text: String, context: CleanupContext) async throws -> String {
-        try await respond(text, context)
-    }
-}
-
-private final class Flag: Sendable {
-    private let value = Mutex(false)
-    func set() { value.withLock { $0 = true } }
-    var isSet: Bool { value.withLock { $0 } }
-}
 
 private final class Seen: Sendable {
     private let contexts = Mutex<[CleanupContext]>([])
@@ -52,21 +40,8 @@ private final class Seen: Sendable {
         #expect(outcome.rejection == "negation changed")
     }
 
-    @Test func slowModelTimesOutWithinTheBudget() async {
-        let model = FakeModel { text, _ in
-            try await Task.sleep(for: .seconds(5))
-            return text
-        }
-        let clock = ContinuousClock()
-        let start = clock.now
-        let outcome = await CleanupPipeline(rules: true, model: model, budget: .milliseconds(50))
-            .clean("um, hello there", context: CleanupContext())
-        #expect(clock.now - start < .seconds(1))
-        #expect(outcome == CleanupOutcome(text: "Hello there", source: .rules, rejection: "timed out"))
-    }
-
     private static func words(_ count: Int) -> String {
-        (0..<count).map { "word\($0)" }.joined(separator: " ") + "."
+        numberedWords(count)
     }
 
     @Test func budgetScalesWithLength() {
@@ -82,37 +57,6 @@ private final class Seen: Sendable {
         // A base budget above the cap is never cut down.
         let generous = CleanupPipeline(rules: true, model: nil, budget: .seconds(10))
         #expect(generous.budget(for: Self.words(5)) == .seconds(10))
-    }
-
-    @Test func aLongSegmentGetsTheLongerBudget() async {
-        let model = FakeModel { text, _ in
-            try await Task.sleep(for: .milliseconds(1200))
-            return text.replacingOccurrences(of: "the the", with: "the")
-        }
-        let text = "We tested the the build. " + Self.words(95)
-        let outcome = await CleanupPipeline(rules: true, model: model).refine(text, context: CleanupContext())
-        #expect(outcome.source == .model)
-        #expect(outcome.text.hasPrefix("We tested the build. "))
-    }
-
-    @Test func aShortSegmentKeepsTheBaseBudget() async {
-        let model = FakeModel { text, _ in
-            try await Task.sleep(for: .milliseconds(1200))
-            return text
-        }
-        let clock = ContinuousClock()
-        let start = clock.now
-        let outcome = await CleanupPipeline(rules: true, model: model).refine(Self.words(10), context: CleanupContext())
-        let elapsed = clock.now - start
-        // "timed out" already shows the 1.2 s model call did not get to finish (no longer budget).
-        #expect(outcome == CleanupOutcome(text: Self.words(10), source: .rules, rejection: "timed out"))
-        #if DEBUG
-        // Debug builds run alongside other suites; a loaded machine adds wake-up delay.
-        let upper = Duration.milliseconds(1500)
-        #else
-        let upper = Duration.milliseconds(1100)
-        #endif
-        #expect(elapsed >= .milliseconds(750) && elapsed < upper, "took \(elapsed)")
     }
 
     @Test func failingModelFallsBackToRules() async {
@@ -194,47 +138,6 @@ private final class Seen: Sendable {
         #expect(refined == CleanupOutcome(text: "I want to go to the store.", source: .model, rejection: nil))
         let noModel = await CleanupPipeline(rules: false, model: nil).refine("um, hi", context: CleanupContext())
         #expect(noModel == CleanupOutcome(text: "um, hi", source: .none, rejection: nil))
-    }
-
-    @Test func cancellingTheCallerCancelsTheModel() async {
-        let cancelled = Flag()
-        let caller = Task {
-            await CleanupPipeline.run(within: .seconds(10)) {
-                do {
-                    try await Task.sleep(for: .seconds(5))
-                } catch {
-                    cancelled.set()
-                    throw error
-                }
-                return "late"
-            }
-        }
-        try? await Task.sleep(for: .milliseconds(50))
-        let clock = ContinuousClock()
-        let start = clock.now
-        caller.cancel()
-        let result = await caller.value
-        #expect(clock.now - start < .milliseconds(500))
-        #expect(result == .failed("cancelled"))
-        let deadline = clock.now + .seconds(1)
-        while !cancelled.isSet, clock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(cancelled.isSet)
-    }
-
-    @Test func aModelThatIgnoresCancellationStillLetsTheCallerGo() async {
-        let caller = Task {
-            await CleanupPipeline.run(within: .seconds(10)) {
-                let end = ContinuousClock.now + .milliseconds(500)
-                while ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
-                return "late"
-            }
-        }
-        try? await Task.sleep(for: .milliseconds(20))
-        let clock = ContinuousClock()
-        let start = clock.now
-        caller.cancel()
-        #expect(await caller.value == .failed("cancelled"))
-        #expect(clock.now - start < .milliseconds(300))
     }
 
     @Test func sentenceEndOrLineBreakEndsTheContext() {
