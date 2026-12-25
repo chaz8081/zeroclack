@@ -36,13 +36,13 @@ The status is the one each entry records. The entry has the details.
 | [024](#adr-024-no-words-nobody-said-and-no-lost-sentences) | No words nobody said, and no lost sentences | 2026-12-24 | Accepted. ADR-026 changes what counts as lost |
 | [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted. Amended by ADR-027 and ADR-029 |
 | [026](#adr-026-apples-words-fill-the-phrases-parakeet-skips) | Apple's words fill the phrases Parakeet skips | 2026-12-24 | Accepted |
-| [027](#adr-027-paste-only-where-macos-allows-it-and-say-pasted-only-when-the-text-was-taken) | Paste only where macOS allows it, and say Pasted only when the text was taken | 2026-12-24 | Proposed |
-| [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
-| [029](#adr-029-a-draft-while-you-speak-off-by-default) | A draft while you speak, off by default | 2026-12-24 | Proposed |
-| [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
-| [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
-| [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Proposed |
-| [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
+| [027](#adr-027-paste-only-where-macos-allows-it-and-say-pasted-only-when-the-text-was-taken) | Paste only where macOS allows it, and say Pasted only when the text was taken | 2026-12-24 | Accepted |
+| [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Accepted |
+| [029](#adr-029-a-draft-while-you-speak-off-by-default) | A draft while you speak, off by default | 2026-12-24 | Accepted |
+| [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Accepted |
+| [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Accepted |
+| [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Accepted |
+| [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Accepted |
 
 ---
 
@@ -543,7 +543,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-027: Paste only where macOS allows it, and say Pasted only when the text was taken
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** zclack said "Pasted" as soon as it had sent ⌘V. Whether the text arrived, nobody checked.
   - **macOS 27.3** (14 December 2026) lets the user allow zclack to control only the apps they choose (System & App Protection Override). In any other app ⌘V is dropped without an error, and `AXIsProcessTrusted` still says yes. A chosen app starts on Ask First, which drops ⌘V until the user agrees, once a day. This is from Apple's SDK and from what the makers of TypeWhisper measured on 27.3 beta 2. zclack was built for 27.3 before it had run there; since 2026-12-25 it runs on 27.3.1.
   - **The old clipboard came back after a fixed second.** An app that read the clipboard after 1.5 s pasted the old contents, and zclack said "Pasted" (measured).
@@ -574,7 +574,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-028: A local error log, without words
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** zclack wrote no log. An unknown recognition error became "Speech recognition stopped unexpectedly. Try again.", and nobody could find out why (backlog 21). A log is a new place where data ends up, and zclack handles dictated text.
 - **Decision:**
   - **macOS's own log**, subsystem `dev.zclack.app`, and the last 100 events in memory for a diagnostics report the user reads and copies. No file of zclack's own, and nothing is sent.
@@ -589,7 +589,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-029: A draft while you speak, off by default
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** A crash or a power cut loses the whole dictation, however long it was (ADR-025, backlog 30). A draft on disk would save it. PRIVACY.md promised that dictated text is never on disk while history is off, so a draft needs its own switch and an exact statement of what it does.
 - **Decision:**
   - **A switch,** **Keep a draft while you speak** (Settings → Privacy), off by default, stored as `draftEnabled`, independent of history. While it is off nothing is written and the folder does not exist. Turning it off removes the folder at once. Turning it on applies from the next dictation, because whether a password field was active earlier in a running one is not known.
@@ -610,7 +610,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-030: Limits for saved recordings
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** ADR-015 saves recordings without any limit. A dictation's samples were held in memory until it ended, about 3.8 MB a minute, and a saved recording stayed until the user deleted it. The History window also searched on the main thread for every keystroke (0.5 s with 20,000 entries).
 - **Decision:** This amends ADR-015.
   - **Length:** only the first 10 minutes of a dictation's audio are kept. The recognizer hears everything as before, so the limit does not shorten the text. The result and the History entry say that the recording was cut.
@@ -631,7 +631,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-031: A red result means a fault
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** A red check did not always mean that something was wrong. This amends ADR-023.
   - Some tests have time limits. Of four full parallel runs of the core tests, two failed only because a limit was missed. Alone, those tests passed every time.
   - Of the first 14 runs of Tests on GitHub, five ended red without a single step, because no Mac picked up the job.
@@ -651,7 +651,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-032: How zclack would be shared
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** zclack is for its owner and is built from source (ADR-017). ADR-003 chose Developer ID and notarization for the day it is shared. That day has not come. The steps can be ready, so that only the decision and an Apple developer account are missing.
 - **Decision:** When the owner decides to share zclack, it is a direct download from GitHub and the owner's own Homebrew tap. `Tools/release.sh` prepares the files, and the owner publishes them by hand ([Release zclack](docs/release.md)). This adds to ADR-003 and ADR-017 and changes neither.
 - **Not chosen:**
@@ -665,7 +665,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-033: Not inserting text as an input method, for now
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the work and for the merge, 2026-12-25)
 - **Context:** zclack pastes with ⌘V, which needs a permission that macOS 27.3 made harder to give. An input method can insert text without it, as the open-source app yappy does. The research is in [the record](docs/records/evaluations/2026-12-24-input-method.md). Nothing was installed or tried.
 - **Decision:** Do not build it now.
   - **The typing promise.** Adding an input source, macOS says its developer "can access anything you type with this input source". An input method can declare that it wants no key events (`recognizedEvents` returns 0). That is zclack's own code saying so: a check can hold the code to it, but no document found says macOS enforces it or words the warning differently.
