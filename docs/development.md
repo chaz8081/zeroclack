@@ -84,7 +84,7 @@ open Zclack.xcodeproj
 ZCLACK_SIGN_IDENTITY="zclack Local Signing" Tools/ci/build-app.sh
 ```
 
-An ad-hoc signature changes on every build, so macOS asks for the permissions again, and you must remove the old zclack entry from Device Control and Data Access with **−** before adding the new build. Builds from Xcode or `xcodebuild test` are always ad-hoc signed. The privacy checks pass with either signature.
+An ad-hoc signature changes on every build, so macOS asks for the permissions again, and you must remove the old zclack entry from Device Control and Data Access (System & App Protection Override on macOS 27.3) with **−** before adding the new build. Builds from Xcode or `xcodebuild test` are always ad-hoc signed. The privacy checks pass with either signature.
 
 ## Test and verify
 
@@ -124,9 +124,7 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 
 ### Privacy checks
 
-`check-privacy.sh` fails unless all of this is true:
-
-`check-privacy.sh` runs `Tools/verify-app.sh` for the checks of the app itself (signature, entitlements, code in the app, Private Cloud Compute, key watching in the app, bundled models) and adds those that need the source code or the build. `verify-app.sh` is one file that someone can download and run without Xcode, so it uses only tools that macOS itself has.
+`check-privacy.sh` fails unless everything in the list below is true. It runs `Tools/verify-app.sh` for the checks of the app itself (signature, entitlements, code in the app, Private Cloud Compute, key watching in the app, bundled models) and adds those that need the source code or the build. `verify-app.sh` is one file that someone can download and run without Xcode, so it uses only tools that macOS itself has.
 
 - **Signature:** the code signature is valid and hardened runtime is on.
 - **Entitlements:** they are exactly App Sandbox, audio input and user-selected read-only file access (for model import, ADR-016), each on. Any other key fails, including any network entitlement, read-write file access or bookmarks.

@@ -23,6 +23,10 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Settings → About → **Diagnostics…** shows what a problem report needs, to read and copy. zclack now notes failures in macOS's log, without any dictated text.
 - The panel says when nothing took your text, and when macOS does not let zclack paste into the app you are in (macOS 27.3 or later). The text is then on the clipboard.
 - Setup explains the paste permission of macOS 27.3, where you choose the apps zclack may paste into.
+- Saved recordings are deleted after 30 days. **Keep Recording** in History keeps one, and a switch in Settings → Privacy turns this off. Recordings you saved before stay.
+- History says until when a recording is kept, and when it was cut.
+- Settings → About says how old your copy's source code is, and **What's New…** opens this list in your browser.
+- `Tools/verify-app.sh` checks an installed app's privacy promises without the source code or developer tools.
 
 ### Changed
 
@@ -31,6 +35,8 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Settings is reorganized, with the permissions and a new About tab.
 - Allowing zclack to paste no longer needs a restart in the usual case.
 - zclack's own code is now under the Apache License 2.0.
+- The privacy and license pages inside the app are laid out with headings, lists, tables and working links.
+- Only the first 10 minutes of a dictation's audio are saved to history. The text is still complete.
 - "Pasted" now means that something took the text, not only that zclack sent ⌘V.
 - zclack does not read a copied password at all any more, and the panel says when it could not put your clipboard back.
 
@@ -48,6 +54,8 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Errors from the microphone and from recognition are plain sentences.
 - An app that is slow to paste gets your words, not what you had copied before.
 - An app that is slow to hand over what you copied no longer holds up the paste.
+- Typing in the History window's search field no longer stalls with a long history.
+- The speech library no longer writes its progress messages to macOS's log or the console.
 
 ## [0.2.0] - 2026-12-22
 

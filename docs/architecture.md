@@ -123,10 +123,10 @@ stateDiagram-v2
 - **Copied** is the fallback without the paste permission, in an app that macOS doesn't let zclack paste into, or when the hotkey's keys are still held down.
 - **Recognition fails while you speak:** nothing is inserted. Words already heard are kept in the panel; without any, zclack only says what went wrong.
 - **Recognition fails after you stop:** the text so far is delivered like any other, and the panel says that the end may be missing. It says so too when recognition was so far behind at the stop that the last audio went unheard. ([ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
-- **Kept in the panel** means inserting the words could be wrong (a password field is active, or recognition failed part way), or nothing took them. If something reads them after all, the panel says "Pasted". Otherwise they stay until you copy or dismiss them. Another dictation covers them only until it is done. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
+- **Kept in the panel** means inserting the words could be wrong (a password field is active, or recognition failed part way), or nothing took them. If something reads them within about a minute after all, the panel says "Pasted". Otherwise they stay until you copy or dismiss them. Another dictation covers them only until it is done. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
 - **The microphone is lost** when it is disconnected or changed and zclack can't carry on with another. The words heard so far are delivered as after a normal stop. ([ADR-012](../DECISIONS.md#adr-012-audio-capture-robustness))
 - **Nothing to insert** also covers microphone access that was switched off in System Settings: macOS then delivers silence, and zclack says so.
-- **Quitting zclack** during a dictation, or with text kept in the panel, loses the words, so zclack asks first. A crash or a power cut loses them without asking: nothing is saved before the dictation is done. The installer quits zclack without that question, but waits for you before it does. ([ADR-017](../DECISIONS.md#adr-017-local-installer))
+- **Quitting zclack** during a dictation, or with text kept in the panel, loses the words, so zclack asks first. A crash or a power cut loses them without asking. With the draft on, which is off by default, zclack offers the text again at the next launch ([ADR-029](../DECISIONS.md#adr-029-a-draft-while-you-speak-off-by-default)). The installer quits zclack without that question, but waits for you before it does. ([ADR-017](../DECISIONS.md#adr-017-local-installer))
 
 Only one dictation runs at a time, because the engines are shared. A new one can start when the last one's work has ended.
 
@@ -172,16 +172,17 @@ The package files (`Package.swift`) and `project.yml` set these directions. The 
 | Text of the last dictation | Memory | A later dictation has words, or zclack quits |
 | Text kept in the panel | Memory | You copy or dismiss it, or zclack quits |
 | Text being pasted | Clipboard, kept to this Mac | A second after something read it, when zclack puts the earlier contents back. A copied password, or anything else its app marked as temporary, is not put back: zclack clears the clipboard instead. If nothing reads the text, it stays there |
-| What you had on the clipboard, to put it back | Memory, from the start of a dictation | It is back, or the dictation ends without a paste |
+| What you had on the clipboard, to put it back | Memory, from the start of a dictation | It is back or given up, or the dictation ends without a paste |
 | Text you paste yourself (copied) | Clipboard, kept to this Mac | Something else is copied |
 | How the last paste ended, in which app and when, and counts of keys and clicks (a trial, off by default) | Memory | The next paste, or zclack quits |
 | Draft: the text being spoken and unpasted text (off by default) | zclack's container, only if you switch it on | It is pasted or copied, or taken late, you copy or dismiss it, or you turn the switch off |
-| History: text, and audio with a second switch | zclack's container, only if you switch it on | You delete it |
+| History: text, and audio with a second switch | zclack's container, only if you switch it on | You delete it. Recordings go after 30 days unless you keep them or switch that off |
+| Notes of failures, without any words | macOS's log, and the last 100 in memory | macOS decides; those in memory until zclack quits |
 | Settings | zclack's container | You delete the container |
 | Imported models | zclack's container | You remove them in Settings |
 | Models built into the app | Inside the app, read only | The app is removed |
 
-The container is `~/Library/Containers/dev.zclack.app`. An update keeps it, and the uninstaller asks before deleting it. History is kept out of backups, Spotlight and iCloud. Text blocked by a password field is never saved. [PRIVACY.md](../PRIVACY.md) has the full account, with the limits of deleting. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-015](../DECISIONS.md#adr-015-opt-in-local-history), [ADR-016](../DECISIONS.md#adr-016-verified-model-import))
+The container is `~/Library/Containers/dev.zclack.app`. An update keeps it, and the uninstaller asks before deleting it. History and the draft are kept out of backups and Spotlight, and nothing syncs them. Text blocked by a password field is never saved. [PRIVACY.md](../PRIVACY.md) has the full account, with the limits of deleting. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-015](../DECISIONS.md#adr-015-opt-in-local-history), [ADR-016](../DECISIONS.md#adr-016-verified-model-import))
 
 ## How the promises are checked
 
@@ -193,6 +194,8 @@ The container is `~/Library/Containers/dev.zclack.app`. An update keeps it, and 
 | The models are the known ones | A list of fingerprints (SHA-256) | Every bundled file at build time, every imported file at import |
 | Copied text stays on this Mac | One function for all clipboard writes | A source check finds any other write |
 | History never syncs | iCloud is switched off for the database | A source check of every database setup |
+| The log takes no text | One source file writes it, and it takes only a fixed place and an error | A source check that no other code calls a logging function |
+| zclack does not watch your typing | It registers its own hotkey and uses no API that watches keys | The source and the built app are searched for the known ones |
 | Only approved code ships | The app's list of dependencies | The linked code, and a license entry for every library, at its exact version, and every importable model |
 
 `Tools/ci/run-all.sh` runs all of them, on the developer's Mac and on GitHub's runners. `Tools/install.sh` runs the privacy checks before it installs anything, so what you install never depends on a hosted build. ([ADR-023](../DECISIONS.md#adr-023-checks-on-github-and-dependabot)) A self-test plants violations and confirms that the checks catch them. See [Test and verify](development.md#test-and-verify).

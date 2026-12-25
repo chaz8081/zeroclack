@@ -96,7 +96,7 @@ If you turned on **Open at Login**, turn it off first: the script can't. If you 
 task uninstall
 ```
 
-If zclack is running, it waits for Return before quitting it, as the install does. It removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
+If zclack is running, it waits for Return before quitting it, as the install does. It removes `/Applications/Zclack.app`. It then asks whether to delete your settings, history, draft and imported models permanently (`~/Library/Containers/dev.zclack.app`). The default is No, which keeps them. If macOS refuses to delete that folder, the script tells you how to move it to the Trash in Finder.
 
 It does not remove the signing certificate, the downloaded speech models in `~/Library/Application Support/zclack-spike`, or Apple's speech model.
 
