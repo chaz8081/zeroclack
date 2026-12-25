@@ -38,6 +38,9 @@ The status is the one each entry records. The entry has the details.
 | [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
 | [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
 | [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Proposed |
+| [024](#adr-024-no-words-nobody-said-and-no-lost-sentences) | No words nobody said, and no lost sentences | 2026-12-24 | Accepted. ADR-026 changes what counts as lost |
+| [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted |
+| [026](#adr-026-apples-words-fill-the-phrases-parakeet-skips) | Apple's words fill the phrases Parakeet skips | 2026-12-24 | Accepted |
 
 ---
 
