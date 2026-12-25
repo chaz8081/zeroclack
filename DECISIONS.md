@@ -36,6 +36,7 @@ The status is the one each entry records. The entry has the details.
 | [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
 | [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
 | [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
+| [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
 
 ---
 
@@ -585,3 +586,17 @@ The status is the one each entry records. The entry has the details.
   - A failure can be named afterwards, but an error whose cause is only in its message (FluidAudio's `processingFailed`) says no more than its case.
   - zclack cannot delete lines from macOS's log, and a system report sent to Apple includes them.
   - FluidAudio writes its own lines to macOS's log. On the calls zclack makes they hold no dictated text, and macOS hides their run-time parts. This has to be checked again when FluidAudio is updated.
+## ADR-033: Not inserting text as an input method, for now
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** zclack pastes with ⌘V, which needs a permission that macOS 27.3 made harder to give. An input method can insert text without it, as the open-source app yappy does. The research is in [the record](docs/records/evaluations/2026-12-24-input-method.md). Nothing was installed or tried.
+- **Decision:** Do not build it now.
+  - **The typing promise.** Adding an input source, macOS says its developer "can access anything you type with this input source". An input method can declare that it wants no key events (`recognizedEvents` returns 0). That is zclack's own code saying so: a check can hold the code to it, but no document found says macOS enforces it or words the warning differently.
+  - **Paste stays.** An input method reaches only apps and fields that connect to it. yappy's README lists editors that don't, and it adds Accessibility to cover some of them. zclack would need both ways, and two sets of failures.
+  - **The price.** A sandboxed input method needs a temporary exception. zclack would also need either a second program in `~/Library/Input Methods` with a channel to it, or to become the input method itself. It must switch the user's keyboard for a moment at each insertion.
+- **What would change this:** the paste permission stops working for zclack or asks again and again in daily use, or people refuse it and copy-only mode is not enough for them. Then run the trial.
+- **Trial:** a throwaway input method that inserts a fixed sentence, not part of zclack, sandboxed, without network, installed by the owner in a spare macOS account. It settles what only a real run can: what macOS shows when it is added and whether sign-out is needed; whether text arrives in Terminal, Safari, Chrome, Slack, VS Code and a remote desktop; whether any key reaches it when it asks for none; what switching does to a half-typed word in another input method; and which exceptions it cannot do without.
+- **Not chosen:** building it now as an option that is off by default (the price in code and checks is the same, on or off); Accessibility insertion (the sandbox blocks it, ADR-008).
+- **Consequences:**
+  - zclack keeps three entitlements, no temporary exception and one program. The typing promise stands as written.
+  - People who refuse the permission keep copy-only mode.
