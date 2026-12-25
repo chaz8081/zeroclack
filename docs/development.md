@@ -98,7 +98,7 @@ To run only the app tests (they build into `build/TestDerivedData.noindex`, away
 xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack -destination 'platform=macOS' -derivedDataPath build/TestDerivedData.noindex test
 ```
 
-`run-all.sh` builds the Release app once, then tests the core on its own, because those tests follow deadlines in real time. On a Mac with fewer than 8 cores, such as GitHub's, it also runs them one at a time. Then it runs the rest at the same time:
+`run-all.sh` builds the Release app once, then tests the core on its own, because those tests follow deadlines in real time. On a Mac with fewer than 8 cores, such as GitHub's, it also runs them one at a time. After them it runs `ZclackCoreTimingTests`, alone and one test at a time on every Mac. Then it runs the rest at the same time:
 
 - **Package and app tests.** One app test confirms FluidAudio's offline mode is on after a real app launch.
 - **Privacy checks** (`Tools/ci/check-privacy.sh`) on the Release app and its source; see [below](#privacy-checks).
@@ -106,7 +106,14 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 - **Lint** (`Tools/ci/lint.sh`). The Swift rules in `.swift-format`, script syntax, stray whitespace, conflict markers, and the links between the Markdown files. It needs no build and takes a second. Layout findings are left out: the code is laid out by hand, so don't run the formatter over whole files.
 - **Check self-test** (`Tools/ci/test-checks.sh`). It plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 - **Installer tests** (`Tools/ci/test-install.sh`). They run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
+- **A test of the change filter** (`Tools/ci/test-needs-mac-tests.sh`): which changes need the tests [on GitHub](#on-github).
 - **A test of `run-all.sh` itself** (`Tools/ci/test-run-all.sh`), with fakes: a failure in any part must fail the run.
+
+A test whose result depends on how fast or how busy the Mac is, such as one with a time limit, belongs in `Packages/ZclackCore/Tests/ZclackCoreTimingTests`. A test that only waits for something to happen does not. Fakes that both targets need are in `Tests/ZclackCoreTestSupport`. A full `swift test` of the package runs the timing tests together with the others, so a limit can be missed there. To run them as `run-all.sh` does:
+
+```bash
+xcrun swift test --no-parallel --package-path Packages/ZclackCore --filter ZclackCoreTimingTests
+```
 
 Some tests run only when an environment variable asks for them, so `run-all.sh` skips them on every Mac: most tests of the real engines (`ZCLACK_INTEGRATION=1`), the ones that turn the microphone on (`ZCLACK_MIC_TESTS=1`) and one that measures memory (`ZCLACK_MEMORY_TEST=1`). The test files say what each needs.
 
@@ -132,7 +139,23 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 | Lint (`.github/workflows/lint.yml`) | `Tools/ci/lint.sh` on Linux | Every pull request and every push to `main` |
 | Tests (`.github/workflows/tests.yml`) | `Tools/ci/run-all.sh` on macOS | The same, unless only documents changed. `PRIVACY.md` and `THIRD_PARTY_LICENSES.md` are part of the app, so they do count |
 
+The Tests workflow starts for every change. A small job on Linux, `Tools/ci/needs-mac-tests.sh`, decides whether the Mac is needed. If only documents changed, the Mac job is skipped, and GitHub counts a skipped job as passed. When it cannot tell, for example after a force push, the tests run. So `main` can require both checks, by the names of their jobs: **Swift rules, scripts, links** and **Build, tests, privacy and license checks**. Renaming a job means changing the ruleset too.
+
 Both can also be started by hand on the repository's **Actions** page. GitHub's standard runners cost nothing for a public repository, but the Mac is small and slow, and there can be a queue for it. So run `run-all.sh` locally first, and don't use GitHub to find out whether something works. GitHub's Mac builds with Xcode 27.2, the oldest version zclack supports; yours may be newer. The test that needs Apple Intelligence is skipped there, as it is on any Mac without it.
+
+### A run that never started
+
+Sometimes no Mac picks up the job. The run ends red although nothing was tested, and nothing is wrong with the code. You can tell by two things: the job has no steps, and `gh run view <id>` shows this annotation:
+
+> The job was not acquired by Runner of type hosted even after multiple attempts
+
+Start the run again, with the **Re-run jobs** button on its page or with:
+
+```bash
+gh run rerun <id>
+```
+
+`gh run list --workflow tests.yml` shows the ids. Nothing restarts it by itself ([ADR-031](../DECISIONS.md#adr-031-a-red-result-means-a-fault)). A red run that has steps is a real result: read its log.
 
 Dependabot (`.github/dependabot.yml`) looks for new versions of the libraries and of the workflows' actions once a month and opens a pull request. Nothing is merged by itself. A pull request for a library fails the license check on purpose; see [Make a change](#make-a-change).
 

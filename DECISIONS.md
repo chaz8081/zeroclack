@@ -33,6 +33,7 @@ The status is the one each entry records. The entry has the details.
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
 | [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
+| [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
 
 ---
 
@@ -529,3 +530,23 @@ The status is the one each entry records. The entry has the details.
   - One or two skipped words are still not noticed.
   - Words that Apple invented in a row of three or more would be put in. That did not happen in the measurements.
   - Apple's final words can come after Parakeet's text. The segment then changes once more, and its cleanup runs again.
+
+## ADR-031: A red result means a fault
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** A red check did not always mean that something was wrong. This amends ADR-023.
+  - Some tests have time limits. Of four full parallel runs of the core tests, two failed only because a limit was missed. Alone, those tests passed every time.
+  - Seven of the first 14 runs of Tests on GitHub ended red without a single step, because no Mac picked up the job.
+  - `main` could not require Tests: a pull request that changed only documents never got the check, and would have waited for it forever.
+- **Decision:**
+  - **Tests whose result depends on the Mac's speed run alone.** They are a target of their own, `ZclackCoreTimingTests`. `run-all.sh` runs it after the other core tests, one test at a time, before anything else compiles. No limit changed.
+  - **The Tests workflow starts for every change,** so its check always reports. A job on Linux decides with `Tools/ci/needs-mac-tests.sh`, by the same rule as before, whether the Mac job runs or is skipped. GitHub counts a skipped job as passed. When in doubt, the tests run, also when the Linux job itself fails.
+  - **The concurrency rule of Tests is on the Mac job,** not on the workflow. Otherwise a change to documents only, which now starts the workflow, would cancel the run of the code change before it.
+  - **A run that never started is restarted by hand** (`docs/development.md`).
+- **Privacy:** no change. The new job has read-only access, no secrets, and the same pinned action.
+- **Not chosen:** higher limits (they would hide real slowdowns); trying a failed test again (a fault that shows only sometimes would pass); restarting a run automatically (it needs a workflow with write access to Actions, which ADR-023 rules out); an action by someone else that filters changed files (a new dependency where a short script will do).
+- **Consequences:**
+  - A change to documents only now also takes a short Linux job.
+  - A run that never started still has to be restarted by hand. Once the check is required, it holds up the merge until then.
+  - A full `swift test` of the core package still runs the timing tests together with the others, so a limit can be missed there.
+  - The decision to skip the Mac is made by the script as the pull request has it, as the workflow file always was.
