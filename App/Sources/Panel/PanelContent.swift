@@ -67,7 +67,11 @@ struct PanelReport: Equatable {
     /// The text is on the clipboard, and `PanelModel.textWasTaken` may still follow.
     var mayStillBeTaken = false
 
-    static let pastedDelay: Duration = .milliseconds(800)
+    /// The text arrived. All that may need saying is what became of the old clipboard.
+    static func pasted(clipboardLoss: ClipboardLoss?) -> PanelReport {
+        guard let clipboardLoss else { return PanelReport(state: .pasted, hideAfter: .milliseconds(800)) }
+        return PanelReport(state: .notice("Pasted. " + reason(clipboardLoss)), hideAfter: .seconds(4))
+    }
 
     static func reason(_ interruption: CaptureInterruption) -> String {
         switch interruption {
@@ -104,10 +108,8 @@ struct PanelReport: Equatable {
                           hideAfter: .seconds(5))
             } else if reason != nil {
                 self.init(state: .notice(lead + "Your text was pasted." + loss), hideAfter: .seconds(4))
-            } else if clipboardLoss != nil {
-                self.init(state: .notice("Pasted." + loss), hideAfter: .seconds(4))
             } else {
-                self.init(state: .pasted, hideAfter: Self.pastedDelay)
+                self = .pasted(clipboardLoss: clipboardLoss)
             }
         case .copiedOnly:
             // With the permission, zclack copies only when the hotkey was still held at the

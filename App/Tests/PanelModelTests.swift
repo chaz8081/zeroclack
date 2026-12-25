@@ -229,6 +229,17 @@ extension AppModelTests {
         }
     }
 
+    @Test func aLateReadMentionsTheClipboardToo() async {
+        let inserter = FakeInserter(outcome: .notTaken(nil))
+        inserter.clipboardLoss = ClipboardLoss(reason: .tooSlow, isPartial: true)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        inserter.onLateRead?()
+        #expect(model.panel.state == .notice("Pasted. Only part of what you had copied comes back."))
+        #expect(!model.panel.hasUnpastedText)
+    }
+
     /// It is the same at every paste: once is enough.
     @Test func aClipboardMacOSKeepsClosedIsMentionedOnce() async {
         let inserter = FakeInserter(outcome: .pasted)

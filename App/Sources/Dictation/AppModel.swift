@@ -114,7 +114,8 @@ final class AppModel {
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.panel.present(.finishing) }
         inserter.onLateRead = { [weak self] in
-            if let text = self?.panel.textWasTaken() { self?.draft.taken(text) }
+            guard let self else { return }
+            if let text = panel.textWasTaken(clipboardLoss: clipboardLossToTell()) { self.draft.taken(text) }
         }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
         hotkey.onAction = { [weak self] action in self?.perform(action) }

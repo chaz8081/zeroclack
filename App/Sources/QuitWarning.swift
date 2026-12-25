@@ -22,11 +22,11 @@ enum QuitWarning: Equatable {
     var message: String {
         switch self {
         case .dictating: "What you have said so far is not pasted yet and will be lost."
-        case .unpastedText: "It was neither pasted nor copied."
+        case .unpastedText: "It was not pasted."
         case .dictatingWithDraft:
             "zclack offers what it has written down so far the next time it opens. The last words may be missing."
         case .unpastedTextInDraft:
-            "It was neither pasted nor copied. zclack offers it again the next time it opens."
+            "It was not pasted. zclack offers it again the next time it opens."
         }
     }
 
