@@ -516,7 +516,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-026: Apple's words fill the phrases Parakeet skips
 - **Date:** 2026-12-24
-- **Status:** Proposed
+- **Status:** Accepted (owner asked for the fix and for the merge, 2026-12-24)
 - **Context:** Parakeet's text replaces Apple's for the same audio (ADR-008). Now and then Parakeet leaves out a whole phrase, up to 35 words, and nothing in its text shows it. In 20 long dictations made of public recordings this happened 19 times; in 20 made of the owner's recordings, never (`docs/records/evaluations/2026-12-24-skipped-phrases.md`). ADR-024 only covers a phrase lost in a second hearing.
   - The measurements also showed a mistake in ADR-024. To check a second hearing, Parakeet hears the new speech alone. In such a short piece it can invent words ("I think it must have been a little bit more than a little"). The correct text of both parts together then seemed to have lost them, and was replaced by the invented ones.
 - **Decision:**
