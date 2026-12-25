@@ -123,7 +123,18 @@ extension AppModelTests {
         /// Holds each insert until opened.
         var gate: Gate?
         var isSecureInputActive = false
+        var onLateRead: (@MainActor () -> Void)?
+        var clipboardLoss: ClipboardLoss?
         private(set) var texts: [String] = []
+        /// The dictation has started and not ended, so the clipboard may be looked at early.
+        private(set) var isPrepared = false
+        private(set) var prepares = 0
+        var onPrepare: () -> Void = {}
+        func prepare() {
+            (isPrepared, prepares) = (true, prepares + 1)
+            onPrepare()
+        }
+        func unprepare() { isPrepared = false }
 
         init(outcome: InsertionOutcome, gate: Gate? = nil) {
             self.outcome = outcome

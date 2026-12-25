@@ -29,6 +29,8 @@ struct DraftRules {
         case ended(Outcome, secure: Bool)
         /// Copy or Dismiss of the waiting text.
         case discarded
+        /// One of the waiting texts was pasted after all (ADR-027).
+        case taken(String)
         /// A draft from before is offered in the panel again.
         case restored(DraftRecord)
         case switchedOff
@@ -96,6 +98,12 @@ struct DraftRules {
         case .discarded:
             waiting = nil
             return update(at: now, date: date, takingOut: true)
+        case .taken(let text):
+            // The panel's other texts are not asked for: one may come from a password field.
+            waiting = waiting.flatMap { record in
+                Self.without(text, in: record.text).map { DraftRecord(text: $0, date: record.date) }
+            }
+            return update(at: now, date: date, takingOut: true)
         case .restored(let record):
             waiting = record
             written = record.text
@@ -130,5 +138,13 @@ struct DraftRules {
     /// As the panel joins unpasted texts (`AppModel.present`).
     private static func joined(_ earlier: String?, _ later: String) -> String {
         [earlier, later].compactMap(\.self).joined(separator: "\n\n")
+    }
+
+    /// `text` without its last part that is `part`, as `joined` put them together; nil if nothing is
+    /// left. Unchanged if `part` is not in it.
+    private static func without(_ part: String, in text: String) -> String? {
+        let framed = "\n\n" + text + "\n\n"
+        guard let range = framed.range(of: "\n\n" + part + "\n\n", options: .backwards) else { return text }
+        return words(framed.replacingCharacters(in: range, with: "\n\n"))
     }
 }

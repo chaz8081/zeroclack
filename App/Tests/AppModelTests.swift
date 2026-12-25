@@ -1,5 +1,6 @@
 import Carbon.HIToolbox
 import Foundation
+import Synchronization
 import Testing
 import ZclackAudio
 import ZclackCore
@@ -384,6 +385,73 @@ extension AppModelTests {
         await startAndHear(model)
         for _ in 0..<chunks { capture.send() }
         await model.stopDictation()
+    }
+
+    // MARK: The early look at the clipboard (ADR-027)
+
+    /// Whatever runs before the microphone is on costs the first word (ADR-012).
+    @Test func theClipboardIsLookedAtOnlyOnceTheMicrophoneIsOn() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: inserter)
+        var phase: DictationSession.Phase?
+        inserter.onPrepare = { phase = model.session.phase }
+        model.startDictation()
+        #expect(phase == .listening)
+        await model.stopDictation()
+        capture.failStarts()
+        model.startDictation()
+        #expect(inserter.prepares == 1) // no dictation, no look
+    }
+
+    /// However a dictation ends, zclack holds on to nothing from the clipboard.
+    @Test func everyEndForgetsTheClipboard() async {
+        // Pasted, and nothing heard.
+        for events in [[Self.final("hello world")], []] {
+            let inserter = FakeInserter(outcome: .pasted)
+            let model = makeModel(inserter: inserter, makeRecognizer: { _, _ in ScriptedRecognizer(events: events) })
+            model.startDictation()
+            #expect(inserter.isPrepared)
+            await model.stopDictation()
+            #expect(!inserter.isPrepared, "\(events.count) events")
+        }
+        // Recognition failed, and the microphone went away.
+        let failed = FakeInserter(outcome: .pasted)
+        let failing = makeModel(inserter: failed, makeRecognizer: { _, _ in ScriptedRecognizer(failsAfterEvents: true) })
+        failing.startDictation()
+        #expect(failed.isPrepared)
+        #expect(await eventually { failing.session.phase == .idle })
+        #expect(!failed.isPrepared)
+        let interrupted = FakeInserter(outcome: .pasted)
+        let model = makeModel(inserter: interrupted)
+        await startAndHear(model)
+        #expect(interrupted.isPrepared)
+        capture.interrupt(.inputLost)
+        #expect(await eventually { model.session.phase == .idle && !interrupted.isPrepared })
+        // Microphone access was turned off.
+        let refused = FakeInserter(outcome: .pasted)
+        let microphone = Mutex(Permissions.Microphone.granted)
+        let withoutAccess = makeModel(
+            inserter: refused,
+            permissions: Permissions(probe: { .init(microphone: microphone.withLock { $0 }, accessibility: true) }))
+        withoutAccess.permissions.refresh()
+        microphone.withLock { $0 = .denied }
+        withoutAccess.startDictation()
+        #expect(refused.prepares == 1)
+        #expect(await eventually { withoutAccess.session.phase == .idle && !refused.isPrepared })
+    }
+
+    @Test(arguments: [InsertionOutcome.appNotAllowed(PasteTarget(name: "TextEdit", bundleIdentifier: "com.apple.TextEdit")),
+                      .notTaken(nil)])
+    func textThatWaitsOnTheClipboardIsCopiedForHistoryAndTheMenu(outcome: InsertionOutcome) async throws {
+        var copied: [String] = []
+        let model = makeModel(inserter: FakeInserter(outcome: outcome), copy: { copied.append($0) })
+        model.history.setEnabled(true)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(try #require(model.history.items.first).outcome == .copied)
+        #expect(model.canCopyLastDictation)
+        model.copyLastDictation()
+        #expect(copied == ["Hello world"])
     }
 
     @Test func historyIsOffByDefaultAndNothingIsSaved() async {

@@ -41,6 +41,9 @@ final class AppModel {
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     @ObservationIgnored private let joiner: DictationJoiner
+    @ObservationIgnored private let inserter: any TextInserter
+    /// The panel has said once that macOS keeps zclack from reading the clipboard.
+    @ObservationIgnored private var toldClipboardIsClosed = false
     private let system: SystemCalls
     /// How the current dictation was made, for its history entry.
     @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
@@ -91,8 +94,9 @@ final class AppModel {
             defaults: defaults, engines: self.engines, joiner: joiner, makeAICleaner: makeAICleaner)
         let capture = capture ?? MicrophoneSource()
         self.capture = capture
-        session = DictationSession(
-            capture: capture, inserter: inserter ?? PasteInserter(joiner: joiner), stopDeadline: stopDeadline)
+        let inserter = inserter ?? PasteInserter(joiner: joiner, log: log)
+        self.inserter = inserter
+        session = DictationSession(capture: capture, inserter: inserter, stopDeadline: stopDeadline)
         hotkey = HotkeyModel(defaults: defaults, session: session, system: system, log: log)
         panel = PanelModel(session: session, system: system)
         setup = SetupModel(
@@ -109,6 +113,9 @@ final class AppModel {
         }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.panel.present(.finishing) }
+        inserter.onLateRead = { [weak self] in
+            if let text = self?.panel.textWasTaken() { self?.draft.taken(text) }
+        }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
         hotkey.onAction = { [weak self] action in self?.perform(action) }
         panel.makeWindow = { [weak self] in self.map { makePanel($0) } }
@@ -200,7 +207,8 @@ final class AppModel {
 
     /// nil while the panel is hidden.
     var panelContent: PanelContent? {
-        PanelContent(state: panel.state, hasText: !panel.snapshot.isEmpty, stopHint: stopHint, accuracyNote: accuracyNote)
+        PanelContent(state: panel.state, hasText: !panel.snapshot.isEmpty, stopHint: stopHint, accuracyNote: accuracyNote,
+                     asksMacOS: panel.askableApp != nil)
     }
 
     /// The menu offers History… while history is on or a history folder remains (to delete it).
@@ -329,6 +337,8 @@ final class AppModel {
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         panel.present(.listening)
+        // What the paste will put back. After everything the user sees and hears: it takes some ms.
+        inserter.prepare()
         if knownGranted { recheckMicrophoneAccess() }
     }
 
@@ -342,6 +352,7 @@ final class AppModel {
         Task {
             if let result = await session.stop(inserting: false) { log.record(result) }
             endDraft(.nothing)
+            inserter.unprepare()
             panel.present(
                 .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."),
                 hideAfter: .seconds(5))
@@ -369,7 +380,8 @@ final class AppModel {
         let outcome: HistoryStore.Outcome
         switch result.outcome {
         case .pasted: outcome = .pasted
-        case .copiedOnly, .appNotAllowed, .notTaken: outcome = .copied // phase 2
+        // In all three the text is on the clipboard, for the user to paste.
+        case .copiedOnly, .appNotAllowed, .notTaken: outcome = .copied
         case .blockedBySecureInput: return
         case nil:
             guard result.failure != nil else { return }
@@ -387,7 +399,17 @@ final class AppModel {
     /// Shows how a finished dictation went: after a stop, or after the microphone ended it.
     private func show(_ result: DictationResult) {
         permissions.refresh()
-        panel.present(PanelReport(result: result, canPaste: permissions.accessibility), text: result.text)
+        panel.present(
+            PanelReport(result: result, canPaste: permissions.accessibility, clipboardLoss: clipboardLossToTell()),
+            text: result.text)
+    }
+
+    /// Why the old clipboard is not put back, for the panel. If macOS doesn't let zclack read it, that
+    /// is so every time, and said only the first time.
+    private func clipboardLossToTell() -> ClipboardLoss? {
+        guard let loss = inserter.clipboardLoss, loss.reason == .notAllowed else { return inserter.clipboardLoss }
+        defer { toldClipboardIsClosed = true }
+        return toldClipboardIsClosed ? nil : loss
     }
 
     /// Comes first after a stop and after a dictation that ended by itself. Not when microphone
@@ -397,6 +419,7 @@ final class AppModel {
         // For Copy Last Dictation. One without words does not take the place of the last text.
         if !result.text.isEmpty { lastDictation = result.withoutAudio }
         endDraft(DraftRules.Outcome(result))
+        inserter.unprepare() // if nothing was inserted: without a paste there is nothing to put back
     }
 
     /// The dictation ended by itself while listening. After an engine failure the text heard so

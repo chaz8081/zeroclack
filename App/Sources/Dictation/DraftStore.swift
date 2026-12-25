@@ -93,6 +93,12 @@ final class DraftStore {
         send(.discarded)
     }
 
+    /// Something read a waiting text after all (ADR-027).
+    func taken(_ text: String) {
+        guard mayWrite else { return }
+        send(.taken(text))
+    }
+
     /// Whether quitting now loses nothing of what the panel and the dictation hold, apart from
     /// words still being recognized (`QuitWarning`).
     func keeps(dictation: Bool, unpasted: String?) -> Bool {

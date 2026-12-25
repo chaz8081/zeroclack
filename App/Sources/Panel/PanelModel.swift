@@ -10,7 +10,7 @@ final class PanelModel {
         case hidden
         case listening
         case finishing
-        /// zclack sent ⌘V. macOS doesn't say whether the app took it.
+        /// Something read the text after ⌘V (ADR-027).
         case pasted
         /// The dictation ended without any words.
         case nothingHeard
@@ -21,9 +21,14 @@ final class PanelModel {
     }
 
     private(set) var state: State = .hidden
-    /// Text that was neither pasted nor copied. It is nowhere else, so it stays until Copy or
-    /// Dismiss: a new dictation only covers it, and the panel shows it again afterwards.
-    private(set) var unpastedText: String?
+    /// Texts that were neither pasted nor copied, oldest first. Each may be nowhere else, so it stays
+    /// until Copy or Dismiss: a new dictation only covers it, and the panel shows it again afterwards.
+    private var unpasted: [(text: String, mayStillBeTaken: Bool)] = []
+    /// All of them.
+    var unpastedText: String? { unpasted.isEmpty ? nil : unpasted.map(\.text).joined(separator: "\n\n") }
+    /// The panel offers to have macOS ask about this app, because it may be why the text did not
+    /// arrive.
+    private(set) var askableApp: PasteTarget?
     static let earlierTextMessage = "Your earlier text is still here. It was not pasted."
     /// How long the current message stays before hiding by itself; nil if it stays.
     @ObservationIgnored private(set) var autoHideDelay: Duration?
@@ -49,7 +54,7 @@ final class PanelModel {
         return TranscriptSnapshot(runs: [.init(text: unpastedText, style: .confirmed)])
     }
 
-    var hasUnpastedText: Bool { unpastedText != nil }
+    var hasUnpastedText: Bool { !unpasted.isEmpty }
 
     /// The panel shows the unpasted text now, not text zclack copied (that hides by itself).
     private var showsUnpastedText: Bool {
@@ -71,6 +76,7 @@ final class PanelModel {
         hideTask?.cancel()
         hideTask = nil
         autoHideDelay = state == .hidden ? nil : delay
+        askableApp = nil
         self.state = state
         if let text = state.announcement { system.announce(text) }
         prepareWindow()
@@ -93,9 +99,20 @@ final class PanelModel {
     /// Shows the report. Text that was neither pasted nor copied joins what is still waiting.
     func present(_ report: PanelReport, text: String) {
         if case .kept = report.state, report.hideAfter == nil {
-            unpastedText = [unpastedText, text].compactMap(\.self).joined(separator: "\n\n")
+            unpasted.append((text, report.mayStillBeTaken))
         }
         present(report.state, hideAfter: report.hideAfter)
+        askableApp = report.askableApp
+    }
+
+    /// Something read the text after all: the last one that nothing had taken. Returns that text. A
+    /// dictation that is running keeps the panel.
+    func textWasTaken() -> String? {
+        guard let index = unpasted.lastIndex(where: \.mayStillBeTaken) else { return nil }
+        let isShown = showsUnpastedText
+        let taken = unpasted.remove(at: index)
+        if isShown { present(.pasted, hideAfter: PanelReport.pastedDelay) }
+        return taken.text
     }
 
     /// Says why a dictation couldn't start. Unpasted text is not replaced: it keeps Copy and
@@ -124,7 +141,7 @@ final class PanelModel {
 
     func dismiss() {
         if showsUnpastedText {
-            unpastedText = nil
+            unpasted = []
             onUnpastedTextDiscarded()
         }
         leaveMessage()

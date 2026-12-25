@@ -142,6 +142,107 @@ extension AppModelTests {
         #expect(model.panel.state == .hidden && !model.panel.hasUnpastedText)
     }
 
+    // MARK: Text that nothing took (ADR-027)
+
+    @Test func textNothingTookStaysUntilSomethingReadsIt() async {
+        let inserter = FakeInserter(outcome: .notTaken(nil))
+        var spoken: [String] = []
+        let model = makeModel(inserter: inserter, announce: { spoken.append($0) })
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panel.state == .kept("Nothing took the text. It is on the clipboard: press ⌘V where it should go."))
+        #expect(!model.panel.hasPendingAutoHide)
+        #expect(model.panel.unpastedText == "Hello world" && model.quitWarning == .unpastedText)
+        #expect(model.panelContent?.showsCopy == true && model.panelContent?.showsAllow == false)
+        inserter.onLateRead?() // the user pressed ⌘V, or the app was slow
+        #expect(model.panel.state == .pasted)
+        #expect(!model.panel.hasUnpastedText && model.quitWarning == nil)
+        #expect(await eventually { model.panel.state == .hidden })
+        #expect(spoken == ["Nothing took the text. It is on the clipboard: press ⌘V where it should go.", "Pasted"])
+    }
+
+    @Test func aLateReadLeavesTheNextDictationAlone() async {
+        let inserter = FakeInserter(outcome: .notTaken(nil))
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        await startAndHear(model)
+        inserter.onLateRead?()
+        #expect(model.panel.state == .listening)
+        #expect(!model.panel.hasUnpastedText)
+        inserter.outcome = .pasted
+        await model.stopDictation()
+        #expect(model.panel.state == .pasted)
+        #expect(await eventually { model.panel.state == .hidden })
+    }
+
+    @Test func aLateReadTakesAwayOnlyItsOwnText() async {
+        let inserter = FakeInserter(outcome: .blockedBySecureInput)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        inserter.outcome = .notTaken(nil)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panel.unpastedText == "Hello world\n\nHello world")
+        inserter.onLateRead?()
+        #expect(model.panel.state == .pasted)
+        #expect(await eventually { model.panel.state == .kept(PanelModel.earlierTextMessage) })
+        #expect(model.panel.unpastedText == "Hello world")
+        inserter.onLateRead?() // the other text was never on the clipboard
+        #expect(model.panel.unpastedText == "Hello world")
+    }
+
+    @Test func anAppMacOSHoldsBackCanBeAllowedFromThePanel() async throws {
+        let app = PasteTarget(name: "TextEdit", bundleIdentifier: "com.apple.TextEdit")
+        for outcome in [InsertionOutcome.appNotAllowed(app), .notTaken(app)] {
+            var asked: [String] = []
+            let model = makeModel(
+                inserter: FakeInserter(outcome: outcome),
+                permissions: Permissions(
+                    probe: { .init(microphone: .granted, accessibility: true, onlyChosenApps: true) },
+                    requestPostEventAccess: {}, showManualGrant: {}, askAboutApp: { asked.append($0); return true }))
+            model.permissions.refresh()
+            await startAndHear(model)
+            await model.stopDictation()
+            #expect(model.panel.askableApp == app)
+            #expect(model.panelContent?.showsAllow == true)
+            #expect(asked.isEmpty) // never by itself
+            TranscriptView(model: model).allowApp()
+            #expect(asked == [app.bundleIdentifier])
+            #expect(model.panelContent?.showsCopy == true) // the text is still there
+            model.panel.dismiss()
+            #expect(model.panel.askableApp == nil)
+        }
+    }
+
+    // MARK: The old clipboard (ADR-027)
+
+    @Test func aClipboardThatCanNotComeBackIsMentioned() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        inserter.clipboardLoss = ClipboardLoss(reason: .tooBig, isPartial: false)
+        let model = makeModel(inserter: inserter)
+        for _ in 0..<2 {
+            await startAndHear(model)
+            await model.stopDictation()
+            #expect(model.panel.state == .notice("Pasted. What you had copied is gone: it was too big to keep."))
+        }
+    }
+
+    /// It is the same at every paste: once is enough.
+    @Test func aClipboardMacOSKeepsClosedIsMentionedOnce() async {
+        let inserter = FakeInserter(outcome: .pasted)
+        inserter.clipboardLoss = ClipboardLoss(reason: .notAllowed, isPartial: false)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panel.state
+            == .notice("Pasted. What you had copied is gone: macOS doesn't let zclack read the clipboard."))
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panel.state == .pasted)
+    }
+
     @Test func dismissingCopiedTextShowsTheEarlierTextAgain() async {
         let inserter = FakeInserter(outcome: .blockedBySecureInput)
         let model = makeModel(inserter: inserter)

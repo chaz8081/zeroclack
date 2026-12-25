@@ -7,7 +7,12 @@ struct TranscriptView: View {
 
     var body: some View {
         PanelRoot(content: model.panelContent, snapshot: model.panel.snapshot, level: { model.session.level },
-                  stop: model.stopFromPanel, copy: model.panel.copyText, dismiss: model.panel.dismiss)
+                  stop: model.stopFromPanel, allow: allowApp, copy: model.panel.copyText, dismiss: model.panel.dismiss)
+    }
+
+    /// Allow…: macOS asks about the app that didn't get the text.
+    func allowApp() {
+        if let app = model.panel.askableApp { model.permissions.requestPaste(into: app) }
     }
 
     /// The confirmed runs' text: it changes only when a segment is final or cleaned.
@@ -33,12 +38,13 @@ struct PanelRoot: View {
     let snapshot: TranscriptSnapshot
     var level: @MainActor () -> Float = { 0 }
     var stop: () -> Void = {}
+    var allow: () -> Void = {}
     var copy: () -> Void = {}
     var dismiss: () -> Void = {}
 
     var body: some View {
         if let content {
-            PanelBody(content: content, snapshot: snapshot, level: level, stop: stop, copy: copy, dismiss: dismiss)
+            PanelBody(content: content, snapshot: snapshot, level: level, stop: stop, allow: allow, copy: copy, dismiss: dismiss)
         } else {
             // Never no size: AppKit resizes a window between nothing and its last size without
             // end until the app crashes.
@@ -56,6 +62,7 @@ struct PanelBody: View {
     let snapshot: TranscriptSnapshot
     var level: @MainActor () -> Float = { 0 }
     var stop: () -> Void = {}
+    var allow: () -> Void = {}
     var copy: () -> Void = {}
     var dismiss: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -128,6 +135,9 @@ struct PanelBody: View {
             }
             if content.showsCopy {
                 HStack {
+                    if content.showsAllow {
+                        Button("Allow…", action: allow).accessibilityLabel("Allow pasting into this app")
+                    }
                     Spacer()
                     Button("Copy", action: copy)
                     Button("Dismiss", action: dismiss).keyboardShortcut(.cancelAction)

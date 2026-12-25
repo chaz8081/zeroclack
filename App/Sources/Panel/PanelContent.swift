@@ -15,9 +15,11 @@ struct PanelContent: Equatable {
     var stopHint: String?
     var showsStop = false
     var showsCopy = false
+    /// The button that has macOS ask about the app the text was meant for.
+    var showsAllow = false
 
     /// nil while the panel is hidden.
-    init?(state: PanelModel.State, hasText: Bool, stopHint: String, accuracyNote: String?) {
+    init?(state: PanelModel.State, hasText: Bool, stopHint: String, accuracyNote: String?, asksMacOS: Bool = false) {
         switch state {
         case .hidden:
             return nil
@@ -36,6 +38,7 @@ struct PanelContent: Equatable {
             self.init(shape: .card, symbol: .none, message: message)
         case .kept(let message):
             self.init(shape: .card, symbol: .none, message: message, showsTranscript: hasText, showsCopy: true)
+            showsAllow = asksMacOS
         }
     }
 
@@ -59,6 +62,12 @@ struct PanelContent: Equatable {
 struct PanelReport: Equatable {
     var state: PanelModel.State
     var hideAfter: Duration?
+    /// macOS can be asked about this app, which may be why the text did not arrive.
+    var askableApp: PasteTarget?
+    /// The text is on the clipboard, and `PanelModel.textWasTaken` may still follow.
+    var mayStillBeTaken = false
+
+    static let pastedDelay: Duration = .milliseconds(800)
 
     static func reason(_ interruption: CaptureInterruption) -> String {
         switch interruption {
@@ -67,9 +76,20 @@ struct PanelReport: Equatable {
         }
     }
 
+    /// Why the old clipboard does not come back after the paste.
+    static func reason(_ loss: ClipboardLoss) -> String {
+        if loss.isPartial { return "Only part of what you had copied comes back." }
+        return switch loss.reason {
+        case .tooSlow: "What you had copied is gone: its app was too slow to hand it over."
+        case .tooBig: "What you had copied is gone: it was too big to keep."
+        case .notAllowed: "What you had copied is gone: macOS doesn't let zclack read the clipboard."
+        }
+    }
+
     /// After a stop, or after the microphone ended the dictation. `canPaste` is whether zclack
     /// has the permission to paste: copied text means something else went wrong if it does.
-    init(result: DictationResult, canPaste: Bool) {
+    /// `clipboardLoss` is what the paste could not keep of the old clipboard.
+    init(result: DictationResult, canPaste: Bool, clipboardLoss: ClipboardLoss? = nil) {
         let reason = result.interruption.map(Self.reason)
         let lead = reason.map { $0 + " " } ?? ""
         // Recognition failed at the end, or was too far behind to wait for, after the text so far
@@ -78,25 +98,34 @@ struct PanelReport: Equatable {
         let cutOff = isCutOff ? " The end may be missing." : ""
         switch result.outcome {
         case .pasted:
+            let loss = clipboardLoss.map { " " + Self.reason($0) } ?? ""
             if isCutOff {
-                self.init(state: .notice(lead + "Your text was pasted, but the end may be missing."),
+                self.init(state: .notice(lead + "Your text was pasted, but the end may be missing." + loss),
                           hideAfter: .seconds(5))
             } else if reason != nil {
-                self.init(state: .notice(lead + "Your text was pasted."), hideAfter: .seconds(4))
+                self.init(state: .notice(lead + "Your text was pasted." + loss), hideAfter: .seconds(4))
+            } else if clipboardLoss != nil {
+                self.init(state: .notice("Pasted." + loss), hideAfter: .seconds(4))
             } else {
-                self.init(state: .pasted, hideAfter: .milliseconds(800))
+                self.init(state: .pasted, hideAfter: Self.pastedDelay)
             }
         case .copiedOnly:
             // With the permission, zclack copies only when the hotkey was still held at the
             // paste. If the microphone ended the dictation, holding it was no mistake.
             let advice = canPaste && reason == nil ? " To paste automatically, release the hotkey sooner." : ""
             self.init(state: .kept(lead + "Copied. Press ⌘V to paste." + advice + cutOff), hideAfter: .seconds(10))
-        case .appNotAllowed(let app): // phase 2
-            self.init(state: .kept(lead + "Copied. macOS doesn't let zclack paste into \(app.name). Press ⌘V to paste." + cutOff),
-                      hideAfter: .seconds(10))
-        case .notTaken: // phase 2
-            self.init(state: .kept(lead + "Nothing took the text. It is on the clipboard: press ⌘V to paste it." + cutOff),
-                      hideAfter: .seconds(10))
+        case .appNotAllowed(let app):
+            // Longer than other copied text: there is a button to think about.
+            self.init(state: .kept(lead + "macOS doesn't let zclack paste into \(app.name). Your text is copied: press ⌘V to paste it."
+                                   + cutOff), hideAfter: .seconds(20))
+            askableApp = app
+        case .notTaken(let app):
+            // Stays: the user believes that it was pasted. A read that comes late takes it away.
+            let hint = app.map { " macOS may first want you to allow zclack in \($0.name)." } ?? ""
+            self.init(state: .kept(lead + "Nothing took the text. It is on the clipboard: press ⌘V where it should go." + hint + cutOff),
+                      hideAfter: nil)
+            askableApp = app
+            mayStillBeTaken = true
         case .blockedBySecureInput:
             self.init(state: .kept(lead + "Not pasted: a password field is active." + cutOff), hideAfter: nil)
         case nil:
