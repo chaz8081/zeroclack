@@ -121,7 +121,9 @@ zclack notes failures in macOS's own log, so that a problem can be looked into a
 
 **Where and how long.** Each line goes to macOS's log under `dev.zclack.app`, with the time and process that macOS adds to every line. macOS decides how long to keep it, typically some days; zclack cannot read the lines back or delete them. zclack also keeps the last 100 events in memory, with their times, until you quit, for its diagnostics report. To read the log, in Terminal:
 
-`log show --last 1d --predicate 'subsystem == "dev.zclack.app"'`
+`/usr/bin/log show --last 1d --predicate 'subsystem == "dev.zclack.app"'`
+
+(The full path matters: `log` alone is another command in zsh.)
 
 A system report (sysdiagnose) that you make and send to Apple includes macOS's log, and so these lines.
 

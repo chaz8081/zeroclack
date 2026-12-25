@@ -15,7 +15,7 @@ A window titled **Set Up zclack** walks through four steps. Steps already done a
 1. **Let zclack hear you.** Click **Allow Microphone**. If access was refused before, the button is **Open System Settings**.
 2. **Get Apple's speech model.** Click **Download**. macOS downloads it from Apple, once. **Try Again** appears if it fails.
 3. **Let zclack paste for you.** Click **Open System Settings**. If macOS shows a message first, click **Open System Settings** there too. The rest depends on your macOS:
-   - **macOS 27.3 or later:** under Privacy & Security → **System & App Protection Override**, click **+** and choose zclack in your Applications folder. Pick **Choose Apps**, add the apps you dictate into, and set each one to **At Any Time**. Apps start with **Ask First**: macOS then drops what zclack pastes until you agree, once a day. Setup says when it worked; click **Continue**. A permission from before the update to 27.3 stays, for all apps.
+   - **macOS 27.3 or later:** under Privacy & Security → **System & App Protection Override**, click **+**, then **Choose App…**, and pick zclack in your Applications folder. Pick **Choose Apps**, add the apps you dictate into, and set each one to **Always**. Apps start with **Ask First**: macOS then drops what zclack pastes until you agree, once a day. Setup says when it worked; click **Continue**. A permission from before the update to 27.3 stays, for all apps.
    - **Before macOS 27.3:** turn on **zclack** under Privacy & Security → **Device Control and Data Access** (**Accessibility** before macOS 27). If zclack is not listed, click **+** below the list and choose it in your Applications folder. Setup then continues by itself.
 
    The setup window stays in view at the right edge of the screen. If it doesn't notice the change, click **Restart zclack** (grayed out during a dictation); setup then continues where it was. **Skip, I'll Press ⌘V** leaves this off: zclack then copies your words and you paste them yourself.
@@ -65,10 +65,10 @@ Text that was neither pasted nor copied stays until you click **Copy** or **Dism
 Your words are not lost. They are on the clipboard or in the panel, and **Copy Last Dictation** in the menu usually copies them again.
 
 - **"Copied. Press ⌘V to paste." every time:** the permission is off. Go to Settings → General and click **Allow…** next to "Paste into apps". If the panel asks you to release the hotkey sooner, let go of its keys when you stop speaking.
-- **"macOS doesn't let zclack paste into …" (macOS 27.3 or later):** add the app in System Settings → Privacy & Security → **System & App Protection Override** → zclack, and set it to **At Any Time**. **Allow…** in the panel is a shorter way, if macOS shows its question.
+- **"macOS doesn't let zclack paste into …" (macOS 27.3 or later):** add the app in System Settings → Privacy & Security → **System & App Protection Override** → zclack, and set it to **Always**. **Allow…** in the panel is a shorter way, if macOS shows its question. **Allow Until Tomorrow** there lasts a day.
 - **"Nothing took the text" in an app where it should work:**
   - Click into the text field first. Some apps and fields don't accept pasting; try ⌘V there yourself.
-  - macOS 27.3 or later: the app may be set to **Ask First**, and macOS is waiting for you to agree. Change it to **At Any Time**.
+  - macOS 27.3 or later: the app may be set to **Ask First**, and macOS is waiting for you to agree. Change it to **Always**.
   - Before macOS 27.3: turn zclack off and on again under **Device Control and Data Access** (**Accessibility** before macOS 27). If that doesn't help, remove it with **−** and add it with **+**.
 - **"Pasted", but the text isn't there:** another program, such as a clipboard manager, probably read the text. Click where it should go, choose **Copy Last Dictation** and press ⌘V. In the clipboard manager, turn on ignoring temporary or automatic contents, if it has that setting.
 

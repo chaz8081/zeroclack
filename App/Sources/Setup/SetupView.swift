@@ -191,8 +191,11 @@ private struct PasteStep: View {
     /// macOS 27.3 or later: no switch, but a list with + and a choice of apps.
     @ViewBuilder private var appChoice: some View {
         Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
-        Text("2. Under **System & App Protection Override**, click **+** and choose zclack in your Applications folder.")
-        Text("3. Pick **Choose Apps** and add the apps you dictate into. Set each one to **At Any Time**.")
+        Text("""
+            2. Under **System & App Protection Override**, click **+**, then **Choose App…**, \
+            and pick zclack in your Applications folder.
+            """)
+        Text("3. Pick **Choose Apps** and add the apps you dictate into. Set each one to **Always**.")
         Text(model.setup.openedPasteSettings
             ? "Setup shows when it worked. If it doesn't, click **Restart zclack**."
             : "Setup shows when it worked.")
