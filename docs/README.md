@@ -16,6 +16,7 @@ These describe zclack as it is now. Correct them when zclack changes.
 | [Third-party licenses](../THIRD_PARTY_LICENSES.md) | Users, developers | Whose code and models does zclack use, and under which licenses? |
 | [Architecture](architecture.md) | Developers | How is zclack built, what depends on what, and why? |
 | [Development](development.md) | Developers | How do I build, test and measure it? |
+| [Release](release.md) | Owner | How would zclack be shared, and what does each release take? |
 | [Decisions](../DECISIONS.md) | Developers, owner | What was decided, when, and for which reasons? New entries are added; old ones stay. |
 | [Brand assets](assets/README.md) | Developers | Which logo, colors, badges and screens are there, and how are they redrawn? |
 | [Backlog](backlog.md) | Owner | What is next, and what waits for a decision? |
@@ -55,6 +56,7 @@ Code comments that say "spec §" mean the sections of the 2026-11-29 spec.
 | 2026-12-23 | [Does FluidAudio 0.18.7 keep the words of long speech?](records/evaluations/2026-12-23-fluidaudio-0.18.7.md) | None needed: zclack uses 0.18.7 |
 | 2026-12-24 | [Which words are invented or lost?](records/evaluations/2026-12-24-invented-and-lost-words.md) | ADR-024 |
 | 2026-12-24 | [What about phrases that Parakeet skips?](records/evaluations/2026-12-24-skipped-phrases.md) | ADR-026 |
+| 2026-12-24 | [Could zclack insert text as an input method?](records/evaluations/2026-12-24-input-method.md) | ADR-033 |
 
 ### Finished checks and reviews
 

@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d /tmp/zclack-test-run-all.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 FAIL=0
-PARTS=("ZclackCore tests" "ZclackCore timing tests" "ZclackEngines tests" "App tests" "Privacy checks" "License checks" "Lint" "Check self-test" "Installer tests" "Test of the change filter")
-SCRIPTS=(build-app.sh check-privacy.sh check-licenses.sh lint.sh test-checks.sh test-install.sh test-needs-mac-tests.sh)
+PARTS=("ZclackCore tests" "ZclackCore timing tests" "ZclackEngines tests" "App tests" "Privacy checks" "License checks" "Lint" "Check self-test" "Installer tests" "Release tests" "Test of the change filter")
+SCRIPTS=(build-app.sh check-privacy.sh check-licenses.sh lint.sh test-checks.sh test-install.sh test-release.sh test-needs-mac-tests.sh)
 
 # fake <file> <exit status>
 fake() { printf '#!/bin/bash\necho "Test run with fakes: %s $*"\nexit %s\n' "$(basename "$1")" "$2" >"$1"; chmod +x "$1"; }
@@ -57,6 +57,7 @@ check-licenses.sh|License checks
 lint.sh|Lint
 test-checks.sh|Check self-test
 test-install.sh|Installer tests
+test-release.sh|Release tests
 test-needs-mac-tests.sh|Test of the change filter
 LIST
 check "a failed build stops the run" fails_build

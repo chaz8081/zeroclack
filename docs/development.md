@@ -20,6 +20,7 @@ How to find your way in the source code, build zclack and check a change. To ins
 | `Taskfile.yml` | Shortcuts (`task`) for the scripts below |
 | `Tools/install.sh` | Installs, updates and uninstalls zclack |
 | `Tools/doctor.sh` | Checks what installing needs, and the installed app |
+| `Tools/release.sh` | Prepares a release; publishes nothing ([Release](release.md)) |
 | `Tools/verify-app.sh` | Checks a built app on its own, also on a Mac without developer tools |
 | `Tools/icon` | Draws the app icon |
 | `Tools/models` | Model fingerprints and the script that stages models into the app |
@@ -107,6 +108,7 @@ xcodegen generate --quiet && xcodebuild -project Zclack.xcodeproj -scheme Zclack
 - **Lint** (`Tools/ci/lint.sh`). The Swift rules in `.swift-format`, script syntax, stray whitespace, conflict markers, and the links between the Markdown files. It needs no build and takes a second. Layout findings are left out: the code is laid out by hand, so don't run the formatter over whole files.
 - **Check self-test** (`Tools/ci/test-checks.sh`). It plants one violation per check in a copy of the app or its inputs and confirms the check fails with the expected message.
 - **Installer tests** (`Tools/ci/test-install.sh`). They run `Tools/install.sh`, `Tools/doctor.sh` and the tasks against temporary folders with a fake app. They never touch `/Applications` or a running zclack.
+- **Release tests** (`Tools/ci/test-release.sh`). They run `Tools/release.sh` in a temporary repository with fakes. Nothing is sent or published.
 - **A test of the change filter** (`Tools/ci/test-needs-mac-tests.sh`): which changes need the tests [on GitHub](#on-github).
 - **A test of `run-all.sh` itself** (`Tools/ci/test-run-all.sh`), with fakes: a failure in any part must fail the run.
 
