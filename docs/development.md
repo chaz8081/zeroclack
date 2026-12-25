@@ -20,6 +20,7 @@ How to find your way in the source code, build zclack and check a change. To ins
 | `Taskfile.yml` | Shortcuts (`task`) for the scripts below |
 | `Tools/install.sh` | Installs, updates and uninstalls zclack |
 | `Tools/doctor.sh` | Checks what installing needs, and the installed app |
+| `Tools/verify-app.sh` | Checks a built app on its own, also on a Mac without developer tools |
 | `Tools/icon` | Draws the app icon |
 | `Tools/models` | Model fingerprints and the script that stages models into the app |
 | `Tools/spike` | Evaluation harness used to choose the speech stack and to measure text cleanup |
@@ -121,6 +122,8 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 
 `check-privacy.sh` fails unless all of this is true:
 
+`check-privacy.sh` runs `Tools/verify-app.sh` for the checks of the app itself (signature, entitlements, code in the app, Private Cloud Compute, key watching in the app, bundled models) and adds those that need the source code or the build. `verify-app.sh` is one file that someone can download and run without Xcode, so it uses only tools that macOS itself has.
+
 - **Signature:** the code signature is valid and hardened runtime is on.
 - **Entitlements:** they are exactly App Sandbox, audio input and user-selected read-only file access (for model import, ADR-016), each on. Any other key fails, including any network entitlement, read-write file access or bookmarks.
 - **Code in the app:** the bundle contains no code besides the main executable (named by `CFBundleExecutable`, every architecture checked), which links only system libraries.
@@ -131,6 +134,9 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 - **Import manifest:** the one in the app (`models.sha256`, `models.json`) is byte for byte `Tools/models`.
 - **Clipboard:** every clipboard write in the source goes through the one function that keeps it on this Mac.
 - **History:** every history database in the source is set up with iCloud sync off.
+- **Typing:** the app's source and the linked package sources use no API that can watch keys or read other apps, and the executable imports and names none, in any architecture. The allowed ones, with reasons, are listed in both scripts. `addLocalMonitorForEvents` is allowed only in the shortcut recorder.
+
+To add a rule, put the check where its input is: in `verify-app.sh` if the app alone shows it, otherwise in `check-privacy.sh` (a source rule about an API is one row in `RULES`). Print `PASS` or `FAIL` lines and set the failure flag. Then plant a violation in `test-checks.sh`. `expect_each` runs a check once for several violations and needs a `FAIL` line for each.
 
 ## On GitHub
 
