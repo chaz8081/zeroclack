@@ -160,6 +160,8 @@ flowchart LR
 | Core | `ZclackCore` in `Packages/ZclackCore` | The logic of all three passes and the roles the engines fill. No interface, no audio devices, no engines, no third-party code. This is why most of it is tested without a microphone, a model or a window. |
 | Developer tools | `Tools/spike`, and the targets `FluidModelDownload` and `WhisperKitEngine` | The evaluation tool runs the same core and adapters as the app. zclack's own code for downloading models lives here, outside the app. FluidAudio, which is in the app, brings a downloader of its own: zclack switches it off at launch, and the sandbox would block it anyway ([ADR-007](../DECISIONS.md#adr-007-fluidaudio-contains-model-download-networking-code)). |
 
+Inside the app, `AppModel` runs dictations and connects the parts. What a part does on its own is in its own model: `HotkeyModel` (the shortcut and what a press means), `PanelModel` (what the panel shows, and the text that was not pasted), `SetupModel` (guided setup and the restart) and `DictationOptions` (the switches for recognition and cleanup). They ask macOS through `SystemCalls`, which tests replace.
+
 The package files (`Package.swift`) and `project.yml` set these directions. The privacy check fails if the app depends on any package product besides the five it needs, or if developer-only code reaches its release build. [Development](development.md#repository-layout) lists the folders.
 
 ## Where data lives
