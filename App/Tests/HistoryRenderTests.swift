@@ -27,6 +27,7 @@ extension RenderTests {
                 audio: [0.1])
         }
         try Self.attach("history-window", HistoryView(history: store).frame(width: 560, height: 460), margin: 0)
-        try Self.attach("history-settings", PrivacySettings(history: store).frame(width: 480, height: 520), margin: 0)
+        try Self.attach("history-settings", PrivacySettings(history: store, draft: DraftStore(defaults: defaults, folder: folder.appending(path: "Draft")))
+            .frame(width: 480, height: 520), margin: 0)
     }
 }

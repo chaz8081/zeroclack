@@ -3,6 +3,7 @@ import SwiftUI
 /// Privacy: the promise, and opt-in history (ADR-015).
 struct PrivacySettings: View {
     let history: HistoryStore
+    let draft: DraftStore
     @Environment(\.openWindow) private var openWindow
     @State private var askingToTurnOff = false
     @State private var confirmingDeleteAll = false
@@ -45,6 +46,11 @@ struct PrivacySettings: View {
                     SettingsNote(error, warning: true)
                 }
             }
+            Section("Draft") {
+                Toggle(DraftText.switchName, isOn: Binding(
+                    get: { draft.isEnabled }, set: { draft.setEnabled($0) }))
+                SettingsNote(DraftText.switchNote)
+            }
         }
         .formStyle(.grouped)
         .onAppear { history.load() }
@@ -67,7 +73,7 @@ struct PrivacySettings: View {
         if !history.isEnabled {
             return history.hasEntries
                 ? "History is off: new dictations are not saved. Earlier entries are kept until you delete them."
-                : "History is off: zclack does not save your dictations or audio."
+                : "History is off: zclack keeps no history of your dictations or audio."
         }
         return "Each dictation's text, date and length are saved on this Mac"
             + (history.savesAudio ? ", with its audio" : "")

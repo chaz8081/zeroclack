@@ -12,7 +12,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }.tag(AppModel.SettingsTab.general)
             DictationSettings(model: model, showsAdvanced: showsAdvanced)
                 .tabItem { Label("Dictation", systemImage: "waveform") }.tag(AppModel.SettingsTab.dictation)
-            PrivacySettings(history: model.history)
+            PrivacySettings(history: model.history, draft: model.draft)
                 .tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(AppModel.SettingsTab.privacy)
             AboutSettings()
                 .tabItem { Label("About", systemImage: "info.circle") }.tag(AppModel.SettingsTab.about)

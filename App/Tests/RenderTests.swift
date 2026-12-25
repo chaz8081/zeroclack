@@ -309,6 +309,9 @@ struct RenderTests {
         saving.model.history.setEnabled(true)
         saving.model.history.setSavesAudio(true)
         try Self.settings("privacy-history-on", saving, .privacy)
+        let drafting = await world()
+        drafting.model.draft.setEnabled(true)
+        try Self.settings("privacy-draft-on", drafting, .privacy)
 
         try Self.settings("about", fine, .about)
     }
