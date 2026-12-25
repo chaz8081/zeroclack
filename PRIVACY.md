@@ -22,9 +22,11 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 1. Audio from your microphone is held in memory only while you are dictating. macOS shows its microphone indicator during that time. Between dictations zclack keeps its audio engine prepared so the next dictation starts sooner, but the microphone stays off: nothing is captured and macOS shows no indicator (checked with the built-in microphone). zclack does not prepare a Bluetooth microphone (such as AirPods) ahead of time, and stops preparing if you turn off its microphone access.
 2. Apple's on-device recognizer shows live text in a small panel. The Parakeet model then refines each sentence. The panel's level meter uses one loudness number, taken from the audio zclack is already capturing. It is never stored.
 3. If cleanup is on, zclack's rules tidy each refined sentence, and the whole text once more when you finish (filler words like "um", spacing, capitals, spoken "new line" and "new paragraph"). Then, if AI cleanup is on, Apple Intelligence on this Mac removes false starts and repeated words. Its result is used only if it keeps your numbers, names and negations and changes little; otherwise the rules' text is used.
-4. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. About a second later, your previous clipboard contents are put back (at once, if you start pasting another dictation sooner). If you had copied a password (marked concealed by your password manager), zclack does not put it back, so your password manager's auto-clear still works.
+4. When you finish, the final text is placed on the clipboard, kept to this Mac (never shared to your other devices through Universal Clipboard), marked as temporary so clipboard managers that honor the marker skip it, and pasted into the app you are typing in. zclack hands the text over only when something reads it from the clipboard. That is how it knows that the text was taken; macOS does not say by which program. A second later, zclack puts back what was on the clipboard before. If nothing reads the text for about a minute, it stays there instead, as an ordinary copy that clipboard managers may record. If you had copied a password (marked concealed by your password manager), zclack neither reads it nor puts it back, so your password manager's auto-clear still works.
 5. If a password field is active (macOS secure input), zclack never pastes. The text stays in the panel, in memory only (never in the draft), until you copy or dismiss it or quit; a new dictation covers it only for a while. If speech recognition fails in the middle of a dictation, zclack inserts nothing and keeps the words heard so far for you to copy. It saves them to history if history is on, unless a password field is active at that moment. If the draft is on, they are also in the draft until you copy or dismiss them, unless a password field was active at any time during that dictation.
 6. The audio is discarded. With history off and the draft off (both are off by default), your audio and text are never written to disk. With history on, the text is saved as described under [History](#history-off-by-default); the audio only if you also turned on **Also save audio**. With the draft on, text is also on disk for as long as described under [A draft while you speak](#a-draft-while-you-speak-off-by-default); the draft never holds audio.
+
+**zclack reads your clipboard, only to put it back.** A paste replaces what is on it. So when a dictation starts, zclack reads what you had copied. After 5 seconds it asks for nothing more. If you copy something else while you speak, it reads that before the paste, for 0.2 seconds at most. It keeps up to 64 MB, in memory only, until the contents are back or the dictation ends without a paste. What takes longer or is bigger does not come back, and the panel says so. zclack does not read the clipboard if it may not paste, while a password field is active, if the contents are marked as a password or temporary, or if macOS would ask you first or does not allow it.
 
 **Copy Last Dictation** (in the menu) uses the last dictation's text. For this, zclack keeps it in memory only, until a later dictation has words or you quit. (Text that was not pasted can also be in the draft, if you turned that on.) It is not offered for text that a password field blocked.
 
@@ -40,7 +42,7 @@ History is off until you turn on **Save history** in Settings → Privacy.
 
 - the date and time;
 - the final text (what was pasted, copied, or left in the panel after an error);
-- whether it was pasted, copied, or not inserted;
+- whether it was pasted, copied (also if nothing took it and it stayed on the clipboard), or not inserted;
 - how long the microphone was on;
 - whether Parakeet refined it and whether AI cleanup was on.
 
@@ -82,7 +84,9 @@ zclack notes failures in macOS's own log, so that a problem can be looked into a
 - zclack started, with its version and build;
 - an error, with where it happened and what kind of error it was (below);
 - a dictation missed its stop deadline;
-- the end of a dictation may be missing, because nothing had heard it when the deadline passed.
+- the end of a dictation may be missing, because nothing had heard it when the deadline passed;
+- macOS did not allow a paste into the app in front (not which app);
+- nothing took a pasted text.
 
 **Where an error happened** is one of: microphone start, microphone restart, microphone audio, recognition, speech model download, speech model reservation, speech model loading, refinement, hotkey, history, model import, model removal, model check, login item, restart.
 
@@ -107,7 +111,7 @@ A crash or a power cut loses a dictation that is not finished, and text waiting 
 **When it is removed:**
 
 - The text of a dictation: as soon as it was pasted or copied, or the dictation ends without words.
-- Text that was not pasted: when you copy or dismiss it in the panel. It stays through later dictations and when you quit zclack. After a crash or a quit, the next launch shows it in the panel, with Copy and Dismiss; zclack never pastes it by itself.
+- Text that was not pasted: when you copy or dismiss it in the panel, or something takes it from the clipboard after all. It stays through later dictations and when you quit zclack. After a crash or a quit, the next launch shows it in the panel, with Copy and Dismiss; zclack never pastes it by itself.
 - Everything: as soon as you turn the switch off. The folder goes too.
 
 **Password fields:** a dictation during which a password field is active (macOS secure input) leaves no draft. What was already written of it is removed, and nothing more of it is written. While you dictate, zclack looks for this about ten times a second, so a password field that appears and goes between two looks is not noticed. While an app keeps secure input on all the time, as a terminal's secure keyboard entry does, no drafts are written.
@@ -122,7 +126,7 @@ A crash or a power cut loses a dictation that is not finished, and text waiting 
 
 - **Microphone:** to hear you while you dictate. zclack's setup window asks for it.
 - **Files you choose (read only):** only when you click **Import Model…** and pick a folder. zclack can read that folder while it copies the model, then gives the access back; it can't see your other files, and it can't change or delete anything outside its own storage.
-- **Device Control and Data Access (Accessibility on older macOS):** to paste the text into the app you are using (zclack sends ⌘V; this is the right to post keyboard events). Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second.
+- **System & App Protection Override** (macOS 27.3 or later; **Device Control and Data Access** before that, and **Accessibility** before macOS 27): to paste the text into the app you are using. zclack sends ⌘V and nothing else; this is the right to post keyboard events. Without it, zclack copies the text and you press ⌘V yourself (copy-only mode). zclack also copies instead of pasting if the hotkey's keys are still held after half a second. From macOS 27.3 on, you can allow only the apps you dictate into, and zclack needs no more than that. It asks macOS about the app in front before it pastes there. If you have not allowed that app, zclack copies the text, and the panel names the app. zclack keeps the name in memory only, until a later dictation has words or you quit. It never sees what is in the other app.
 
 In copy-only mode, and when you press Copy in the panel or in History or choose Copy Last Dictation, the text is placed on the clipboard, kept to this Mac, without the temporary marker, so you can paste it. Your previous clipboard contents are not put back, and clipboard managers may record the text.
 

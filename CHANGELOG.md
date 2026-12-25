@@ -21,6 +21,8 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - The menu shows the version and build.
 - A switch in Settings → Privacy, off by default, that keeps a draft of your words while you speak. After a crash or a quit, zclack offers the text again.
 - Settings → About → **Diagnostics…** shows what a problem report needs, to read and copy. zclack now notes failures in macOS's log, without any dictated text.
+- The panel says when nothing took your text, and when macOS does not let zclack paste into the app you are in (macOS 27.3 or later). The text is then on the clipboard.
+- Setup explains the paste permission of macOS 27.3, where you choose the apps zclack may paste into.
 
 ### Changed
 
@@ -29,6 +31,8 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Settings is reorganized, with the permissions and a new About tab.
 - Allowing zclack to paste no longer needs a restart in the usual case.
 - zclack's own code is now under the Apache License 2.0.
+- "Pasted" now means that something took the text, not only that zclack sent ⌘V.
+- zclack does not read a copied password at all any more, and the panel says when it could not put your clipboard back.
 
 ### Fixed
 
@@ -42,6 +46,8 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Text heard while a password field was active is still treated that way when recognition fails.
 - Settings opens in front of the app you are in.
 - Errors from the microphone and from recognition are plain sentences.
+- An app that is slow to paste gets your words, not what you had copied before.
+- An app that is slow to hand over what you copied no longer holds up the paste.
 
 ## [0.2.0] - 2026-12-22
 

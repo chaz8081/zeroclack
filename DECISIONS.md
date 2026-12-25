@@ -27,7 +27,7 @@ The status is the one each entry records. The entry has the details.
 | [015](#adr-015-opt-in-local-history) | Opt-in local history | 2026-12-02 | Accepted, owner to confirm |
 | [016](#adr-016-verified-model-import) | Verified model import | 2026-12-02 | Accepted. Its place in Settings superseded by ADR-018 |
 | [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003 |
-| [018](#adr-018-ux) | UX | 2026-12-22 | Accepted |
+| [018](#adr-018-ux) | UX | 2026-12-22 | Accepted. What "Pasted" means replaced by ADR-027 |
 | [019](#adr-019-joining-dictations-in-a-row-trial) | Joining dictations in a row (trial) | 2026-12-22 | Trial, off by default |
 | [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
@@ -36,6 +36,7 @@ The status is the one each entry records. The entry has the details.
 | [024](#adr-024-no-words-nobody-said-and-no-lost-sentences) | No words nobody said, and no lost sentences | 2026-12-24 | Accepted. ADR-026 changes what counts as lost |
 | [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted |
 | [026](#adr-026-apples-words-fill-the-phrases-parakeet-skips) | Apple's words fill the phrases Parakeet skips | 2026-12-24 | Accepted |
+| [027](#adr-027-paste-only-where-macos-allows-it-and-say-pasted-only-when-the-text-was-taken) | Paste only where macOS allows it, and say Pasted only when the text was taken | 2026-12-24 | Proposed |
 | [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
 | [029](#adr-029-a-draft-while-you-speak-off-by-default) | A draft while you speak, off by default | 2026-12-24 | Proposed |
 | [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
@@ -390,7 +391,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-018: UX
 - **Date:** 2026-12-22
-- **Status:** Accepted (design approved by the owner, 2026-12-22; panel option A). Design: `docs/records/specs/2026-12-22-ux-and-install.md`.
+- **Status:** Accepted (design approved by the owner, 2026-12-22; panel option A). Design: `docs/records/specs/2026-12-22-ux-and-install.md`. What "Pasted" means is replaced by ADR-027.
 - **Context:** The app looked like a development build: a dense setup checklist, engine names while dictating, and a long menu.
 - **Decision:**
   - **Panel:** compact (the owner chose A over a fixed card): a pill that becomes a card when there is text or a problem. No engine names; "Basic accuracy" while Parakeet should refine but can't. A Stop button in every listening state.
@@ -538,6 +539,35 @@ The status is the one each entry records. The entry has the details.
   - One or two skipped words are still not noticed.
   - Words that Apple invented in a row of three or more would be put in. That did not happen in the measurements.
   - Apple's final words can come after Parakeet's text. The segment then changes once more, and its cleanup runs again.
+
+## ADR-027: Paste only where macOS allows it, and say Pasted only when the text was taken
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** zclack said "Pasted" as soon as it had sent ⌘V. Whether the text arrived, nobody checked.
+  - **macOS 27.3** (14 December 2026) lets the user allow zclack to control only the apps they choose (System & App Protection Override). In any other app ⌘V is dropped without an error, and `AXIsProcessTrusted` still says yes. A chosen app starts on Ask First, which drops ⌘V until the user agrees, once a day. This is from Apple's SDK and from what the makers of TypeWhisper measured on 27.3 beta 2. zclack has not run on 27.3 yet.
+  - **The old clipboard came back after a fixed second.** An app that read the clipboard after 1.5 s pasted the old contents, and zclack said "Pasted" (measured).
+  - **zclack read the old clipboard before ⌘V, on the main thread.** Some apps make their contents only when asked. One that needs 2 s held up ⌘V for 2.0 s. For an app that hangs, macOS waits 120 s (both measured).
+  - **macOS has a setting for each app that reads the clipboard.** It is open on 27.2.1, but the SDK describes asking the user as the default.
+- **Decision:**
+  - **From 27.3 on, zclack asks macOS about the app in front.** If the answer is no, it copies the text, names the app, and offers **Allow…**, which has macOS ask the user about that app. Never by itself.
+  - **No answer is trusted alone,** because nobody knows yet whether macOS answers an app in the sandbox correctly. A wrong yes is caught after ⌘V. A wrong no would end pasting altogether, so it does not count against the right to every app (`CGPreflightPostEventAccess`): zclack then sends ⌘V and looks at what happens.
+  - **"Pasted" means that something read the text.** The text is on the clipboard as a promise: macOS asks zclack for it at the moment something reads it. Without a read within a second, the panel says that nothing took the text, and keeps it. A read after that corrects the panel.
+  - **A read is a good sign, not a proof.** A clipboard manager that ignores zclack's markers can read the text too, and macOS doesn't say who did. The panel is then as wrong as it was before.
+  - **The old clipboard comes back a second after the read,** never before one. If nothing reads the text for another minute, the text stays as an ordinary copy and the old contents are given up. The new words may be nowhere else, and what was copied before can usually be copied again.
+  - **zclack looks at the old clipboard when a dictation starts,** on another thread. After 5 s it asks for nothing more, and it keeps 64 MB at most. If the clipboard has changed since, ⌘V waits 0.2 s at most. A form that is missing is left out (a table comes back without its picture). If a whole item is missing, nothing comes back: of ten files, nine would be pasted, and nobody would notice. The panel says so.
+  - **zclack does not read the clipboard** if macOS would ask or refuses, if nothing will be pasted, or if the contents are marked as a password or temporary. Those were read before, but never put back.
+- **Measured:**
+  - An app in another process gets the text 0.3 ms after it asks for it, plain data in 0.2 ms. ⌘V goes out 0.2 ms after the start of the paste, as before. The second is the delay zclack always had: an app that needs longer got the old contents until now.
+  - Behind the app that needs 2 s, ⌘V goes out after 0.2 s, and after 1 ms if the dictation lasted long enough to read everything.
+  - Quitting hands the promised text over: it stays on the clipboard. After a crash it is gone. That is why the promise ends after a minute.
+  - Asking a pasteboard for its items on a second thread while the first one writes crashes in AppKit. Reading the data of items fetched on the main thread did not, in 48,000 rounds. zclack does the second.
+- **Not chosen:** checking the front app's text through Accessibility, as TypeWhisper does (the sandbox blocks it, ADR-008); putting the old clipboard back at the deadline (a slow app would paste it, and the text would be gone); making the text an ordinary copy at the deadline (a late read could not be noticed).
+- **Consequences:**
+  - If nothing takes the text, "Finishing" shows for a second longer.
+  - An app that makes its contents only when asked has to make them at every dictation's start, also if no words follow.
+  - A crash in the minute after a paste that nothing took loses the text, as a crash loses a dictation (ADR-025). With the draft on (ADR-029) it does not: the draft holds the text until it is taken, copied or dismissed.
+  - If macOS starts to ask before an app may read the clipboard, the old contents no longer come back. The panel says so once.
+  - What only macOS 27.3 can show is in [the check list](docs/verification/2026-12-25-macos-27-3.md).
 
 ## ADR-028: A local error log, without words
 - **Date:** 2026-12-24

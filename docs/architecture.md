@@ -111,19 +111,19 @@ stateDiagram-v2
     state "Kept in the panel" as Kept
     [*] --> Listening: hotkey or menu
     Listening --> Finishing: you stop, or the microphone is lost
-    Finishing --> Pasted: text is ready
+    Finishing --> Pasted: something took the text
     Finishing --> Copied: zclack can't paste
     Finishing --> Nothing: no words
-    Finishing --> Kept: a password field is active
+    Finishing --> Kept: a password field is active, or nothing took the text
     Listening --> Nothing: recognition fails, no words
     Listening --> Kept: recognition fails, words heard
 ```
 
-- **Pasted** means zclack sent ⌘V. macOS does not say whether the other app accepted it. ([ADR-018](../DECISIONS.md#adr-018-ux))
-- **Copied** is the fallback without the paste permission, or when the hotkey's keys are still held down.
+- **Pasted** means that something read the text after zclack sent ⌘V. That is nearly always the app in front, but macOS does not say which program it was. ([ADR-027](../DECISIONS.md#adr-027-paste-only-where-macos-allows-it-and-say-pasted-only-when-the-text-was-taken))
+- **Copied** is the fallback without the paste permission, in an app that macOS doesn't let zclack paste into, or when the hotkey's keys are still held down.
 - **Recognition fails while you speak:** nothing is inserted. Words already heard are kept in the panel; without any, zclack only says what went wrong.
 - **Recognition fails after you stop:** the text so far is delivered like any other, and the panel says that the end may be missing. It says so too when recognition was so far behind at the stop that the last audio went unheard. ([ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
-- **Kept in the panel** means inserting the words could be wrong: a password field is active, or recognition failed part way. The words stay until you copy or dismiss them. Another dictation covers them only until it is done. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
+- **Kept in the panel** means inserting the words could be wrong (a password field is active, or recognition failed part way), or nothing took them. If something reads them after all, the panel says "Pasted". Otherwise they stay until you copy or dismiss them. Another dictation covers them only until it is done. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
 - **The microphone is lost** when it is disconnected or changed and zclack can't carry on with another. The words heard so far are delivered as after a normal stop. ([ADR-012](../DECISIONS.md#adr-012-audio-capture-robustness))
 - **Nothing to insert** also covers microphone access that was switched off in System Settings: macOS then delivers silence, and zclack says so.
 - **Quitting zclack** during a dictation, or with text kept in the panel, loses the words, so zclack asks first. A crash or a power cut loses them without asking: nothing is saved before the dictation is done. The installer quits zclack without that question, but waits for you before it does. ([ADR-017](../DECISIONS.md#adr-017-local-installer))
@@ -171,10 +171,11 @@ The package files (`Package.swift`) and `project.yml` set these directions. The 
 | Audio of a dictation | Memory | The dictation is done |
 | Text of the last dictation | Memory | A later dictation has words, or zclack quits |
 | Text kept in the panel | Memory | You copy or dismiss it, or zclack quits |
-| Text being pasted | Clipboard, kept to this Mac | Shortly after the paste, when zclack puts the earlier contents back. A copied password, or anything else its app marked as temporary, is not put back: zclack clears the clipboard instead |
+| Text being pasted | Clipboard, kept to this Mac | A second after something read it, when zclack puts the earlier contents back. A copied password, or anything else its app marked as temporary, is not put back: zclack clears the clipboard instead. If nothing reads the text, it stays there |
+| What you had on the clipboard, to put it back | Memory, from the start of a dictation | It is back, or the dictation ends without a paste |
 | Text you paste yourself (copied) | Clipboard, kept to this Mac | Something else is copied |
 | How the last paste ended, in which app and when, and counts of keys and clicks (a trial, off by default) | Memory | The next paste, or zclack quits |
-| Draft: the text being spoken and unpasted text (off by default) | zclack's container, only if you switch it on | It is pasted or copied, you copy or dismiss it, or you turn the switch off |
+| Draft: the text being spoken and unpasted text (off by default) | zclack's container, only if you switch it on | It is pasted or copied, or taken late, you copy or dismiss it, or you turn the switch off |
 | History: text, and audio with a second switch | zclack's container, only if you switch it on | You delete it |
 | Settings | zclack's container | You delete the container |
 | Imported models | zclack's container | You remove them in Settings |
