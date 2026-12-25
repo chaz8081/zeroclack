@@ -378,6 +378,36 @@ done
 expect_each "${wanted[@]}" -- env ZCLACK_PACKAGES="$WORK/keys-packages" "$PRIVACY" "$APP"
 expect_fail "a linked package's sources missing" "no Swift sources under .*ZclackAudio" \
   env ZCLACK_PACKAGES="$WORK/no-packages" "$PRIVACY" "$APP"
+section "privacy: only ErrorLog writes a log"
+cp -R "$ROOT/App/Sources" "$WORK/log-src"
+plant log-src Print 'func f(_ text: String) { print(text) }'
+plant log-src Debug 'func f(_ text: String) { debugPrint(text) }'
+plant log-src Dump 'func f(_ text: String) { dump(text) }'
+plant log-src Logger 'let log = Logger(subsystem: "a", category: "b")'
+plant log-src OSLogCall 'func f() { os_log("x") }'
+plant log-src NSLogCall 'func f() { NSLog("x") }'
+plant log-src Store 'var store: OSLogStore?'
+plant log-src Stderr 'let out = FileHandle.standardError'
+plant log-src CPrint 'func f() { fputs("x", stderr) }'
+# The exception is that one file.
+plant log-src Diagnostics/Other 'func f() { print("x") }'
+logs() { echo "logging outside .*: $1.swift:"; }
+expect_each \
+  "print" "$(logs Print)" \
+  "debugPrint" "$(logs Debug)" \
+  "dump" "$(logs Dump)" \
+  "a Logger" "$(logs Logger)" \
+  "os_log" "$(logs OSLogCall)" \
+  "NSLog" "$(logs NSLogCall)" \
+  "OSLogStore" "$(logs Store)" \
+  "standard error" "$(logs Stderr)" \
+  "fputs" "$(logs CPrint)" \
+  "logging beside ErrorLog.swift" "$(logs Diagnostics/Other)" \
+  -- env ZCLACK_APP_SOURCES="$WORK/log-src" "$PRIVACY" "$APP"
+plant keys-packages/ZclackCore/Sources/ZclackCore Logged 'func f() { print("x") }'
+expect_fail "logging in a linked package" "logging outside .*: ZclackCore/Sources/ZclackCore/Logged.swift:1" \
+  env ZCLACK_PACKAGES="$WORK/keys-packages" "$PRIVACY" "$APP"
+
 cp -R "$ROOT/App/Sources" "$WORK/keys-words"
 plant keys-words Words $'// CGEvent.tapCreate\nlet s = "AXUIElement, GetKeys" /* addGlobalMonitorForEvents */'
 expect_pass "key APIs named only in comments and strings" "no source watches keys" \

@@ -264,6 +264,8 @@ PY
 #   AXIsProcessTrusted, CGPreflightPostEventAccess, CGRequestPostEventAccess
 #                                    ask about the permission to paste
 # Tools/verify-app.sh looks for the same APIs in the built app, which also covers the libraries.
+# The same rows keep every log line in one file, Diagnostics/ErrorLog.swift, which takes no text,
+# so no dictated word can reach a log (PRIVACY.md, ADR-028).
 PACKAGES="${ZCLACK_PACKAGES:-$ROOT/Packages}"
 # shellcheck disable=SC2086  # word-split the allowlist into arguments
 python3 -I - "$WORK" "$APP_SOURCES" "$PACKAGES" $ALLOWED_PRODUCTS <<'PY' || FAIL=1
@@ -283,6 +285,10 @@ RULES = [
      r"|SCScreenshotManager|ScriptingBridge|SBApplication|NSAppleScript|NSUserAppleScriptTask)\b", ()),
     ("local event monitor outside Settings/ShortcutRecorder.swift", r"\baddLocalMonitorForEvents\b",
      ("Settings/ShortcutRecorder.swift",)),
+    ("logging outside Diagnostics/ErrorLog.swift",
+     r"\b(?:Logger\s*(?:\.\s*init\s*)?\(|AppLogger\s*\(|os_log\b|os_signpost\b|OSLog(?:Store)?\b|OSSignposter\b"
+     r"|NSLogv?\b|(?:debugPrint|print|dump)\s*\(|(?:fputs|fprintf|printf|v?syslog)\b"
+     r"|FileHandle\s*\.\s*standard(?:Error|Output)\b)", ("Diagnostics/ErrorLog.swift",)),
 ]
 roots = [(app, True)]
 for product in products:
@@ -308,7 +314,7 @@ for root, is_app in roots:
                 number = text.count("\n", 0, m.start()) + 1
                 print(f"FAIL  {what}: {rel}:{number}: {' '.join(m.group(0).split())}"); ok = False
 if ok:
-    print(f"PASS  no source watches keys or reads other apps ({files} files)")
+    print(f"PASS  no source watches keys or reads other apps, and only ErrorLog logs ({files} files)")
 sys.exit(0 if ok else 1)
 PY
 
