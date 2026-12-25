@@ -22,8 +22,10 @@ final class AppModel {
     let history: HistoryStore
     /// Opt-in draft of what a crash would lose (ADR-029): off by default.
     let draft: DraftStore
-    /// Feeds the draft while a dictation runs.
-    @ObservationIgnored private var draftWatch: Task<Void, Never>?
+    /// Looks for password fields while a dictation runs, and feeds the draft.
+    @ObservationIgnored private var dictationWatch: Task<Void, Never>?
+    /// A password field was active at some time during the current or last dictation.
+    @ObservationIgnored private var sawPasswordField = false
     /// Open at Login (ADR-018): off until the user switches it on.
     let loginItem: LoginItem
     let hotkey: HotkeyModel
@@ -261,18 +263,26 @@ final class AppModel {
             PanelReport(state: .kept(DraftText.recovered(record.date)), hideAfter: nil), text: record.text)
     }
 
-    private func beginDraft() {
-        guard draft.isEnabled else { return }
-        draft.begin(isSecureInputActive: system.isSecureInputActive())
-        draftWatch = Task { [draft, system, session] in
-            await draft.watch(isSecureInputActive: system.isSecureInputActive, text: { session.snapshot.text })
+    /// Also with the draft off: history leaves out such a dictation too.
+    private func beginWatch() {
+        sawPasswordField = false
+        draft.begin(isSecureInputActive: lookForPasswordField())
+        dictationWatch = Task { [weak self, draft, session] in
+            await draft.watch(
+                isSecureInputActive: { self?.lookForPasswordField() ?? false }, text: { session.snapshot.text })
         }
     }
 
-    private func endDraft(_ outcome: DraftRules.Outcome) {
-        draftWatch?.cancel()
-        draftWatch = nil
-        draft.finish(outcome, isSecureInputActive: system.isSecureInputActive())
+    private func endWatch(_ outcome: DraftRules.Outcome) {
+        dictationWatch?.cancel()
+        dictationWatch = nil
+        draft.finish(outcome, isSecureInputActive: lookForPasswordField())
+    }
+
+    private func lookForPasswordField() -> Bool {
+        let isActive = system.isSecureInputActive()
+        if isActive { sawPasswordField = true }
+        return isActive
     }
 
     private func perform(_ action: HotkeyGesture.Action) {
@@ -339,7 +349,7 @@ final class AppModel {
         }
         dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
         joiner.dictationStarted(at: countsAtStart, hotkeyPresses: hotkey.mode == .holdToTalk ? 1 : 2)
-        beginDraft()
+        beginWatch()
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         panel.present(.listening)
@@ -357,7 +367,7 @@ final class AppModel {
         prepareMicrophone() // releases the prepared engine once this dictation ends
         Task {
             if let result = await session.stop(inserting: false) { log.record(result) }
-            endDraft(.nothing)
+            endWatch(.nothing)
             inserter.unprepare()
             panel.present(
                 .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."),
@@ -379,10 +389,10 @@ final class AppModel {
     }
 
     /// Saves a finished dictation to history, if history is on and it produced text (ADR-015).
-    /// Text a password field blocked is never saved, and neither is a dictation ended without
+    /// A dictation during which a password field was seen is never saved, and neither is a dictation ended without
     /// inserting because microphone access was turned off (it never comes here).
     private func saveToHistory(_ result: DictationResult) {
-        guard history.isEnabled, !result.text.isEmpty else { return }
+        guard history.isEnabled, !sawPasswordField, !result.text.isEmpty else { return }
         let outcome: HistoryStore.Outcome
         switch result.outcome {
         case .pasted: outcome = .pasted
@@ -424,7 +434,7 @@ final class AppModel {
         log.record(result)
         // For Copy Last Dictation. One without words does not take the place of the last text.
         if !result.text.isEmpty { lastDictation = result.withoutAudio }
-        endDraft(DraftRules.Outcome(result))
+        endWatch(DraftRules.Outcome(result))
         inserter.unprepare() // if nothing was inserted: without a paste there is nothing to put back
     }
 

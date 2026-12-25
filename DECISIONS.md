@@ -315,7 +315,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-015: Opt-in local history
 - **Date:** 2026-12-02
-- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-016 is reserved for model import. ADR-030 amends it: saved recordings have limits.
+- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-016 is reserved for model import. ADR-030 amends it: saved recordings have limits. Since 2026-12-25 a dictation during which a password field was seen at any time is not saved, whether or not the draft is on (ADR-029's looks, now made in every dictation).
 - **Context:** Backlog item 8 and spec §5.1: history off by default, a local SwiftData store with CloudKit off and backup exclusion, per-entry and delete-all actions, audio only behind a separate switch. PRIVACY.md promised exactly this as "planned".
 - **Decision:**
   - **Switches** (Settings → Privacy): **Save history** and **Also save audio**, both off by default, stored as `historyEnabled` and `historyAudio`. Audio can only be on while history is on; turning history off turns audio off too, so turning history on again later never silently resumes saving audio. Turning history off with entries saved asks **Keep History** / **Delete History** (Cancel leaves it on). **Delete All History…** asks first.

@@ -124,6 +124,23 @@ import ZclackCore
         #expect(pasteboard.types?.contains(PasteInserter.transientType) == false)
     }
 
+    /// Gone again before the stop, so nothing blocks the paste.
+    @Test(arguments: [true, false]) func aPasswordFieldInTheMiddleKeepsTheDictationOutOfHistory(draftOn: Bool) async throws {
+        let model = makeModel(on: draftOn)
+        model.history.setEnabled(true)
+        try await start(model)
+        isSecure = true
+        try await Task.sleep(for: .milliseconds(300))
+        isSecure = false
+        await model.stopDictation()
+        #expect(model.history.items.isEmpty)
+
+        // The next dictation is saved again.
+        try await start(model)
+        await model.stopDictation()
+        #expect(model.history.items.count == 1)
+    }
+
     @Test func offByDefaultNoFileAndNoFolder() async throws {
         let model = makeModel(on: false)
         model.offerDraft()
