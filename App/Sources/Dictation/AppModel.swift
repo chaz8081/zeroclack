@@ -325,7 +325,7 @@ final class AppModel {
         history.record(
             HistoryStore.Record(
                 text: result.text, outcome: outcome, duration: seconds, refined: dictationFlags.refined,
-                aiCleanup: dictationFlags.aiCleanup),
+                aiCleanup: dictationFlags.aiCleanup, audioCut: result.audioWasCut),
             audio: result.audio)
     }
 
