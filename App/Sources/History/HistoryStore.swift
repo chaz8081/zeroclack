@@ -63,6 +63,8 @@ final class HistoryStore {
 
     static let storeFileName = "History.store"
     private static let audioFolderName = "Audio"
+    /// Recordings found beside a history without entries: kept, for the user to look at.
+    static let setAsideFolderName = "Audio set aside"
     private static let enabledKey = "historyEnabled"
     private static let audioKey = "historyAudio"
     private static let expiryKey = "historyAudioExpires"
@@ -114,7 +116,8 @@ final class HistoryStore {
             return
         }
         setAudio(false)
-        if deletingExisting || (hasData && entryCount() == 0) { deleteAll() }
+        let setAside = FileManager.default.fileExists(atPath: folder.appending(path: Self.setAsideFolderName).path)
+        if deletingExisting || (hasData && !setAside && entryCount() == 0) { deleteAll() }
     }
 
     /// Turns audio saving on or off. Ignored (stays off) while history is off.
@@ -387,7 +390,25 @@ final class HistoryStore {
 
     private func removeStrayRecordings(keeping referenced: Set<String>) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: audioFolder.path)) ?? []
+        // No entries at all but recordings: the history may have been lost, and then these are
+        // all that is left of it.
+        if items.isEmpty, !names.isEmpty { return setAside(names) }
         for name in names where !referenced.contains(name) { removeAudio(named: name) }
+    }
+
+    private func setAside(_ names: [String]) {
+        let aside = folder.appending(path: Self.setAsideFolderName, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+            for name in names {
+                try FileManager.default.moveItem(
+                    at: audioFolder.appending(path: name), to: aside.appending(path: name))
+            }
+            lastError = "History has no entries, but there were recordings. They are kept in the history "
+                + "folder, in “\(Self.setAsideFolderName)”."
+        } catch {
+            lastError = report("Recordings without an entry could not be set aside", error)
+        }
     }
 
     /// Logs the failure, and returns a fixed message with the error's domain and code, e.g.

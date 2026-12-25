@@ -322,6 +322,21 @@ import ZclackAudio
         #expect(exists(kept))
     }
 
+    @Test func recordingsAreSetAsideAndNotRemovedWhenThereAreNoEntries() throws {
+        let store = makeStore()
+        store.setEnabled(true)
+        let audio = folder.appending(path: "Audio/\(UUID().uuidString).wav")
+        try Data("all that is left".utf8).write(to: audio)
+        store.load()
+        let aside = folder.appending(path: "\(HistoryStore.setAsideFolderName)/\(audio.lastPathComponent)")
+        #expect(try Data(contentsOf: aside) == Data("all that is left".utf8))
+        #expect(store.lastError?.contains(HistoryStore.setAsideFolderName) == true)
+        store.record(record(), audio: nil)
+        store.load()
+        store.setEnabled(false)
+        #expect(exists(aside))
+    }
+
     @Test func theSchemaIsVersioned() {
         #expect(HistoryMigrationPlan.schemas.map { $0.versionIdentifier }
             == [Schema.Version(1, 0, 0), Schema.Version(2, 0, 0)])
