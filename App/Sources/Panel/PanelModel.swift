@@ -30,6 +30,8 @@ final class PanelModel {
 
     /// Builds the panel's window; set by the owner.
     @ObservationIgnored var makeWindow: @MainActor () -> (any DictationPanelPresenting)? = { nil }
+    /// Copy or Dismiss cleared the unpasted text; set by the owner.
+    @ObservationIgnored var onUnpastedTextDiscarded: @MainActor () -> Void = {}
 
     private let session: DictationSession
     private let system: SystemCalls
@@ -121,7 +123,10 @@ final class PanelModel {
     }
 
     func dismiss() {
-        if showsUnpastedText { unpastedText = nil }
+        if showsUnpastedText {
+            unpastedText = nil
+            onUnpastedTextDiscarded()
+        }
         leaveMessage()
     }
 }

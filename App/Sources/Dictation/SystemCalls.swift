@@ -1,5 +1,6 @@
 import Accessibility
 import AppKit
+import Carbon.HIToolbox
 
 /// What the app's models ask of macOS directly. The defaults are the real calls; tests pass
 /// fakes, so nothing reaches VoiceOver, the clipboard or the running app.
@@ -23,6 +24,8 @@ struct SystemCalls {
     /// Starts another copy of zclack; false if macOS couldn't.
     var startNewInstance: @MainActor () async -> Bool = { await SystemCalls.openNewInstance() }
     var quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
+    /// A password field is active (secure input). The draft asks while a dictation runs.
+    var isSecureInputActive: @MainActor () -> Bool = { IsSecureEventInputEnabled() }
 
     /// An outcome as VoiceOver gets it: ahead of other speech, so it isn't still waiting when the
     /// next dictation starts.

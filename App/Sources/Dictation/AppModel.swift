@@ -20,6 +20,10 @@ final class AppModel {
     let session: DictationSession
     /// Opt-in local history (ADR-015): off by default.
     let history: HistoryStore
+    /// Opt-in draft of what a crash would lose (ADR-029): off by default.
+    let draft: DraftStore
+    /// Feeds the draft while a dictation runs.
+    @ObservationIgnored private var draftWatch: Task<Void, Never>?
     /// Open at Login (ADR-018): off until the user switches it on.
     let loginItem: LoginItem
     let hotkey: HotkeyModel
@@ -53,6 +57,7 @@ final class AppModel {
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
         history: HistoryStore? = nil,
+        draft: DraftStore? = nil,
         loginItem: LoginItem? = nil,
         makeSetupWindow: (@MainActor (AppModel) -> any SetupWindowPresenting)? = nil,
         system: SystemCalls = SystemCalls()
@@ -67,6 +72,12 @@ final class AppModel {
             folder: Self.isHostingTests
                 ? FileManager.default.temporaryDirectory.appending(path: "zclack-history-\(UUID().uuidString)")
                 : HistoryStore.defaultFolder)
+        // Nor the real draft.
+        self.draft = draft ?? DraftStore(
+            defaults: defaults,
+            folder: Self.isHostingTests
+                ? FileManager.default.temporaryDirectory.appending(path: "zclack-draft-\(UUID().uuidString)")
+                : DraftStore.defaultFolder)
         self.engines = engines ?? EngineHub(modelRoots: models.activeRoots)
         self.permissions = permissions ?? Permissions()
         let joiner = joiner ?? DictationJoiner()
@@ -90,6 +101,7 @@ final class AppModel {
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
         hotkey.onAction = { [weak self] action in self?.perform(action) }
         panel.makeWindow = { [weak self] in self.map { makePanel($0) } }
+        panel.onUnpastedTextDiscarded = { [draft = self.draft] in draft.discard() }
         setup.makeWindow = { [weak self] in self.map { makeSetupWindow($0) } }
     }
 
@@ -121,6 +133,7 @@ final class AppModel {
         history.load()
         // Built now so the first dictation shows it at once.
         panel.prepareWindow()
+        offerDraft()
         options.checkAICleanup()
         setup.openAtLaunch()
         Task {
@@ -200,12 +213,40 @@ final class AppModel {
         return permissions.accessibility ? "Release to paste" : "Release to copy"
     }
 
-    /// What quitting now would lose, if anything: the app asks first (`AppDelegate`).
+    /// What quitting now would lose, if anything: the app asks first (`AppDelegate`). With the
+    /// draft holding it, the alert says it comes back.
     var quitWarning: QuitWarning? {
         // The new copy is already running (`SetupModel.relaunch()`, which waits for both of these).
         guard !setup.isRelaunching else { return nil }
-        if session.phase == .listening || session.phase == .finishing { return .dictating }
-        return panel.hasUnpastedText ? .unpastedText : nil
+        let unpasted = panel.unpastedText
+        if session.phase == .listening || session.phase == .finishing {
+            return draft.keeps(dictation: true, unpasted: unpasted) ? .dictatingWithDraft : .dictating
+        }
+        guard unpasted != nil else { return nil }
+        return draft.keeps(dictation: false, unpasted: unpasted) ? .unpastedTextInDraft : .unpastedText
+    }
+
+    // MARK: Draft (ADR-029)
+
+    /// At launch: text left by a crash or a quit goes back into the panel. It is never pasted.
+    func offerDraft() {
+        guard let record = draft.previous() else { return }
+        panel.present(
+            PanelReport(state: .kept(DraftText.recovered(record.date)), hideAfter: nil), text: record.text)
+    }
+
+    private func beginDraft() {
+        guard draft.isEnabled else { return }
+        draft.begin(isSecureInputActive: system.isSecureInputActive())
+        draftWatch = Task { [draft, system, session] in
+            await draft.watch(isSecureInputActive: system.isSecureInputActive, text: { session.snapshot.text })
+        }
+    }
+
+    private func endDraft(_ outcome: DraftRules.Outcome) {
+        draftWatch?.cancel()
+        draftWatch = nil
+        draft.finish(outcome, isSecureInputActive: system.isSecureInputActive())
     }
 
     private func perform(_ action: HotkeyGesture.Action) {
@@ -272,6 +313,7 @@ final class AppModel {
         }
         dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
         joiner.dictationStarted(at: countsAtStart, hotkeyPresses: hotkey.mode == .holdToTalk ? 1 : 2)
+        beginDraft()
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
         panel.present(.listening)
@@ -287,6 +329,7 @@ final class AppModel {
         prepareMicrophone() // releases the prepared engine once this dictation ends
         Task {
             _ = await session.stop(inserting: false)
+            endDraft(.nothing)
             panel.present(
                 .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."),
                 hideAfter: .seconds(5))
@@ -340,6 +383,7 @@ final class AppModel {
     private func dictationEnded(_ result: DictationResult) {
         // For Copy Last Dictation. One without words does not take the place of the last text.
         if !result.text.isEmpty { lastDictation = result.withoutAudio }
+        endDraft(DraftRules.Outcome(result))
     }
 
     /// The dictation ended by itself while listening. After an engine failure the text heard so

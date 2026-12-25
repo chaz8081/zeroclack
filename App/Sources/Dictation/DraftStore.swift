@@ -93,6 +93,14 @@ final class DraftStore {
         send(.discarded)
     }
 
+    /// Whether quitting now loses nothing of what the panel and the dictation hold, apart from
+    /// words still being recognized (`QuitWarning`).
+    func keeps(dictation: Bool, unpasted: String?) -> Bool {
+        guard mayWrite else { return false }
+        flush()
+        return !failed.isSet && rules.keeps(dictation: dictation, unpasted: unpasted)
+    }
+
     /// Feeds the store while a dictation runs; cancel it once the dictation has ended, then call
     /// `finish`. `sleep` is faked in tests.
     func watch(
@@ -136,6 +144,7 @@ final class DraftStore {
 private final class FailedWrite: Sendable {
     private let value = Mutex(false)
     func set() { value.withLock { $0 = true } }
+    var isSet: Bool { value.withLock { $0 } }
     func take() -> Bool {
         value.withLock { failed in
             defer { failed = false }

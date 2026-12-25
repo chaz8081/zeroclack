@@ -56,6 +56,13 @@ struct DraftRules {
     private var lastWrite: Duration?
     private var isUnsure = false
 
+    /// Whether the draft has what quitting now would lose: the dictation being spoken, if there
+    /// is one, and all of the panel's unpasted text.
+    func keeps(dictation: Bool, unpasted: String?) -> Bool {
+        if dictation, current?.isBlocked != false { return false }
+        return unpasted == nil || unpasted == waiting?.text
+    }
+
     /// Whether text being spoken would be written now; if not, there is no need to read it.
     func wantsText(at now: Duration) -> Bool {
         guard let current, !current.isBlocked else { return false }
