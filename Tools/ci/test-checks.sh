@@ -438,6 +438,59 @@ xcrun lipo -create "$APP/Contents/MacOS/Zclack" "$WORK/keys-intel" -output "$WOR
 rename_exe Universal "$WORK/universal"
 expect_fail "key watching in one architecture of two" "key-watching API \(x86_64\)" "${VERIFY[@]}" "$WORK/Universal.app"
 
+# The same names with the symbol and string tables zeroed: only the bind opcodes still hold them,
+# after a flag byte instead of a NUL.
+xcrun clang -fobjc-arc -framework Foundation -Wl,-no_fixup_chains -Wl,-undefined,dynamic_lookup "$WORK/keys.m" \
+  -o "$WORK/keys-hidden" 2>"$WORK/keys.err" || { cat "$WORK/keys.err"; echo "FAIL  cannot build the hidden stub"; exit 1; }
+perl -e 'open(F, "+<", shift) or die; binmode F; local $/; my $d = <F>; my $at = 32;
+  for (1 .. unpack("x16 V", $d)) { my ($cmd, $size, $so, $n, $to, $len) = unpack("x$at V6", $d);
+    if ($cmd == 2) { substr($d, $so, 16 * $n) = "\0" x (16 * $n); substr($d, $to, $len) = "\0" x $len } $at += $size }
+  seek F, 0, 0; print F $d' "$WORK/keys-hidden"
+rename_exe Hidden "$WORK/keys-hidden"
+expect_each \
+  "imports named only in the bind opcodes" "executable names CGEventTapCreate in a string" \
+  "an emptied symbol table" "symbol table empty or not as the load commands say \(arm64\)" \
+  -- "${VERIFY[@]}" "$WORK/Hidden.app"
+
+# Two arm64 slices, of subtype 0 and 1, each signed; only the second has network access.
+cp "$WORK/tool" "$WORK/tool-v8"
+printf '\001' | dd of="$WORK/tool-v8" bs=1 seek=8 conv=notrunc 2>/dev/null
+xcrun lipo -create "$WORK/tool" "$WORK/tool-v8" -output "$WORK/two-arm" 2>"$WORK/keys.err" \
+  || { cat "$WORK/keys.err"; echo "FAIL  cannot build the two-slice stub"; exit 1; }
+rename_exe TwoSlices "$WORK/two-arm"
+rename_exe TwoBad "$WORK/two-arm"
+sign --options runtime --entitlements "$WORK/NetClient.entitlements" "$WORK/TwoBad.app"
+# join <good> <bad> <out> <same>: a universal file of the good first slice and the bad second one.
+# With "same", the second is given the first one's subtype.
+python3 -I - "$WORK/TwoSlices.app/Contents/MacOS/Renamed" "$WORK/TwoBad.app/Contents/MacOS/Renamed" \
+  "$WORK/TwoSlices.app/Contents/MacOS/Renamed" "$WORK/same-arm" <<'PY'
+import struct, sys
+def slices(path):
+    d = open(path, "rb").read()
+    out = []
+    for i in range(struct.unpack_from(">I", d, 4)[0]):
+        cpu, sub, offset, size, _ = struct.unpack_from(">5I", d, 8 + 20 * i)
+        out.append((cpu, sub, d[offset:offset + size]))
+    return out
+def write(path, parts):
+    head, body, at = struct.pack(">2I", 0xcafebabe, len(parts)), b"", 16384
+    for cpu, sub, data in parts:
+        head += struct.pack(">5I", cpu, sub, at, len(data), 14)
+        room = (len(data) + 16383) // 16384 * 16384
+        body += data.ljust(room, b"\0")
+        at += room
+    open(path, "wb").write(head.ljust(16384, b"\0") + body)
+good, bad = slices(sys.argv[1]), slices(sys.argv[2])
+write(sys.argv[3], [good[0], bad[1]])
+write(sys.argv[4], [good[0], good[0]])
+PY
+expect_fail "network access in a second arm64 slice" "not allowed: com.apple.security.network.client = true \(arm64/1\)" \
+  "${VERIFY[@]}" "$WORK/TwoSlices.app"
+copy_app SameSlices
+cp "$WORK/same-arm" "$WORK/SameSlices.app/Contents/MacOS/Zclack"
+expect_fail "two slices with the same type and subtype" "two slices that cannot be told apart" \
+  "${VERIFY[@]}" "$WORK/SameSlices.app"
+
 section "licenses"
 REGISTER="$ROOT/THIRD_PARTY_LICENSES.md"
 # A workspace state with only a local package, so each case below controls the remote set.

@@ -63,13 +63,13 @@ my $magic = unpack('N', bytes_at($data, 0, 4));
 if ($magic == 0xcafebabe || $magic == 0xcafebabf) {
     my $wide = $magic == 0xcafebabf;
     for my $i (0 .. unpack('N', bytes_at($data, 4, 4)) - 1) {
-        my ($offset, $size) = $wide
-            ? (unpack('x8 Q> Q>', bytes_at($data, 8 + 32 * $i, 32)))
-            : (unpack('x8 N N', bytes_at($data, 8 + 20 * $i, 20)));
-        push @slices, bytes_at($data, $offset, $size);
+        my ($cpu, $sub, $offset, $size) = $wide
+            ? (unpack('N N Q> Q>', bytes_at($data, 8 + 32 * $i, 32)))
+            : (unpack('N N N N', bytes_at($data, 8 + 20 * $i, 20)));
+        push @slices, [bytes_at($data, $offset, $size), $cpu, $sub];
     }
 } else {
-    @slices = ($data);
+    @slices = ([$data]);
 }
 die "no architectures\n" unless @slices;
 
@@ -79,15 +79,24 @@ my $api = qr/CGEventTap\w+|IOHID\w+|CG(?:Request|Preflight)ListenEventAccess
     |OBJC_CLASS_\$_(?:SCStream|SCShareableContent|SCScreenshotManager|NSAppleScript|NSUserAppleScriptTask|SBApplication)/x;
 my %dylib = map { $_ => 1 } (0xc, 0x20, 0x80000018, 0x8000001f, 0x80000023);
 
-for my $slice (@slices) {
+my %taken;
+for (@slices) {
+    my ($slice, $listed_cpu, $listed_sub) = @$_;
     my $m = unpack('V', bytes_at($slice, 0, 4));
     die sprintf("not a 64-bit Mach-O (magic %08x)\n", $m) unless $m == 0xfeedfacf;
     my (undef, $cpu, $sub, undef, $ncmds) = unpack('V5', bytes_at($slice, 0, 20));
-    my $arch = $cpu == 0x01000007 ? 'x86_64'
-             : $cpu == 0x0100000c ? (($sub & 0xffffff) == 2 ? 'arm64e' : 'arm64')
+    die "the list of architectures disagrees with a slice\n"
+        if defined $listed_cpu && ($listed_cpu != $cpu || $listed_sub != $sub);
+    # One name for each slice: codesign --arch arm64 reads only one of several arm64 slices,
+    # so codesign is asked for each by its two numbers.
+    my $kind = $sub & 0xffffff;
+    my $arch = $cpu == 0x01000007 ? ($kind == 3 ? 'x86_64' : $kind == 8 ? 'x86_64h' : "x86_64/$kind")
+             : $cpu == 0x0100000c ? ($kind == 0 ? 'arm64' : $kind == 2 ? 'arm64e' : "arm64/$kind")
              : die "unknown processor type $cpu\n";
-    print "arch $arch\n";
+    die "two slices that cannot be told apart ($arch)\n" if $taken{$arch}++;
+    print "arch $arch $cpu,$sub\n";
     my ($at, $libs, @imports, @strings) = (32, 0);
+    my ($nsymbols, $first, $count, %named) = (0);
     for (1 .. $ncmds) {
         my ($cmd, $size) = unpack('V2', bytes_at($slice, $at, 8));
         die "bad load command\n" if $size < 8;
@@ -105,19 +114,29 @@ for my $slice (@slices) {
                 my ($length, $offset, $flags) = unpack('x40 Q< V x12 V', bytes_at($body, 72 + 80 * $i, 80));
                 push @strings, split(/\0/, bytes_at($slice, $offset, $length)) if ($flags & 0xff) == 2;
             }
+        } elsif ($cmd == 0xb) {              # LC_DYSYMTAB: where the imported symbols are
+            ($first, $count) = unpack('x24 V2', $body);
         } elsif ($cmd == 0x2) {              # LC_SYMTAB
+            $nsymbols = unpack('x12 V', $body);
             my ($symoff, $nsyms, $stroff, $strsize) = unpack('x8 V4', $body);
             my $strings = bytes_at($slice, $stroff, $strsize);
             for my $i (0 .. $nsyms - 1) {
                 my ($strx, $type) = unpack('V C', bytes_at($slice, $symoff + 16 * $i, 16));
-                next if ($type & 0xe0) || ($type & 0x0e) || !($type & 1);   # imported symbols only
-                die "bad symbol name\n" if $strx >= $strsize;
-                push @imports, unpack('Z*', substr($strings, $strx));
+                die "bad symbol name\n" if $strx && $strx >= $strsize;
+                my $name = $strx ? unpack('Z*', substr($strings, $strx)) : '';
+                my $imported = !($type & 0xe0) && !($type & 0x0e) && ($type & 1);
+                $named{$i} = 1 if $imported && $name ne '';
+                push @imports, $name if $imported;   # imported symbols only
             }
         }
         $at += $size;
     }
     die "no libraries found ($arch)\n" unless $libs;
+    # An app's symbol table lists what it imports, where the load commands say. An emptied one
+    # hides that, though the app still runs.
+    print "badsymbols $arch\n"
+        unless $nsymbols && defined $first && $first + $count <= $nsymbols
+            && !grep { !$named{$_} } $first .. $first + $count - 1;
 
     my %seen;
     print "cloudimport $arch\n" if grep { /PrivateCloudCompute/ } @imports;
@@ -128,9 +147,10 @@ for my $slice (@slices) {
         print "keys $arch imports $_\n";
     }
     # A whole C string: what dlsym or NSSelectorFromString would be given.
-    # The second scan finds names outside the string sections, such as in the import tables.
-    for (@strings, $slice =~ /(?<=\0)_?$api(?=\0)/g) {
-        next unless /^_?($api)$/;
+    # The second scan finds names outside the string sections, such as in the import tables. There
+    # a name follows a NUL or starts with "_": in bind opcodes a flag byte comes before it.
+    for ((map { /^_?($api)$/ ? $1 : () } @strings), $slice =~ /(?:(?<=\0)|_)($api)(?=\0)/g) {
+        /^($api)$/ or next;
         print "keys $arch names $1 in a string\n" unless $seen{$1}++;
     }
     print "keys $arch has the selector of the global event monitor\n"
@@ -140,6 +160,8 @@ PERL
 perl "$WORK/macho.pl" "$BIN" >"$WORK/macho.txt" 2>"$WORK/macho.err" \
   || fatal "cannot read the executable $BIN: $(cat "$WORK/macho.err")"
 ARCHS="$(awk '$1 == "arch" {print $2}' "$WORK/macho.txt")"
+# slice <name>: that slice's processor type and subtype, which is how codesign is asked for it.
+slice() { awk -v a="$1" '$1 == "arch" && $2 == a { print $3 }' "$WORK/macho.txt"; }
 [[ -n "$ARCHS" ]] || fatal "no architectures found in $BIN"
 
 # The signature must be intact, so what is inspected below is what macOS enforces.
@@ -179,8 +201,11 @@ print "PASS  no other entitlements ($arch): no network access and no other right
 exit($ok ? 0 : 1);
 PERL
 for arch in $ARCHS; do
-  ENT="$WORK/entitlements-$arch"
-  if ! codesign -d --arch "$arch" --entitlements - --xml "$APP" >"$ENT.plist" 2>"$WORK/codesign.err"; then
+  ENT="$WORK/entitlements-${arch//\//-}"
+  if ! codesign --verify --strict --arch "$(slice "$arch")" "$APP" 2>"$WORK/verify.err"; then
+    cat "$WORK/verify.err"; fail "code signature invalid ($arch)"
+  fi
+  if ! codesign -d --arch "$(slice "$arch")" --entitlements - --xml "$APP" >"$ENT.plist" 2>"$WORK/codesign.err"; then
     cat "$WORK/codesign.err"; fail "cannot read entitlements of $APP ($arch)"
   elif [[ ! -s "$ENT.plist" ]]; then
     fail "no entitlements found ($arch)"
@@ -191,7 +216,7 @@ for arch in $ARCHS; do
   fi
 
   # Hardened runtime: the CodeDirectory flags must include "runtime".
-  if ! codesign -dv --arch "$arch" "$APP" >"$WORK/cd.txt" 2>&1; then
+  if ! codesign -dv --arch "$(slice "$arch")" "$APP" >"$WORK/cd.txt" 2>&1; then
     cat "$WORK/cd.txt"; fail "cannot read code directory of $APP ($arch)"; continue
   fi
   FLAGS="$(sed -nE 's/^CodeDirectory .*flags=[^(]*\(([^)]*)\).*/\1/p' "$WORK/cd.txt")"
@@ -237,6 +262,9 @@ for arch in $ARCHS; do
   bad="$(awk -v a="$arch" '$1 == "badlib" && $2 == a { sub(/^[^ ]+ [^ ]+ /, ""); printf "%s ", $0 }' "$WORK/macho.txt")"
   if [[ -z "$bad" ]]; then pass "links only system libraries ($arch): all the other code it loads is part of macOS"
   else fail "non-system libraries linked ($arch): $bad"; fi
+  if grep -qx "badsymbols $arch" "$WORK/macho.txt"; then
+    fail "symbol table empty or not as the load commands say ($arch): what the app imports is hidden"
+  fi
   if grep -qx "cloudimport $arch" "$WORK/macho.txt"; then
     fail "executable references Private Cloud Compute ($arch)"; CLOUD_FAIL=1
   fi
