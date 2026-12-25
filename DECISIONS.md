@@ -37,6 +37,7 @@ The status is the one each entry records. The entry has the details.
 | [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
 | [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
 | [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
+| [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Proposed |
 
 ---
 
@@ -600,3 +601,16 @@ The status is the one each entry records. The entry has the details.
 - **Consequences:**
   - zclack keeps three entitlements, no temporary exception and one program. The typing promise stands as written.
   - People who refuse the permission keep copy-only mode.
+## ADR-032: How zclack would be shared
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** zclack is for its owner and is built from source (ADR-017). ADR-003 chose Developer ID and notarization for the day it is shared. That day has not come. The steps can be ready, so that only the decision and an Apple developer account are missing.
+- **Decision:** When the owner decides to share zclack, it is a direct download from GitHub and the owner's own Homebrew tap. `Tools/release.sh` prepares the files, and the owner publishes them by hand ([Release zclack](docs/release.md)). This adds to ADR-003 and ADR-017 and changes neither.
+- **Not chosen:**
+  - **The Mac App Store as the main way.** ADR-003 named the sandbox. zclack has used it since ADR-008, so that reason is gone. The reason now is that App Review has [refused a clipboard app that sends ⌘V, twice](https://developer.apple.com/forums/thread/820594), and the store editions of two other dictation apps only copy the text ([TypeWhisper](https://github.com/TypeWhisper/typewhisper-mac), [Yap](https://yapapp.cc/mac)). An edition that only copies stays possible.
+  - **An updater inside the app.** [Sparkle in a sandboxed app](https://sparkle-project.org/documentation/sandboxing/) needs helper programs and sandbox exceptions, which `check-privacy.sh` forbids. Updates come through Homebrew or the browser.
+  - **Releasing from GitHub.** The certificate stays on the owner's Mac (ADR-023). GitHub only checks a published release, with read access and no secrets.
+- **Consequences:**
+  - zclack does not say when there is a new version.
+  - Someone who installed from source gets asked for the permissions again, because the signature changes.
+  - The script has not run against Apple's service, because there is no account.
