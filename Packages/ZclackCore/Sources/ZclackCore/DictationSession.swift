@@ -62,12 +62,17 @@ public struct PasteTarget: Sendable, Equatable {
 }
 
 public enum InsertionOutcome: Sendable, Equatable {
+    /// ⌘V was sent, and something read the text. That is a good sign, not a proof: it can also have
+    /// been another program than the app in front (ADR-027).
     case pasted
     /// Accessibility is not granted: the text was left on the clipboard for the user to paste.
     case copiedOnly
     /// The user lets zclack control some apps, but not this one (macOS 27.3 or later, ADR-027). The
     /// text was left on the clipboard, as with `copiedOnly`.
     case appNotAllowed(PasteTarget)
+    /// ⌘V was sent, but nothing has read the text. It is on the clipboard. The app is set if macOS
+    /// may still want the user's permission for it (macOS 27.3 or later).
+    case notTaken(PasteTarget?)
     /// Secure input (a password field) is active: nothing was inserted (spec §3.4).
     case blockedBySecureInput
 }
@@ -77,6 +82,15 @@ public protocol TextInserter: AnyObject {
     /// A password field (or similar) has turned on secure input, so text heard now may be a password.
     var isSecureInputActive: Bool { get }
     func insert(_ text: String) async -> InsertionOutcome
+    /// Called if the text is read after all, once `insert` has returned `notTaken`.
+    var onLateRead: (@MainActor () -> Void)? { get set }
+}
+
+extension TextInserter {
+    public var onLateRead: (@MainActor () -> Void)? {
+        get { nil }
+        set {}
+    }
 }
 
 public struct DictationResult: Sendable, Equatable {

@@ -158,6 +158,7 @@ extension DraftRules.Outcome {
     init(_ result: DictationResult) {
         switch result.outcome {
         case .pasted, .copiedOnly, .appNotAllowed: self = .delivered
+        case .notTaken: self = .waiting(result.text)
         case .blockedBySecureInput: self = .blocked
         case nil: self = result.failure != nil && !result.text.isEmpty ? .waiting(result.text) : .nothing
         }

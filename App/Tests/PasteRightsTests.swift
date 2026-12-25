@@ -52,6 +52,19 @@ import ZclackCore
         #expect(rights.asked == ["com.apple.TextEdit"])
     }
 
+    @Test func onlyMacOSWithAnAnswerMayWantPermissionForOneApp() {
+        let cases: [(everyApp: Bool, answer: Bool?, may: Bool)] = [
+            (true, nil, false), (false, nil, false), // before macOS 27.3
+            (true, true, false), // every app is allowed
+            (false, true, true), // a chosen app, perhaps on "Ask First"
+            (true, false, true), // the right to every app is out of date, or the answer is wrong
+            (false, false, true),
+        ]
+        for test in cases {
+            #expect(PasteDecision.mayNeedPermission(everyApp: test.everyApp, answer: test.answer) == test.may, "\(test)")
+        }
+    }
+
     @Test func onlyChosenAppsNeedsMacOSToSayNoAboutAllApps() {
         let rights = FakePasteRights()
         #expect(!rights.coverOnlyChosenApps)

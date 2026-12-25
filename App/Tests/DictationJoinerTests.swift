@@ -17,13 +17,15 @@ final class FakeDesk: InsertionEnvironment {
 
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.zclack.tests.\(UUID().uuidString)"))
     private(set) var pasted: [String] = []
+    /// Whether the app in front reads the text when it gets ⌘V.
+    var takesText = true
     var isSecureInputActive = false
     let fakeRights = FakePasteRights()
     var rights: any PasteRights { fakeRights }
     var frontApp: PasteTarget? { app.map { PasteTarget(name: "App \($0)", bundleIdentifier: "dev.zclack.tests.app\($0)") } }
     func waitForModifierRelease(timeout: Duration) async -> Bool { true }
     func postCommandV() {
-        pasted.append(pasteboard.string(forType: .string) ?? "")
+        if takesText { pasted.append(pasteboard.string(forType: .string) ?? "") }
         if countsOwnPaste { typeKey() }
     }
 
@@ -132,6 +134,25 @@ final class FakeDesk: InsertionEnvironment {
         _ = await inserter.insert("The first.")
         await dictate("The second.", joiner, inserter)
         #expect(desk.pasted.joined() == Self.apart)
+        await inserter.waitForPendingRestore()
+        desk.pasteboard.releaseGlobally()
+    }
+
+    /// The space belongs to the cursor of the last paste. A copy that stays because nothing took the
+    /// text can go anywhere.
+    @Test func textNobodyTookStaysAsItWasSaidAndEndsTheRow() async {
+        let joiner = desk.makeJoiner()
+        let inserter = PasteInserter(
+            pasteboard: desk.pasteboard, environment: desk, readDeadline: .milliseconds(20), restoreDelay: .zero,
+            lateReadLimit: .milliseconds(20), joiner: joiner)
+        await dictate("One.", joiner, inserter)
+        desk.takesText = false
+        await dictate("Two.", joiner, inserter)
+        await inserter.waitForPendingRestore()
+        #expect(desk.pasteboard.string(forType: .string) == "Two.")
+        desk.takesText = true
+        await dictate("Three.", joiner, inserter)
+        #expect(desk.pasted == ["One.", "Three."])
         await inserter.waitForPendingRestore()
         desk.pasteboard.releaseGlobally()
     }

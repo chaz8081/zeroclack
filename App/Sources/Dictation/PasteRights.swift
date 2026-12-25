@@ -48,6 +48,16 @@ enum PasteDecision: Equatable {
     }
 }
 
+extension PasteDecision {
+    /// Nothing took the text after ⌘V: may macOS want the user's permission for this app first? For
+    /// a chosen app it may: "Ask First", the default, drops ⌘V until the user has agreed. Not if
+    /// zclack may control every app, and not before macOS 27.3, which gives no answer.
+    static func mayNeedPermission(everyApp: Bool, answer: Bool?) -> Bool {
+        guard let answer else { return false }
+        return !(everyApp && answer)
+    }
+}
+
 struct SystemPasteRights: PasteRights {
     var coverEveryApp: Bool { CGPreflightPostEventAccess() }
     var coverSomeApp: Bool { AXIsProcessTrusted() }

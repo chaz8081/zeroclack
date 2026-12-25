@@ -94,6 +94,9 @@ struct PanelReport: Equatable {
         case .appNotAllowed(let app): // phase 2
             self.init(state: .kept(lead + "Copied. macOS doesn't let zclack paste into \(app.name). Press ⌘V to paste." + cutOff),
                       hideAfter: .seconds(10))
+        case .notTaken: // phase 2
+            self.init(state: .kept(lead + "Nothing took the text. It is on the clipboard: press ⌘V to paste it." + cutOff),
+                      hideAfter: .seconds(10))
         case .blockedBySecureInput:
             self.init(state: .kept(lead + "Not pasted: a password field is active." + cutOff), hideAfter: nil)
         case nil:
