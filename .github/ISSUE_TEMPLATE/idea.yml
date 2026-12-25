@@ -1,0 +1,28 @@
+name: Idea
+description: Something zclack could do, or do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Don't paste dictated text, and don't attach recordings that others shouldn't have.
+
+        An idea is best discussed here before anyone does the work. See [CONTRIBUTING.md](https://github.com/chaz8081/zeroclack/blob/main/CONTRIBUTING.md) for what fits zclack.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation and what is in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: zclack version and build
+      description: From Settings → About, if you use zclack.

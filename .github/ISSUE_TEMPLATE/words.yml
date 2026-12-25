@@ -1,0 +1,50 @@
+name: Wrong or missing words
+description: The text is not what you said.
+title: "Words: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Don't paste dictated text, and don't attach recordings that others shouldn't have. Try to get the same mistake with a made-up sentence, and report that one.
+
+        zclack recognizes US English only.
+  - type: textarea
+    id: said
+    attributes:
+      label: What was said
+      description: A sentence that is safe for anyone to read.
+    validations:
+      required: true
+  - type: textarea
+    id: came-out
+    attributes:
+      label: What came out
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: zclack version and build
+      description: From Settings → About, such as 0.2.0 (313). Add the date below it, if there is one.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: From the Apple menu → About This Mac.
+    validations:
+      required: true
+  - type: input
+    id: microphone
+    attributes:
+      label: Microphone
+      placeholder: Built-in, AirPods Pro, a USB microphone ...
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Such as whether it happens every time, or whether AI Cleanup was on.

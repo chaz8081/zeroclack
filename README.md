@@ -81,6 +81,8 @@ The [installation guide](docs/user-guide/install.md) explains every step, how to
 - **Using zclack:** [install, update and uninstall](docs/user-guide/install.md) · [setup, dictating, the menu and settings](docs/user-guide/usage.md)
 - **Privacy:** [what zclack promises, stores and asks permission for](PRIVACY.md)
 - **Security:** [how to report a vulnerability](SECURITY.md)
+- **What changed:** [changelog](CHANGELOG.md)
+- **Contributing:** [how to report a problem or propose a change](CONTRIBUTING.md)
 - **How it is built:** [architecture](docs/architecture.md) · [development](docs/development.md) (build, run and test) · [decisions](DECISIONS.md)
 - **Everything else:** [documentation index](docs/README.md)
 

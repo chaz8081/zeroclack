@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in zclack does not work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Don't paste dictated text, and don't attach recordings, screenshots or logs that others shouldn't have. A made-up sentence that shows the problem is best.
+
+        A security problem, such as audio or text leaving the Mac, belongs in [a private report](https://github.com/chaz8081/zeroclack/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hold the hotkey in ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: zclack version and build
+      description: From Settings → About, such as 0.2.0 (313). Add the date below it, if there is one.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: From the Apple menu → About This Mac.
+    validations:
+      required: true

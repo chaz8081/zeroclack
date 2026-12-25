@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem (private)
+    url: https://github.com/chaz8081/zeroclack/security/advisories/new
+    about: Report a vulnerability or a broken privacy promise privately, as SECURITY.md describes. Not in a public issue.
