@@ -466,6 +466,16 @@ extension AppModelTests {
         #expect(copied == ["Hello world"])
     }
 
+    @Test func textThatLeftTheClipboardIsNotCopiedForHistory() async throws {
+        let inserter = FakeInserter(outcome: .notTaken(nil))
+        inserter.textLeftClipboard = true
+        let model = makeModel(inserter: inserter)
+        model.history.setEnabled(true)
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(try #require(model.history.items.first).outcome == .kept)
+    }
+
     @Test func historyIsOffByDefaultAndNothingIsSaved() async {
         let model = makeModel()
         #expect(!model.history.isEnabled)

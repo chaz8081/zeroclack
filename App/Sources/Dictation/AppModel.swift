@@ -396,6 +396,8 @@ final class AppModel {
         let outcome: HistoryStore.Outcome
         switch result.outcome {
         case .pasted: outcome = .pasted
+        // Something replaced it on the clipboard before anyone took it: only the panel has it.
+        case .notTaken where inserter.textLeftClipboard: outcome = .kept
         // In all three the text is on the clipboard, for the user to paste.
         case .copiedOnly, .appNotAllowed, .notTaken: outcome = .copied
         case .blockedBySecureInput: return

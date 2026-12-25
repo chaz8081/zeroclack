@@ -125,6 +125,7 @@ extension AppModelTests {
         var isSecureInputActive = false
         var onLateRead: (@MainActor () -> Void)?
         var clipboardLoss: ClipboardLoss?
+        var textLeftClipboard = false
         private(set) var texts: [String] = []
         /// The dictation has started and not ended, so the clipboard may be looked at early.
         private(set) var isPrepared = false
