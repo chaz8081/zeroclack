@@ -40,7 +40,7 @@ notes_for() {
 }
 
 say "Checking the source code"
-[[ -z "$(git status --porcelain)" ]] || need "the working tree is not clean. Commit or remove what 'git status' lists."
+[[ -z "$(git status --porcelain --untracked-files=all)" ]] || need "the working tree is not clean. Commit or remove what 'git status' lists."
 [[ "$(git symbolic-ref --short -q HEAD)" == main ]] || need "this is not the main branch. Run: git switch main"
 COMMIT="$(git rev-parse HEAD)"
 VERSION="$(sed -n 's/^ *MARKETING_VERSION: *//p' project.yml | tr -d "\"' ")"
@@ -123,7 +123,7 @@ if [[ -x Tools/verify-app.sh ]]; then
   ditto -x -k "$DIST/$NAME" "$TEMP/unpacked"
   Tools/verify-app.sh "$TEMP/unpacked/Zclack.app" || discard "Tools/verify-app.sh rejects the packed app. Fix what it says above."
 fi
-[[ $DRY == yes || "$(git rev-parse HEAD) $(git status --porcelain)" == "$COMMIT " ]] ||
+[[ $DRY == yes || "$(git rev-parse HEAD) $(git status --porcelain --untracked-files=all)" == "$COMMIT " ]] ||
   discard "the source code changed during the build. Run this again and leave the folder alone."
 
 (cd "$DIST" && shasum -a 256 "$NAME" >"$NAME.sha256")

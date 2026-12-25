@@ -61,6 +61,7 @@ fake "$REPO/Tools/ci/build-app.sh" <<'SH'
 echo "identity for the build: '${ZCLACK_SIGN_IDENTITY:-}'" >>"$CALLS"
 [[ -z "${FAKE_BUILD:-}" ]] || exit 1
 [[ -z "${FAKE_BUILD_EDITS:-}" ]] || echo edited >>project.yml
+[[ -z "${FAKE_BUILD_ADDS:-}" ]] || touch added.swift
 app="$PWD/build/built/Zclack.app"
 mkdir -p "$app/Contents/MacOS"
 echo fake >"$app/Contents/MacOS/Zclack"
@@ -128,6 +129,13 @@ restore
 touch "$REPO/new-file"
 refuses "a file Git does not know" "the working tree is not clean" no
 restore
+git -C "$REPO" config status.showUntrackedFiles no
+touch "$REPO/new-file"
+refuses "an unknown file Git is set not to show" "the working tree is not clean" no
+restore
+FAKE_BUILD_ADDS=1 refuses "a file Git is set not to show, added during the build" "changed during the build" yes
+restore
+git -C "$REPO" config --unset status.showUntrackedFiles
 git -C "$REPO" switch -qc other
 remember
 refuses "another branch than main" "git switch main" no
