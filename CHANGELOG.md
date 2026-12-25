@@ -20,6 +20,7 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - Settings says which character an ⌥ hotkey takes away from typing, and when an imported model failed its check.
 - The menu shows the version and build.
 - A switch in Settings → Privacy, off by default, that keeps a draft of your words while you speak. After a crash or a quit, zclack offers the text again.
+- Settings → About → **Diagnostics…** shows what a problem report needs, to read and copy. zclack now notes failures in macOS's log, without any dictated text.
 
 ### Changed
 

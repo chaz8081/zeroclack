@@ -31,8 +31,6 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 ## Needs the owner
 
 - **Hand checks:** `docs/verification/2026-12-22-ux-and-install.md` first (Open at Login is waiting for the next restart), then `docs/verification/open-checks.md`. They include item 1, spoken numbers and seams, which has not been tried in the app.
-- **21. A local error log.** Raw errors are not recorded anywhere, so a failure can't be looked into later. Proposal: macOS's own log, on this Mac only, error types and codes, never dictated text. Needs a yes, because PRIVACY.md would have to say so.
-- **27. A length cap for saved audio.** Audio saved with history has no limit. Decide the longest recording to keep.
 
 ## Only if the built app will be shared
 
@@ -60,4 +58,6 @@ The source code has been public since 2026-12-23. This is about giving others an
 | 25 | Answers after a question and a line break are kept (after `?"` they already were); the restart cache forgets only the oldest | ADR-013 |
 | 26 | Settings names the character an ⌥ hotkey takes from typing | ADR-014 |
 | 29 | A phrase that only Apple heard is put back | ADR-026 |
+| 21 | Failures are noted in macOS's log without any words, and Settings → About → Diagnostics… shows them | ADR-028 |
+| 27 | Saved audio is limited: the first 10 minutes of a dictation, kept for 30 days unless you keep it | ADR-030 |
 | 30 | A draft while you speak, off by default, so that a crash does not lose a dictation | ADR-029 |

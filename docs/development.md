@@ -138,6 +138,7 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 - **Import manifest:** the one in the app (`models.sha256`, `models.json`) is byte for byte `Tools/models`.
 - **Clipboard:** every clipboard write in the source goes through the one function that keeps it on this Mac.
 - **History:** every history database in the source is set up with iCloud sync off.
+- **Logging:** in the app's source and the linked package sources, only `App/Sources/Diagnostics/ErrorLog.swift` calls a logging function. It takes a fixed place and an error, never text, and [PRIVACY.md](../PRIVACY.md) lists what it writes, so change both together.
 - **Typing:** the app's source and the linked package sources use no API that can watch keys or read other apps, and the executable imports and names none, in any architecture. The allowed ones, with reasons, are listed in both scripts. `addLocalMonitorForEvents` is allowed only in the shortcut recorder.
 
 To add a rule, put the check where its input is: in `verify-app.sh` if the app alone shows it, otherwise in `check-privacy.sh` (a source rule about an API is one row in `RULES`). Print `PASS` or `FAIL` lines and set the failure flag. Then plant a violation in `test-checks.sh`. `expect_each` runs a check once for several violations and needs a `FAIL` line for each.
