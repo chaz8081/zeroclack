@@ -11,11 +11,16 @@ import ZclackCore
 /// can't show what the merge of the two passes does at a pause; this does.
 @MainActor
 func pausesEval(
-    set name: String, pauses: [TimeInterval], tail: TimeInterval, chain: Int, joins: Bool, limit: Int?, only: [String],
+    set name: String, pauses: [TimeInterval], tail: TimeInterval, chain: Int, order: Int?, joins: Bool, limit: Int?, only: [String],
     realtime: Bool, useModel: Bool, verbose: Bool
 ) async throws {
     let set = try FixtureSet.load(name)
-    let items = Array(set.items.filter { only.isEmpty || only.contains($0.id) }.prefix(limit ?? .max))
+    var items = Array(set.items.filter { only.isEmpty || only.contains($0.id) }.prefix(limit ?? .max))
+    // Another order puts other recordings next to each other, and the cuts in other places.
+    if let order {
+        var numbers = SeededNumbers(state: UInt64(truncatingIfNeeded: order))
+        items.shuffle(using: &numbers)
+    }
     // `chain` recordings in a row make one long dictation.
     let dictations = stride(from: 0, to: items.count, by: chain).map { Array(items[$0..<min($0 + chain, items.count)]) }
     let pass1 = AppleStreamingRecognizer()
@@ -31,6 +36,7 @@ func pausesEval(
         var total = WERResult()
         var leftovers = 0
         var changed = 0
+        var gaps: [Int] = []
         var stops: [TimeInterval] = []
         var punctuation = PunctuationResult()
         for dictation in dictations {
@@ -52,6 +58,9 @@ func pausesEval(
 
             let wer = WordErrorRate.compute(reference: reference, hypothesis: result.text)
             total = total + wer
+            let lost = WordAlignment.gaps(
+                from: TextNormalizer.words(reference), to: TextNormalizer.words(result.text), atLeast: 3)
+            gaps += lost.map(\.lost)
             punctuation = punctuation + PunctuationScore.compute(
                 reference: reference, hypothesis: result.text, referenceSeams: [])
             let kept = recognizer.keptPass1Words()
@@ -66,6 +75,8 @@ func pausesEval(
         }
         print(String(format: "== pause %.1f s, tail %.1f s: WER %.2f%%, punctuation F1 %.0f%%, %d pass-1 words kept in %d of %d dictations",
                      pause, tail, total.rate * 100, punctuation.total.f1 * 100, leftovers, changed, dictations.count))
+        print("   phrases of 3 or more words missing: \(gaps.count)"
+            + (gaps.isEmpty ? "" : " (words: \(gaps.sorted(by: >).map(String.init).joined(separator: ", ")))"))
         // Without the real-time pace, stopping waits for all the work.
         if realtime, let slowest = stops.max() {
             print(String(format: "   stop to text: mean %.2f s, slowest %.2f s", stops.reduce(0, +) / Double(stops.count), slowest))
@@ -137,6 +148,18 @@ private func dictate(
     let stopped = ContinuousClock.now
     guard let result = await session.stop() else { return nil }
     return (result, recognizer, seconds(stopped.duration(to: .now)))
+}
+
+/// The same "random" numbers for the same start (SplitMix64).
+private struct SeededNumbers: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
 }
 
 private func describe(_ word: TimedWord) -> String {
