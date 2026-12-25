@@ -43,7 +43,7 @@ The certificate and the password stay in your keychain. Nothing on GitHub needs 
    It asks `Send it? [y/N]` before the app goes to Apple.
 3. Try the app in `build/release` if you want to: unpack the zip somewhere else than `/Applications`, and quit the installed zclack first.
 4. Run the commands the script printed. They tag the commit that was built, push the tag, publish the release with the zip and its SHA-256, and copy the cask into your tap. Commit and push the tap only after the next step has passed.
-5. On the repository's **Actions** page, look at **Verify release**. It downloads the published file as anyone would and checks it. If it fails, take the release back with `gh release delete v<version>`, and don't push the tap.
+5. On the repository's **Actions** page, look at **Verify release**. It downloads the published file as anyone would, compares the SHA-256, runs `verify-app.sh` with that tag's `models.sha256`, and asks Gatekeeper whether the app is notarized. It does not check whose Developer ID signed it. If it fails, take the release back with `gh release delete v<version>`, and don't push the tap.
 
 The SHA-256 shows that a download arrived whole. That the app is yours, and was not changed, is shown by its Developer ID signature.
 

@@ -1,5 +1,5 @@
 # Checks a published release the way a stranger gets it: GitHub downloads the files without signing
-# in, compares the SHA-256 and runs Tools/verify-app.sh on the app. Anyone can read the result on the
+# in, compares the SHA-256, runs Tools/verify-app.sh on the app and asks Gatekeeper. Anyone can read the result on the
 # Actions page. It only reads: it has no secrets and changes nothing about the release.
 name: Verify release
 
@@ -42,4 +42,10 @@ jobs:
       - name: Check the app
         run: |
           ditto -x -k "$RUNNER_TEMP/release/Zclack-${TAG#v}.zip" "$RUNNER_TEMP/unpacked"
-          Tools/verify-app.sh "$RUNNER_TEMP/unpacked/Zclack.app"
+          Tools/verify-app.sh "$RUNNER_TEMP/unpacked/Zclack.app" Tools/models/models.sha256
+          # Gatekeeper must know it as notarized. The source line is read too, because a runner
+          # with assessments switched off accepts anything.
+          assessed="$(spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/unpacked/Zclack.app" 2>&1)" \
+            || { echo "$assessed"; exit 1; }
+          echo "$assessed"
+          grep -qx 'source=Notarized Developer ID' <<<"$assessed"
