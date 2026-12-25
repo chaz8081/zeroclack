@@ -12,12 +12,13 @@ usage: zclack-spike <command> [options]
                                      --watch default: localspeechrecognition (exact process name)
                                      --pause: insert S seconds of silence mid-utterance (seam test)
                                      --min-silence: Silero minimum silence for pipeline B (default: the app's)
-  pauses [--set NAME] [--pause S]... [--tail S] [--chain N] [--no-join] [--only ID]... [--limit N] [--realtime]
+  pauses [--set NAME] [--pause S]... [--tail S] [--chain N] [--order N] [--no-join] [--only ID]... [--limit N] [--realtime]
       [--rules-only] [--verbose]
                                      what the app would paste with S seconds of pause in the middle
                                      of each recording (default: 0, 0.6, 1, 2 and 4)
                                      --tail: also S seconds of silence after each recording
                                      --chain: N recordings in a row make one dictation
+                                     --order: play them in another order (each N is one)
                                      --no-join: pass 2 hears each side of a pause alone (as before ADR-020)
   endings [--set NAME] [--length S]... [--tail S] [--verbose]
                                      dictations that end S seconds after they began (default: 18 to 20.5):
@@ -77,7 +78,7 @@ do {
         try await pausesEval(
             set: option("--set") ?? "dictation", pauses: pauses.isEmpty ? [0, 0.6, 1, 2, 4] : pauses,
             tail: option("--tail").flatMap(Double.init) ?? 0,
-            chain: max(1, option("--chain").flatMap(Int.init) ?? 1), joins: !args.contains("--no-join"), limit: option("--limit").flatMap(Int.init),
+            chain: max(1, option("--chain").flatMap(Int.init) ?? 1), order: option("--order").flatMap(Int.init), joins: !args.contains("--no-join"), limit: option("--limit").flatMap(Int.init),
             only: options("--only"), realtime: args.contains("--realtime"), useModel: !args.contains("--rules-only"),
             verbose: args.contains("--verbose"))
     case "endings":

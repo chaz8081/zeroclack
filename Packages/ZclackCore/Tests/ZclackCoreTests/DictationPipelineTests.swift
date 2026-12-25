@@ -158,14 +158,28 @@ private final class Collected: Sendable {
 
     @Test(arguments: [
         "We'll be quite comfortable. Guided by you.", // loses the end of the first
-        "We'll be quite comfortable here, I told Conseil.", // loses the second
-        "Guided by you.", // loses the first
+        "Guided by you.", // loses all of it
     ])
     func aSecondHearingThatLosesWordsDoesNotDeleteThem(together: String) async throws {
         let segments = try await hearAgain(together: together, alone: "Guided by you.")
         #expect(segments.map(\.index) == [0, 0])
         #expect(segments.last?.text == "We'll be quite comfortable here, I told Conseil. Guided by you.")
         #expect(segments.last?.coverage.start == 0)
+    }
+
+    /// Parakeet's texts for a public recording: alone, it invented words for the new speech
+    /// (ADR-026). The text of both together had them right.
+    @Test func wordsInventedForTheNewSpeechAloneAreNotUsed() async throws {
+        let together = "We'll be quite comfortable here, I told Conseil. I think it must have been."
+        let segments = try await hearAgain(
+            together: together, alone: "I think it must have been a little bit more than a little")
+        #expect(segments.last?.text == together)
+    }
+
+    @Test func aPhraseMissingFromTheNewSpeechIsLeftToTheMerge() async throws {
+        let together = "We'll be quite comfortable here, I told Conseil."
+        let segments = try await hearAgain(together: together, alone: "Guided by you.")
+        #expect(segments.last?.text == together)
     }
 
     @Test func whenTheNewSpeechCannotBeHeardAloneTheFirstHearingStays() async throws {

@@ -29,6 +29,8 @@ public struct TranscriptMerger: Sendable {
     private var finalEnd: TimeInterval = 0
     private var volatileWords: [TimedWord] = []
     private var segments: [Int: ConfirmedSegment] = [:]
+    /// Each segment's text as pass 2 wrote it, before `restoreSkippedPhrases`.
+    private var written: [Int: String] = [:]
     private var cleaned: [Int: String] = [:]
     private let restartCache = RestartCache()
 
@@ -38,7 +40,10 @@ public struct TranscriptMerger: Sendable {
         self.dropsRestartsAtSeams = dropsRestartsAtSeams
     }
 
-    public mutating func apply(_ event: TranscriptEvent) {
+    /// Takes in an event, and returns the segments that changed: a pass-2 segment, or the segments
+    /// that got back a phrase only pass 1 heard (`SkippedPhrases`). Their text needs cleaning.
+    @discardableResult
+    public mutating func apply(_ event: TranscriptEvent) -> [ConfirmedSegment] {
         switch event {
         case .pass1(let result) where result.isFinal:
             finalWords.append(contentsOf: result.words)
@@ -47,12 +52,35 @@ public struct TranscriptMerger: Sendable {
             // an unfinished result with the span of all of it, which runs on into a pause, so go
             // by where the words start: by midpoint a whole sentence could stay and be repeated.
             volatileWords.removeAll { $0.span.start < finalEnd - Self.sameTime }
+            // Pass 1's final words can come after pass 2's text for the same audio.
+            return segments.values
+                .filter { $0.coverage.start < result.span.end && $0.coverage.end > result.span.start }
+                .sorted { $0.index < $1.index }
+                .compactMap { restoreSkippedPhrases(in: $0.index) }
         case .pass1(let result):
             volatileWords = result.words.filter { $0.span.midpoint >= finalEnd }
+            return []
         case .pass2(let segment):
-            if segments[segment.index]?.text != segment.text { cleaned[segment.index] = nil }
+            let before = segments[segment.index]?.text
+            written[segment.index] = segment.text
             segments[segment.index] = segment
+            let restored = restoreSkippedPhrases(in: segment.index)
+            if before != segments[segment.index]?.text { cleaned[segment.index] = nil }
+            return [restored ?? segment]
         }
+    }
+
+    /// Puts the phrases back that pass 2 skipped in this segment. Returns the segment if its text
+    /// changed.
+    private mutating func restoreSkippedPhrases(in index: Int) -> ConfirmedSegment? {
+        guard var segment = segments[index], let written = written[index] else { return nil }
+        let heard = finalWords.filter { Self.isCovered($0, by: [segment]) }
+        let text = SkippedPhrases.restored(in: written, from: heard.map(\.text))
+        guard text != segment.text else { return nil }
+        segment.text = text
+        segments[index] = segment
+        cleaned[index] = nil
+        return segment
     }
 
     /// Pass-3 text for a segment; shown and inserted in place of its pass-2 text.

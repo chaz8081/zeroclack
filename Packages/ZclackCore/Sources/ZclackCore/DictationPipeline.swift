@@ -22,8 +22,9 @@ public protocol DictationRecognizer: Sendable {
 ///
 /// After a pause, pass 2 hears the speech before it again together with the new speech, up to
 /// `joinLimit` seconds in all, and the result replaces the earlier segment (ADR-020). It also
-/// hears the new speech alone: when the result lacks a phrase that the two parts have, their texts
-/// are put together instead (ADR-024).
+/// hears the new speech alone: when the result lacks a phrase of the earlier text, the two texts
+/// are put together instead (ADR-024). A phrase missing from the new speech is left to the merge,
+/// which has pass 1's words for it (ADR-026).
 public struct DictationPipeline: DictationRecognizer {
     public struct Refinement: Sendable {
         public let detector: any UtteranceDetector
@@ -88,7 +89,7 @@ public struct DictationPipeline: DictationRecognizer {
                     guard var text = try await Self.words(in: job.samples, pass2: refinement.pass2) else { continue }
                     if let before, let new = job.newSamples {
                         let alone = try await Self.words(in: new, pass2: refinement.pass2)
-                        if !SecondHearing.keepsTheWords(of: [before, alone ?? ""], in: text) {
+                        if !SecondHearing.keepsTheWords(of: before, then: alone ?? "", in: text) {
                             // The earlier segment stays, with the pass-1 words after it.
                             guard let alone else { continue }
                             text = before + " " + alone

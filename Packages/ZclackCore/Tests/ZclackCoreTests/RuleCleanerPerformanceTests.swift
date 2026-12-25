@@ -4,6 +4,10 @@ import Testing
 /// Regression guard against catastrophic regex backtracking: long runs of fillers in a spot
 /// where an enclosing pattern fails used to take exponential time (17 s at 16 fillers).
 @Suite struct RuleCleanerPerformanceTests {
+    /// Far above the usual time (at most 36 ms on an M4 Max), because GitHub's Macs are slower and
+    /// a limit of 50 ms failed there by 0.08 ms. Backtracking takes many times longer than this.
+    static let limit = Duration.milliseconds(500)
+
     struct Case: Sendable, CustomTestStringConvertible {
         let prefix: String
         let filler: String
@@ -28,7 +32,7 @@ import Testing
         _ = RuleCleaner.clean("warm up, um, the regexes")
         var cleaned = ""
         let elapsed = fastestRun { cleaned = RuleCleaner.clean(input.text) }
-        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(elapsed < Self.limit, "took \(elapsed)")
         #expect(!cleaned.contains("um ") && !cleaned.contains("uh,") && !cleaned.contains("hmm"), "\(cleaned)")
     }
 
@@ -40,10 +44,10 @@ import Testing
         let run = Array(repeating: "so yeah, okay so, basically,", count: count).joined(separator: " ")
         var cleaned = ""
         var elapsed = fastestRun { cleaned = RuleCleaner.clean("Okay. " + run + " fine.") }
-        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(elapsed < Self.limit, "took \(elapsed)")
         #expect(cleaned == "Okay. Fine.")
         elapsed = fastestRun { _ = RuleCleaner.clean("Okay. " + run + " ... " + run + " .") }
-        #expect(elapsed < .milliseconds(50), "took \(elapsed)")
+        #expect(elapsed < Self.limit, "took \(elapsed)")
     }
 
     @Test func mixedTwoThousandWordsCleanQuickly() {
@@ -53,7 +57,7 @@ import Testing
         while text.split(separator: " ").count < 2_000 { text += sentence }
         _ = RuleCleaner.clean(sentence)
         let elapsed = fastestRun { _ = RuleCleaner.clean(text) }
-        #expect(elapsed < .milliseconds(100), "took \(elapsed)")
+        #expect(elapsed < Self.limit, "took \(elapsed)")
     }
 
     /// Number words in long runs: back-to-back phrases kept as words, one long digit run,
@@ -67,6 +71,6 @@ import Testing
         while text.split(separator: " ").count < 2_000 { text += unit }
         _ = RuleCleaner.clean(unit)
         let elapsed = fastestRun { _ = RuleCleaner.clean(text) }
-        #expect(elapsed < .milliseconds(100), "took \(elapsed)")
+        #expect(elapsed < Self.limit, "took \(elapsed)")
     }
 }

@@ -481,7 +481,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-024: No words nobody said, and no lost sentences
 - **Date:** 2026-12-24
-- **Status:** Accepted (owner asked for the three repairs and for the merge, 2026-12-24)
+- **Status:** Accepted (owner asked for the three repairs and for the merge, 2026-12-24). ADR-026 changes what counts as lost in a second hearing.
 - **Context:** A review found three ways the pasted text could differ from what was said, all reproduced with recordings (`docs/records/evaluations/2026-12-24-invented-and-lost-words.md`):
   - **Invented words.** Speech without a pause is cut after 20 s, at the quietest place. When the speaker stopped soon after, the short rest was mostly silence, and Parakeet wrote "Yeah." or "Oh." for it.
   - **Lost sentences.** When pass 2 hears speech again with what followed (ADR-020), Parakeet now and then leaves out a phrase, and the shorter text replaced the longer one. The coverage of the new text also removed Apple's copy.
@@ -513,3 +513,19 @@ The status is the one each entry records. The entry has the details.
   - Text a password field blocked, which may be a password, now also outlives the next dictation. It stays in memory and in sight until it is dismissed, as before, and is never saved.
   - zclack can hold up logging out while text is waiting.
   - A crash or a power cut still loses the dictation. Saving a draft while the user speaks would put dictated text on disk, which needs its own decision (backlog 30).
+
+## ADR-026: Apple's words fill the phrases Parakeet skips
+- **Date:** 2026-12-24
+- **Status:** Accepted (owner asked for the fix and for the merge, 2026-12-24)
+- **Context:** Parakeet's text replaces Apple's for the same audio (ADR-008). Now and then Parakeet leaves out a whole phrase, up to 35 words, and nothing in its text shows it. In 20 long dictations made of public recordings this happened 19 times; in 20 made of the owner's recordings, never (`docs/records/evaluations/2026-12-24-skipped-phrases.md`). ADR-024 only covers a phrase lost in a second hearing.
+  - The measurements also showed a mistake in ADR-024. To check a second hearing, Parakeet hears the new speech alone. In such a short piece it can invent words ("I think it must have been a little bit more than a little"). The correct text of both parts together then seemed to have lost them, and was replaced by the invented ones.
+- **Decision:**
+  - **Apple's final words are lined up with Parakeet's text for each segment** (`SkippedPhrases`, in the merge). Where three or more words in a row are missing, Apple's are put in. With fewer, Parakeet is trusted: it leaves out fillers and slips on purpose.
+  - **Not put back:** a false start or a phrase said twice; words that Parakeet only wrote shorter ("one two three four" and "1234"); fillers.
+  - **In a second hearing, only a phrase of the earlier text counts as lost.** A phrase missing from the new speech is left to Apple's words.
+- **Not chosen:** hearing the segment again in smaller pieces (short pieces are where Parakeet invents words); no longer hearing the new speech alone (a phrase lost from the earlier text would then come back in Apple's words, which are less accurate than Parakeet's).
+- **Consequences:**
+  - A phrase that is put back has Apple's spelling and punctuation.
+  - One or two skipped words are still not noticed.
+  - Words that Apple invented in a row of three or more would be put in. That did not happen in the measurements.
+  - Apple's final words can come after Parakeet's text. The segment then changes once more, and its cleanup runs again.

@@ -284,10 +284,10 @@ public final class DictationSession {
             for await event in events {
                 guard let self else { return }
                 guard self.generation == current, self.acceptingEvents else { continue }
-                self.merger.apply(event)
-                let base = self.cleanRules(event)
+                let changed = self.merger.apply(event)
+                let jobs = changed.compactMap { self.cleanRules($0) }
                 self.snapshot = self.merger.snapshot
-                if let base { self.cleanupInput?.yield(base) }
+                for job in jobs { self.cleanupInput?.yield(job) }
             }
             self?.runEnded(generation: current)
         }
@@ -348,10 +348,10 @@ public final class DictationSession {
         return result
     }
 
-    /// For a non-empty pass-2 segment with cleanup on: applies the rules to it at once, and
+    /// For a non-empty segment with cleanup on: applies the rules to it at once, and
     /// returns the model job to queue (nil when there is no model, so `cleanupInput` is nil).
-    private func cleanRules(_ event: TranscriptEvent) -> CleanupJob? {
-        guard case .pass2(let segment) = event, let pipeline = cleanup,
+    private func cleanRules(_ segment: ConfirmedSegment) -> CleanupJob? {
+        guard let pipeline = cleanup,
               !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         let context = CleanupContext(previousText: merger.contextBefore(segmentIndex: segment.index))
