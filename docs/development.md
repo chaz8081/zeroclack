@@ -122,6 +122,8 @@ Some tests run only when an environment variable asks for them, so `run-all.sh` 
 
 `Tests/draft-kill/run.sh` is not part of `run-all.sh`. Run it after a change to how the draft file is written (ADR-029): it kills a writing process with SIGKILL 500 times and checks that the draft is always whole, and runs a control that writes in place and must fail.
 
+`Tests/upgrade-kill/run.sh` is not part of it either. Run it after a change to how the history database is updated (ADR-030): it kills the update with SIGKILL at each step and at random moments, and starts two processes together 150 times; every run must end with every entry, text and recording.
+
 ### Privacy checks
 
 `check-privacy.sh` fails unless everything in the list below is true. It runs `Tools/verify-app.sh` for the checks of the app itself (signature, entitlements, code in the app, Private Cloud Compute, key watching in the app, bundled models) and adds those that need the source code or the build. `verify-app.sh` is one file that someone can download and run without Xcode, so it uses only tools that macOS itself has.
