@@ -177,6 +177,20 @@ xcrun swift run --package-path Tools/spike zclack-spike --help
 
 Commands that replay speech need recordings. The owner's are not in the repository; `Tools/spike/scripts/fetch-librispeech.sh` downloads a public test set. `report` rewrites the results table in [the spike report](spike/report.md) from `docs/spike/results`. Put a new evaluation in `docs/records/evaluations`.
 
+Recordings are not in git, so a second worktree has none. `ZCLACK_FIXTURES=/path/to/checkout/Tests/fixtures` reads them where they are.
+
+`voices` prints what the app would paste for each recorded voice. With `--snr` other LibriSpeech readers talk in the background, that many decibels below the speech ([evaluation](records/evaluations/2026-12-24-voices-and-noise.md)):
+
+```bash
+xcrun swift run -c release --package-path Tools/spike zclack-spike voices --set librispeech --set dictation --snr 20 --snr 10 --snr 5
+```
+
+To record another person with the same prompts, follow [Record another voice](verification/record-another-voice.md). The harness's own tests, for the mixing and the scores:
+
+```bash
+xcrun swift test --package-path Tools/spike
+```
+
 ## Make a change
 
 - **A license or privacy trade-off** needs an entry in [DECISIONS.md](../DECISIONS.md) and the owner's approval.
