@@ -79,8 +79,8 @@ final class SetupWorld {
     /// zclack treats as a failure. Needs `hearsText`.
     func leaveUnpastedText() async throws {
         model.startDictation()
-        for _ in 0..<600 where !model.hasUnpastedText { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(model.hasUnpastedText)
+        for _ in 0..<600 where !model.panel.hasUnpastedText { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(model.panel.hasUnpastedText)
     }
 
     func cleanUp() {

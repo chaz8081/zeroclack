@@ -153,7 +153,7 @@ private struct PasteStep: View {
                     : "Setup then continues by itself.")
                 Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
                     .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
-                if model.openedPasteSettings, model.hasUnpastedText {
+                if model.openedPasteSettings, model.panel.hasUnpastedText {
                     warning("To restart, copy or dismiss the text in zclack's panel first. A restart would lose it.")
                 } else if model.restartFailed {
                     warning(AppModel.restartFailure)

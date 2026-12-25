@@ -17,7 +17,7 @@ struct PanelContent: Equatable {
     var showsCopy = false
 
     /// nil while the panel is hidden.
-    init?(state: AppModel.PanelState, hasText: Bool, stopHint: String, accuracyNote: String?) {
+    init?(state: PanelModel.State, hasText: Bool, stopHint: String, accuracyNote: String?) {
         switch state {
         case .hidden:
             return nil
@@ -57,7 +57,7 @@ struct PanelContent: Equatable {
 /// How a finished dictation is reported: the panel state, and when it hides by itself (nil: it
 /// stays until Copy or Dismiss).
 struct PanelReport: Equatable {
-    var state: AppModel.PanelState
+    var state: PanelModel.State
     var hideAfter: Duration?
 
     static func reason(_ interruption: CaptureInterruption) -> String {
@@ -119,7 +119,7 @@ struct PanelReport: Equatable {
         }
     }
 
-    init(state: AppModel.PanelState, hideAfter: Duration?) {
+    init(state: PanelModel.State, hideAfter: Duration?) {
         self.state = state
         self.hideAfter = hideAfter
     }
@@ -129,7 +129,7 @@ struct PanelReport: Equatable {
     }
 }
 
-extension AppModel.PanelState {
+extension PanelModel.State {
     /// What VoiceOver says. Nothing while listening: the microphone would hear it.
     var announcement: String? {
         switch self {

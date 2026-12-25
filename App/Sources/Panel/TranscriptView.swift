@@ -6,8 +6,8 @@ struct TranscriptView: View {
     let model: AppModel
 
     var body: some View {
-        PanelRoot(content: model.panelContent, snapshot: model.panelSnapshot, level: { model.session.level },
-                  stop: model.stopFromPanel, copy: model.copyLastText, dismiss: model.dismissPanel)
+        PanelRoot(content: model.panelContent, snapshot: model.panel.snapshot, level: { model.session.level },
+                  stop: model.stopFromPanel, copy: model.panel.copyText, dismiss: model.panel.dismiss)
     }
 
     /// The confirmed runs' text: it changes only when a segment is final or cleaned.

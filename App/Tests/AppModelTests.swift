@@ -249,7 +249,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     /// Starts a dictation and waits until the recognizer's text arrived.
     private func startAndHear(_ model: AppModel) async {
         model.startDictation()
-        #expect(model.panelState == .listening)
+        #expect(model.panel.state == .listening)
         #expect(await eventually { !model.session.snapshot.isEmpty })
     }
 
@@ -301,7 +301,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             if mode == .toggle { model.hotkey.pressed() }
             desk.typeKey()
             model.hotkey.released()
-            #expect(await eventually { model.session.phase == .idle && model.panelState == .pasted })
+            #expect(await eventually { model.session.phase == .idle && model.panel.state == .pasted })
             await joiner.waitUntilSettled()
         }
         #expect(desk.pasted == ["Hello world", " Hello world"])
@@ -562,7 +562,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.relaunch()
         #expect(model.session.snapshot.text == "Hello world")
         #expect(model.takeRememberedSetupStep() == nil)
-        model.dismissPanel()
+        model.panel.dismiss()
         #expect(model.canRelaunch)
         model.relaunch()
         #expect(await eventually { starts == 1 })
@@ -573,7 +573,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: false)
         await startAndHear(model)
         await model.stopDictation()
-        #expect(!model.hasUnpastedText && model.canRelaunch)
+        #expect(!model.panel.hasUnpastedText && model.canRelaunch)
     }
 
     /// The new copy takes a moment to start; words spoken meanwhile would be lost with this one.
@@ -699,7 +699,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: inserter)
         await startAndHear(model)
         model.stopFromPanel()
-        #expect(await eventually { model.session.phase == .idle && model.panelState == .pasted })
+        #expect(await eventually { model.session.phase == .idle && model.panel.state == .pasted })
         #expect(inserter.texts == ["Hello world"])
     }
 
@@ -709,7 +709,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.stopFromPanel()
         try? await Task.sleep(for: .milliseconds(50))
         #expect(model.session.phase == .idle)
-        #expect(model.panelState == .hidden)
+        #expect(model.panel.state == .hidden)
         #expect(inserter.texts.isEmpty)
     }
 
@@ -755,9 +755,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await startAndHear(model)
         await model.stopDictation()
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .pasted)
-        #expect(model.hasPendingAutoHide)
-        #expect(await eventually { model.panelState == .hidden })
+        #expect(model.panel.state == .pasted)
+        #expect(model.panel.hasPendingAutoHide)
+        #expect(await eventually { model.panel.state == .hidden })
         #expect(panel.hides == 1)
     }
 
@@ -768,7 +768,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(spoken.isEmpty) // the microphone would hear it
         await model.stopDictation()
         #expect(spoken == ["Pasted"])
-        #expect(await eventually { model.panelState == .hidden })
+        #expect(await eventually { model.panel.state == .hidden })
         #expect(spoken == ["Pasted"]) // hiding says nothing
     }
 
@@ -776,11 +776,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
         await startAndHear(model)
         await model.stopDictation()
-        guard case .kept = model.panelState else {
-            Issue.record("expected .kept, got \(model.panelState)")
+        guard case .kept = model.panel.state else {
+            Issue.record("expected .kept, got \(model.panel.state)")
             return
         }
-        #expect(!model.hasPendingAutoHide)
+        #expect(!model.panel.hasPendingAutoHide)
         #expect(panel.shows.last == true) // interactive: Copy and Dismiss
         #expect(model.session.lastResult?.text == "Hello world")
     }
@@ -789,29 +789,29 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let withoutAccessibility = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: false)
         await startAndHear(withoutAccessibility)
         await withoutAccessibility.stopDictation()
-        guard case .kept(let message) = withoutAccessibility.panelState else {
-            Issue.record("expected .kept, got \(withoutAccessibility.panelState)")
+        guard case .kept(let message) = withoutAccessibility.panel.state else {
+            Issue.record("expected .kept, got \(withoutAccessibility.panel.state)")
             return
         }
         #expect(message == "Copied. Press ⌘V to paste.")
-        #expect(withoutAccessibility.hasPendingAutoHide)
+        #expect(withoutAccessibility.panel.hasPendingAutoHide)
 
         let keysHeld = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: true)
         await startAndHear(keysHeld)
         await keysHeld.stopDictation()
-        #expect(keysHeld.panelState == .kept("Copied. Press ⌘V to paste. To paste automatically, release the hotkey sooner."))
+        #expect(keysHeld.panel.state == .kept("Copied. Press ⌘V to paste. To paste automatically, release the hotkey sooner."))
     }
 
     @Test func pipelineFailureWithTextKeepsIt() async {
         let model = makeModel(recognizer: ScriptedRecognizer(failsAfterEvents: true))
         model.startDictation()
         #expect(await eventually { model.session.phase == .idle })
-        guard case .kept(let message) = model.panelState else {
-            Issue.record("expected .kept, got \(model.panelState)")
+        guard case .kept(let message) = model.panel.state else {
+            Issue.record("expected .kept, got \(model.panel.state)")
             return
         }
         #expect(message == "Speech recognition stopped unexpectedly. Try again. Your text was not pasted.")
-        #expect(!model.hasPendingAutoHide)
+        #expect(!model.panel.hasPendingAutoHide)
         #expect(model.session.lastResult?.text == "Hello world") // the final rules pass runs on an unexpected end too
     }
 
@@ -819,11 +819,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(recognizer: ScriptedRecognizer(events: [], failsAfterEvents: true))
         model.startDictation()
         #expect(await eventually { model.session.phase == .idle })
-        guard case .notice = model.panelState else {
-            Issue.record("expected .notice, got \(model.panelState)")
+        guard case .notice = model.panel.state else {
+            Issue.record("expected .notice, got \(model.panel.state)")
             return
         }
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.hasPendingAutoHide)
     }
 
     @Test func microphoneChangeInsertsTheTextAndSaysWhy() async {
@@ -831,10 +831,10 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: inserter)
         await startAndHear(model)
         capture.interrupt(.inputChanged)
-        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(await eventually { model.session.phase == .idle && model.panel.state != .listening })
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .notice("The microphone changed, so dictation stopped. Your text was pasted."))
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.state == .notice("The microphone changed, so dictation stopped. Your text was pasted."))
+        #expect(model.panel.hasPendingAutoHide)
     }
 
     @Test func microphoneEndingTheDictationShowsFinishingFirst() async {
@@ -842,28 +842,28 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(inserter: FakeInserter(outcome: .pasted, gate: gate))
         await startAndHear(model)
         capture.interrupt(.inputChanged)
-        #expect(await eventually { model.panelState == .finishing })
+        #expect(await eventually { model.panel.state == .finishing })
         gate.open()
-        #expect(await eventually { model.panelState == .notice("The microphone changed, so dictation stopped. Your text was pasted.") })
+        #expect(await eventually { model.panel.state == .notice("The microphone changed, so dictation stopped. Your text was pasted.") })
     }
 
     @Test func microphoneLossWhileCopyOnlyKeepsTheTextWithTheReason() async {
         let model = makeModel(inserter: FakeInserter(outcome: .copiedOnly), accessibility: true)
         await startAndHear(model)
         capture.interrupt(.inputLost)
-        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(await eventually { model.session.phase == .idle && model.panel.state != .listening })
         // The hotkey may still be held in hold-to-talk mode: no advice to release it sooner.
-        #expect(model.panelState == .kept("The microphone was disconnected, so dictation stopped. Copied. Press ⌘V to paste."))
+        #expect(model.panel.state == .kept("The microphone was disconnected, so dictation stopped. Copied. Press ⌘V to paste."))
     }
 
     @Test func microphoneLossWithSecureInputKeepsTheText() async {
         let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput))
         await startAndHear(model)
         capture.interrupt(.inputLost)
-        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
-        #expect(model.panelState == .kept(
+        #expect(await eventually { model.session.phase == .idle && model.panel.state != .listening })
+        #expect(model.panel.state == .kept(
             "The microphone was disconnected, so dictation stopped. Not pasted: a password field is active."))
-        #expect(!model.hasPendingAutoHide)
+        #expect(!model.panel.hasPendingAutoHide)
     }
 
     @Test func microphoneLossWithoutTextShowsTheReason() async {
@@ -871,9 +871,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(recognizer: ScriptedRecognizer(events: []), inserter: inserter)
         model.startDictation()
         capture.interrupt(.inputLost)
-        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(await eventually { model.session.phase == .idle && model.panel.state != .listening })
         #expect(inserter.texts.isEmpty)
-        #expect(model.panelState == .notice("The microphone was disconnected, so dictation stopped."))
+        #expect(model.panel.state == .notice("The microphone was disconnected, so dictation stopped."))
     }
 
     @Test func aKnownMicrophoneGrantIsReReadOnlyOnceListening() async {
@@ -903,9 +903,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         // (whatever was heard came after access ended), and says why.
         probe.microphone = .denied
         model.startDictation()
-        #expect(await eventually { model.session.phase == .idle && model.panelState != .listening })
+        #expect(await eventually { model.session.phase == .idle && model.panel.state != .listening })
         #expect(inserter.texts == ["Hello world"])
-        #expect(model.panelState == .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."))
+        #expect(model.panel.state == .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."))
     }
 
     /// A dictation must not start only to find the microphone off, with text waiting in the panel.
@@ -916,18 +916,18 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             permissions: Permissions(probe: { .init(microphone: microphone, accessibility: true) }))
         await startAndHear(model)
         await model.stopDictation()
-        #expect(model.hasUnpastedText)
+        #expect(model.panel.hasUnpastedText)
         microphone = .denied
         model.startDictation()
         #expect(model.session.phase == .idle)
         #expect(model.session.snapshot.text == "Hello world")
-        #expect(model.panelState == .kept(
+        #expect(model.panel.state == .kept(
             "Couldn't start: Microphone access is off. Your earlier text is still here."))
         #expect(setupWindow.isVisible)
         // With access back, the next dictation starts as usual.
         microphone = .granted
         await startAndHear(model)
-        #expect(model.panelState == .listening)
+        #expect(model.panel.state == .listening)
         await model.stopDictation()
     }
 
@@ -944,23 +944,23 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.hotkey.mode = .toggle
         model.startDictation()
         #expect(await eventually { model.session.phase == .idle })
-        #expect(model.unpastedText == "Hello world")
+        #expect(model.panel.unpastedText == "Hello world")
         fails = false
         model.hotkey.pressed()
         model.hotkey.released()
-        #expect(model.panelState == .listening)
-        #expect(model.panelSnapshot.isEmpty) // the new dictation has the panel to itself
+        #expect(model.panel.state == .listening)
+        #expect(model.panel.snapshot.isEmpty) // the new dictation has the panel to itself
         await model.stopDictation()
-        #expect(model.panelState == .nothingHeard)
-        #expect(await eventually { model.panelState == .kept(AppModel.earlierTextMessage) })
-        #expect(model.panelSnapshot.text == "Hello world")
+        #expect(model.panel.state == .nothingHeard)
+        #expect(await eventually { model.panel.state == .kept(PanelModel.earlierTextMessage) })
+        #expect(model.panel.snapshot.text == "Hello world")
         #expect(model.panelContent?.showsCopy == true && model.panelContent?.showsTranscript == true)
-        #expect(!model.hasPendingAutoHide)
+        #expect(!model.panel.hasPendingAutoHide)
         #expect(panel.shows.last == true)
         #expect(model.canCopyLastDictation) // a dictation without words doesn't replace it either
-        model.copyLastText()
+        model.panel.copyText()
         #expect(copied == ["Hello world"])
-        #expect(model.panelState == .hidden && !model.hasUnpastedText)
+        #expect(model.panel.state == .hidden && !model.panel.hasUnpastedText)
     }
 
     @Test func aPastedDictationLeavesTheEarlierTextWaiting() async {
@@ -971,11 +971,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         inserter.outcome = .pasted
         await startAndHear(model)
         await model.stopDictation()
-        #expect(model.panelState == .pasted)
-        #expect(model.hasUnpastedText && !model.canRelaunch)
-        #expect(await eventually { model.panelState == .kept(AppModel.earlierTextMessage) })
-        model.dismissPanel()
-        #expect(model.panelState == .hidden && !model.hasUnpastedText)
+        #expect(model.panel.state == .pasted)
+        #expect(model.panel.hasUnpastedText && !model.canRelaunch)
+        #expect(await eventually { model.panel.state == .kept(PanelModel.earlierTextMessage) })
+        model.panel.dismiss()
+        #expect(model.panel.state == .hidden && !model.panel.hasUnpastedText)
     }
 
     @Test func dismissingCopiedTextShowsTheEarlierTextAgain() async {
@@ -986,9 +986,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         inserter.outcome = .copiedOnly
         await startAndHear(model)
         await model.stopDictation()
-        #expect(model.hasPendingAutoHide) // the copied text, which hides by itself
-        model.dismissPanel()
-        #expect(model.panelState == .kept(AppModel.earlierTextMessage))
+        #expect(model.panel.hasPendingAutoHide) // the copied text, which hides by itself
+        model.panel.dismiss()
+        #expect(model.panel.state == .kept(PanelModel.earlierTextMessage))
     }
 
     @Test func twoUnpastedTextsAreKeptTogether() async {
@@ -998,8 +998,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             await startAndHear(model)
             await model.stopDictation()
         }
-        #expect(model.panelSnapshot.text == "Hello world\n\nHello world")
-        model.copyLastText()
+        #expect(model.panel.snapshot.text == "Hello world\n\nHello world")
+        model.panel.copyText()
         #expect(copied == ["Hello world\n\nHello world"])
     }
 
@@ -1018,7 +1018,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         gate.open()
         await stop.value
         #expect(model.quitWarning == .unpastedText)
-        model.dismissPanel()
+        model.panel.dismiss()
         #expect(model.quitWarning == nil)
         inserter.outcome = .pasted
         await startAndHear(model)
@@ -1068,11 +1068,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(await eventually { !inserter.texts.isEmpty })
         #expect(model.session.phase == .finishing)
         model.startDictation()
-        #expect(model.panelState == .notice("Finishing the previous dictation…"))
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.state == .notice("Finishing the previous dictation…"))
+        #expect(model.panel.hasPendingAutoHide)
         gate.open()
         await stop.value
-        #expect(model.panelState == .pasted)
+        #expect(model.panel.state == .pasted)
         #expect(model.session.phase == .idle)
     }
 
@@ -1082,11 +1082,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await startAndHear(model)
         await model.stopDictation()
         #expect(model.session.phase == .draining)
-        #expect(model.panelState == .pasted)
+        #expect(model.panel.state == .pasted)
         model.hotkey.pressed()
         model.hotkey.released()
-        #expect(model.panelState == .notice("Finishing the previous dictation…"))
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.state == .notice("Finishing the previous dictation…"))
+        #expect(model.panel.hasPendingAutoHide)
         gate.open()
         #expect(await eventually { model.session.phase == .idle })
     }
@@ -1100,7 +1100,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await startAndHear(model)
         await model.stopDictation()
         #expect(model.session.phase == .draining)
-        let kept = model.panelState
+        let kept = model.panel.state
         guard case .kept = kept else {
             Issue.record("expected .kept, got \(kept)")
             gate.open()
@@ -1108,17 +1108,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         }
         model.hotkey.pressed()
         model.hotkey.released()
-        #expect(model.panelState == kept)
-        #expect(!model.hasPendingAutoHide)
+        #expect(model.panel.state == kept)
+        #expect(!model.panel.hasPendingAutoHide)
         gate.open()
         #expect(await eventually { model.session.phase == .idle })
-        #expect(model.panelState == kept)
+        #expect(model.panel.state == kept)
     }
 
     // MARK: A dictation that fails to start
 
     private static let noMicrophone = "No microphone found. Connect one and try again."
-    private static let keptAfterNoMicrophone = AppModel.PanelState.kept(
+    private static let keptAfterNoMicrophone = PanelModel.State.kept(
         "Couldn't start: \(noMicrophone) Your earlier text is still here.")
 
     @Test func aFailedStartKeepsBlockedText() async {
@@ -1128,11 +1128,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         capture.failStarts()
         model.startDictation()
-        #expect(model.panelState == Self.keptAfterNoMicrophone)
-        #expect(!model.hasPendingAutoHide)
+        #expect(model.panel.state == Self.keptAfterNoMicrophone)
+        #expect(!model.panel.hasPendingAutoHide)
         #expect(panel.shows.last == true) // still Copy and Dismiss
         model.startDictation() // the reason does not pile up
-        #expect(model.panelState == Self.keptAfterNoMicrophone)
+        #expect(model.panel.state == Self.keptAfterNoMicrophone)
         #expect(model.session.snapshot.text == "Hello world")
     }
 
@@ -1142,8 +1142,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(await eventually { model.session.phase == .idle })
         capture.failStarts()
         model.startDictation()
-        #expect(model.panelState == Self.keptAfterNoMicrophone)
-        #expect(!model.hasPendingAutoHide)
+        #expect(model.panel.state == Self.keptAfterNoMicrophone)
+        #expect(!model.panel.hasPendingAutoHide)
         #expect(model.session.snapshot.text == "Hello world")
     }
 
@@ -1155,9 +1155,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         available = false
         model.startDictation()
-        #expect(model.panelState == .kept(
+        #expect(model.panel.state == .kept(
             "Couldn't start: Still loading. Try again in a few seconds. Your earlier text is still here."))
-        #expect(!model.hasPendingAutoHide)
+        #expect(!model.panel.hasPendingAutoHide)
     }
 
     @Test func copyAfterAFailedStartStillCopiesTheText() async {
@@ -1167,35 +1167,35 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         capture.failStarts()
         model.startDictation()
-        model.copyLastText()
+        model.panel.copyText()
         #expect(copied == ["Hello world"])
-        #expect(model.panelState == .hidden)
+        #expect(model.panel.state == .hidden)
     }
 
     @Test func aFailedStartWithoutKeptTextShowsTheReason() {
         capture.failStarts()
         let model = makeModel()
         model.startDictation()
-        #expect(model.panelState == .notice(Self.noMicrophone))
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.state == .notice(Self.noMicrophone))
+        #expect(model.panel.hasPendingAutoHide)
     }
 
     @Test func stillLoadingStaysForFourSeconds() {
         let model = makeModel(hasRecognizer: { false })
         model.startDictation()
-        #expect(model.panelState == .notice("Still loading. Try again in a few seconds."))
-        #expect(model.autoHideDelay == .seconds(4))
-        #expect(model.hasPendingAutoHide)
+        #expect(model.panel.state == .notice("Still loading. Try again in a few seconds."))
+        #expect(model.panel.autoHideDelay == .seconds(4))
+        #expect(model.panel.hasPendingAutoHide)
     }
 
     @Test func startingAgainWhilePastedKeepsThePanel() async throws {
         let model = makeModel()
         await startAndHear(model)
         await model.stopDictation()
-        #expect(model.panelState == .pasted)
+        #expect(model.panel.state == .pasted)
         model.startDictation()
         try await Task.sleep(for: .milliseconds(1000))
-        #expect(model.panelState == .listening)
+        #expect(model.panel.state == .listening)
         #expect(panel.hides == 0)
         await model.stopDictation()
     }
@@ -1394,7 +1394,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         model.toggleFromMenu() // the menu's Start Dictation
         #expect(!model.hotkey.isRecording)
         #expect(!isFree(shortcut)) // the hotkey works again, so it can stop this dictation
-        #expect(model.panelState == .listening)
+        #expect(model.panel.state == .listening)
         await model.stopDictation()
     }
 
@@ -1583,10 +1583,10 @@ extension AppModelTests {
         #expect(!model.canCopyLastDictation)
         model.copyLastDictation()
         #expect(copied.isEmpty)
-        #expect(model.panelState == .kept(
+        #expect(model.panel.state == .kept(
             "Speech recognition stopped unexpectedly. Try again. Not pasted: a password field is active."))
-        #expect(model.hasUnpastedText) // the panel still offers it, until it is dismissed
-        model.copyLastText()
+        #expect(model.panel.hasUnpastedText) // the panel still offers it, until it is dismissed
+        model.panel.copyText()
         #expect(copied == ["Hello world"])
         #expect(inserter.texts.isEmpty)
     }

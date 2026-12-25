@@ -47,7 +47,7 @@ struct RenderTests {
             .init(text: "and then decide", style: .tentative),
         ])
         let hint = "Release to paste"
-        let states: [(String, AppModel.PanelState, TranscriptSnapshot, String)] = [
+        let states: [(String, PanelModel.State, TranscriptSnapshot, String)] = [
             ("1-starting", .listening, .empty, hint), ("2-speaking", .listening, text, hint),
             ("3-finishing", .finishing, text, hint), ("4-pasted", .pasted, text, hint),
             ("5-nothing", .nothingHeard, .empty, hint),
@@ -70,7 +70,7 @@ struct RenderTests {
             .init(text: "Let's move the review to Thursday,", style: .confirmed),
             .init(text: "and send the notes to", style: .tentative),
         ])
-        let states: [(String, AppModel.PanelState, TranscriptSnapshot)] = [
+        let states: [(String, PanelModel.State, TranscriptSnapshot)] = [
             ("listening", .listening, .empty), ("speaking", .listening, text), ("pasted", .pasted, text),
         ]
         for (name, state, snapshot) in states {

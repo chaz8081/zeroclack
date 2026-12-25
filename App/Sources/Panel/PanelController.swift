@@ -30,7 +30,7 @@ final class DictationPanel: NSPanel {
     }
 }
 
-/// What `AppModel` needs from the panel; faked in tests.
+/// What `PanelModel` needs from the panel's window; faked in tests.
 @MainActor
 protocol DictationPanelPresenting: AnyObject {
     func show(interactive: Bool)

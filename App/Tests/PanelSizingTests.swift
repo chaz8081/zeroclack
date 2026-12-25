@@ -43,11 +43,11 @@ private struct ScreenView: View {
             panel.close()
         }
 
-        let listening = AppModel.PanelState.listening
+        let listening = PanelModel.State.listening
         func words(_ lines: Int) -> String {
             String(repeating: "We should look at the numbers again before the meeting. ", count: lines)
         }
-        var changes: [(String, AppModel.PanelState, String)] = [("listening", listening, "")]
+        var changes: [(String, PanelModel.State, String)] = [("listening", listening, "")]
         changes += (1...9).map { ("\($0) sentences", listening, words($0)) }
         changes += [
             ("finishing", .finishing, words(9)), ("pasted", .pasted, words(9)),

@@ -307,7 +307,7 @@ private struct LinesView: View {
 
     /// The spinner is taller than a line of text: it must not make the pill taller.
     @Test func everyPillIsTheSameHeight() throws {
-        for state in [AppModel.PanelState.listening, .finishing, .pasted, .nothingHeard] {
+        for state in [PanelModel.State.listening, .finishing, .pasted, .nothingHeard] {
             let content = try #require(PanelContent(
                 state: state, hasText: false, stopHint: "", accuracyNote: nil))
             let host = NSHostingController(rootView: PanelBody(content: content, snapshot: .empty))

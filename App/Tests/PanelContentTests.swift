@@ -5,7 +5,7 @@ import ZclackCore
 @testable import Zclack
 
 @Suite struct PanelContentTests {
-    private func content(_ state: AppModel.PanelState, hasText: Bool = false, note: String? = nil) -> PanelContent? {
+    private func content(_ state: PanelModel.State, hasText: Bool = false, note: String? = nil) -> PanelContent? {
         PanelContent(state: state, hasText: hasText, stopHint: "Release to paste", accuracyNote: note)
     }
 
@@ -33,7 +33,7 @@ import ZclackCore
 
     @Test func shortStatesArePillsWithoutText() throws {
         for (state, symbol, message) in [
-            (AppModel.PanelState.finishing, PanelContent.Symbol.spinner, "Finishing"),
+            (PanelModel.State.finishing, PanelContent.Symbol.spinner, "Finishing"),
             (.pasted, .checkmark, "Pasted"),
             (.nothingHeard, .none, "Didn't catch that"),
         ] {
@@ -123,9 +123,9 @@ import ZclackCore
     }
 
     @Test func voiceOverHearsOutcomesButNotListening() {
-        #expect(AppModel.PanelState.listening.announcement == nil)
-        #expect(AppModel.PanelState.finishing.announcement == nil)
-        #expect(AppModel.PanelState.pasted.announcement == "Pasted")
-        #expect(AppModel.PanelState.notice("Oops.").announcement == "Oops.")
+        #expect(PanelModel.State.listening.announcement == nil)
+        #expect(PanelModel.State.finishing.announcement == nil)
+        #expect(PanelModel.State.pasted.announcement == "Pasted")
+        #expect(PanelModel.State.notice("Oops.").announcement == "Oops.")
     }
 }
