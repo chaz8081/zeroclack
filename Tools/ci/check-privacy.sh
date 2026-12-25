@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Verifies zclack's privacy guarantees on a built app (see PRIVACY.md, ADR-008).
 # Usage: check-privacy.sh [path/to/Zclack.app]   (builds Release if no path is given)
+# The checks of the app itself are Tools/verify-app.sh, which also runs without the repository.
+# This script adds the ones that need the source code and the build.
 # The link-input checks read the generated Zclack.xcodeproj and the Release build in
 # build/DerivedData.noindex, so a source build (Tools/ci/build-app.sh) must exist even when a path
 # is given. Test overrides: ZCLACK_PBXPROJ (project.pbxproj), ZCLACK_LINKFILELIST (one
-# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_MODELS_MANIFEST (models.sha256),
+# Zclack.LinkFileList), ZCLACK_APP_SOURCES (directory holding the App/Sources files), ZCLACK_PACKAGES
+# (directory holding the package folders, for the key-watching check), ZCLACK_MODELS_MANIFEST (models.sha256),
 # ZCLACK_MODELS_IDENTITIES (models.json),
 # ZCLACK_CLOUD_SCAN_ROOTS (space-separated source directories scanned for Private Cloud Compute;
 # each must exist and be readable).
@@ -19,111 +22,24 @@ fatal() { echo "FAIL  $1"; exit 1; }
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
-# The executable is whatever Info.plist names, not an assumed file name.
-[[ -d "$APP" ]] || fatal "app bundle not found: $APP"
-INFO="$APP/Contents/Info.plist"
-[[ -f "$INFO" ]] || fatal "Info.plist missing: $INFO"
-EXE_NAME="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$INFO")" \
-  || fatal "cannot read CFBundleExecutable from $INFO"
-[[ -n "$EXE_NAME" && "$EXE_NAME" != */* ]] || fatal "invalid CFBundleExecutable: '$EXE_NAME'"
+# The app itself: signature, hardened runtime, entitlements, no other code, only system libraries,
+# no Private Cloud Compute, no key-watching APIs, and bundled models that match both the list
+# inside the app and Tools/models/models.sha256 (spec §3.6).
+MODELS_MANIFEST="${ZCLACK_MODELS_MANIFEST:-$ROOT/Tools/models/models.sha256}"
+rc=0
+ZCLACK_VERIFY_PART=1 "$ROOT/Tools/verify-app.sh" "$APP" "${MODELS_MANIFEST#"$PWD"/}" || rc=$?
+case $rc in
+  0) ;;
+  1) FAIL=1 ;;
+  *) exit 1 ;;  # the app could not be inspected, and verify-app.sh has said why
+esac
+
+# No WhisperKit symbols, in any architecture. verify-app.sh has read the executable already.
+EXE_NAME="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist")"
 BIN="$APP/Contents/MacOS/$EXE_NAME"
-[[ -f "$BIN" ]] || fatal "executable missing: $BIN (CFBundleExecutable=$EXE_NAME)"
 ARCHS="$(xcrun lipo -archs "$BIN")" || fatal "cannot read architectures of $BIN"
 [[ -n "$ARCHS" ]] || fatal "no architectures found in $BIN"
-
-# The signature must be intact, so what is inspected below is what macOS enforces.
-if codesign --verify --strict "$APP" 2>"$WORK/verify.err"; then pass "code signature valid"
-else cat "$WORK/verify.err"; fail "code signature invalid"; fi
-
-# Entitlements are an allowlist: exactly these keys, each true. Any other key fails,
-# including network.client/server, temporary exceptions, get-task-allow, read-write file access
-# and security-scoped bookmarks. user-selected.read-only lets zclack read the one folder the user
-# picks in Settings › Dictation › Advanced › Import Model… (ADR-016); it grants no network or write access.
-ALLOWED_ENTITLEMENTS="com.apple.security.app-sandbox com.apple.security.device.audio-input com.apple.security.files.user-selected.read-only"
 for arch in $ARCHS; do
-  ENT="$WORK/entitlements-$arch.plist"
-  if ! codesign -d --arch "$arch" --entitlements - --xml "$APP" >"$ENT" 2>"$WORK/codesign.err"; then
-    cat "$WORK/codesign.err"; fail "cannot read entitlements of $APP ($arch)"; continue
-  fi
-  # shellcheck disable=SC2086  # word-split the allowlist into arguments
-  python3 -I - "$ENT" "$arch" $ALLOWED_ENTITLEMENTS <<'PY' || FAIL=1
-import plistlib, sys
-path, arch, allowed = sys.argv[1], sys.argv[2], sys.argv[3:]
-data = open(path, "rb").read()
-if not data.strip():
-    print(f"FAIL  no entitlements found ({arch})"); sys.exit(1)
-try:
-    ents = plistlib.loads(data)
-except Exception as e:
-    print(f"FAIL  cannot parse entitlements ({arch}): {e}"); sys.exit(1)
-if not isinstance(ents, dict):
-    print(f"FAIL  entitlements are not a dictionary ({arch})"); sys.exit(1)
-ok = True
-for key in allowed:
-    if ents.get(key) is True:
-        print(f"PASS  {key} = true ({arch})")
-    else:
-        print(f"FAIL  {key} must be true, found {ents.get(key)!r} ({arch})"); ok = False
-extra = sorted(set(ents) - set(allowed))
-for key in extra:
-    print(f"FAIL  entitlement not allowed: {key} = {ents[key]!r} ({arch})"); ok = False
-if not extra:
-    print(f"PASS  no other entitlements ({arch})")
-sys.exit(0 if ok else 1)
-PY
-
-  # Hardened runtime: the CodeDirectory flags must include "runtime".
-  if ! codesign -dv --arch "$arch" "$APP" >"$WORK/cd.txt" 2>&1; then
-    cat "$WORK/cd.txt"; fail "cannot read code directory of $APP ($arch)"; continue
-  fi
-  FLAGS="$(sed -nE 's/^CodeDirectory .*flags=[^(]*\(([^)]*)\).*/\1/p' "$WORK/cd.txt")"
-  if [[ ",$FLAGS," == *",runtime,"* ]]; then pass "hardened runtime enabled ($arch)"
-  else fail "hardened runtime not enabled ($arch; flags: ${FLAGS:-none})"; fi
-done
-
-# Nested code: the main executable must be the only Mach-O or executable file in the
-# bundle, and no Frameworks, PlugIns, XPCServices, Helpers or LoginItems may exist.
-python3 -I - "$APP" "$BIN" <<'PY' || FAIL=1
-import os, stat, sys
-app, main = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
-MAGICS = {bytes.fromhex(m) for m in
-          ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
-found = []
-for sub in ("Frameworks", "SharedFrameworks", "PlugIns", "XPCServices", "Helpers", "Extensions",
-            "Library/LoginItems", "Library/LaunchServices", "Library/SystemExtensions"):
-    if os.path.lexists(os.path.join(app, "Contents", sub)):
-        found.append(f"Contents/{sub} exists")
-for dirpath, dirnames, filenames in os.walk(app):
-    for name in filenames + [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]:
-        path = os.path.join(dirpath, name)
-        rel = os.path.relpath(path, app)
-        if os.path.islink(path):
-            found.append(f"symlink {rel} -> {os.readlink(path)}")
-            continue
-        if os.path.realpath(path) == main:
-            continue
-        with open(path, "rb") as f:
-            magic = f.read(4)
-        if magic in MAGICS:
-            found.append(f"Mach-O {rel}")
-        elif os.stat(path).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
-            found.append(f"executable file {rel}")
-for item in found:
-    print(f"FAIL  nested code: {item}")
-if not found:
-    print(f"PASS  no nested code (only {os.path.relpath(main, app)})")
-sys.exit(1 if found else 0)
-PY
-
-# Binary checks run on every architecture slice of the executable.
-for arch in $ARCHS; do
-  if ! xcrun otool -arch "$arch" -L "$BIN" >"$WORK/otool.txt"; then
-    fail "otool failed on $BIN ($arch)"; continue
-  fi
-  # Header lines ("<path>:" or "<path> (architecture x):") end in ':'; dependency lines do not.
-  BAD_LIBS="$(awk '!/:$/ && $1 !~ /^(\/System\/Library\/|\/usr\/lib\/)/ {print $1}' "$WORK/otool.txt")"
-  [[ -z "$BAD_LIBS" ]] && pass "links only system libraries ($arch)" || fail "non-system libraries linked ($arch): $BAD_LIBS"
-
   if ! xcrun nm -arch "$arch" "$BIN" >"$WORK/nm.txt"; then
     fail "nm failed on $BIN ($arch)"; continue
   fi
@@ -206,52 +122,7 @@ case $rc in
   1) pass "no source references Private Cloud Compute" ;;
   *) fail "cannot scan sources for Private Cloud Compute (grep exit $rc; roots: ${CLOUD_SCAN_ROOTS[*]})" ;;
 esac
-# nm's output goes to a file, never into `grep -q` through a pipe: under pipefail, grep -q exits
-# at the first match, nm dies of SIGPIPE writing the rest, and the pipeline reads as "no match".
-CLOUD_FAIL=0
-for arch in $ARCHS; do
-  if ! xcrun nm -arch "$arch" -u "$BIN" >"$WORK/nm-undefined-$arch.txt"; then
-    fail "nm -u failed on $BIN ($arch)"; CLOUD_FAIL=1; continue
-  fi
-  rc=0; grep -q "PrivateCloudCompute" "$WORK/nm-undefined-$arch.txt" || rc=$?
-  case $rc in
-    0) fail "executable references Private Cloud Compute ($arch)"; CLOUD_FAIL=1 ;;
-    1) ;;
-    *) fail "cannot read nm -u output for $BIN ($arch)"; CLOUD_FAIL=1 ;;
-  esac
-done
-# String references too (type names, selectors, dlsym names), in every slice.
-rc=0; grep -aq "PrivateCloudCompute" "$BIN" || rc=$?
-case $rc in
-  0) fail "executable contains the string PrivateCloudCompute"; CLOUD_FAIL=1 ;;
-  1) ;;
-  *) fail "cannot read $BIN to scan for Private Cloud Compute"; CLOUD_FAIL=1 ;;
-esac
-[[ $CLOUD_FAIL == 0 ]] && pass "executable does not reference Private Cloud Compute"
-
-# Bundled models: exactly the files in Tools/models/models.sha256, each with its recorded hash
-# (spec §3.6). Model files are data; the nested-code check above already rejects executables.
-MODELS_MANIFEST="${ZCLACK_MODELS_MANIFEST:-$ROOT/Tools/models/models.sha256}"
 RES="$APP/Contents/Resources"
-MANIFEST_SHOWN="${MODELS_MANIFEST#"$ROOT"/}"
-if [[ ! -s "$MODELS_MANIFEST" ]]; then
-  fail "model manifest missing or empty: $MODELS_MANIFEST"
-elif [[ ! -d "$RES/Models" ]]; then
-  fail "bundled models missing: Contents/Resources/Models"
-else
-  expected="$(awk '{print $2}' "$MODELS_MANIFEST" | LC_ALL=C sort)"
-  actual="$(cd "$RES" && find Models -type f | LC_ALL=C sort)"
-  if [[ "$expected" != "$actual" ]]; then
-    diff <(echo "$expected") <(echo "$actual") | sed 's/^/      /' || true
-    fail "bundled model files differ from the manifest"
-  elif (cd "$RES" && shasum -a 256 -c --quiet "$MODELS_MANIFEST") >"$WORK/models.err" 2>&1; then
-    pass "bundled models match ${MANIFEST_SHOWN} ($(echo "$expected" | wc -l | tr -d ' ') files)"
-  else
-    sed 's/^/      /' "$WORK/models.err"
-    fail "bundled model hash mismatch"
-  fi
-fi
-
 # Import manifest (ADR-016): the app checks imported models against Contents/Resources/models.sha256
 # and models.json, which must be the published Tools/models files byte for byte, so the app can
 # import only the models listed there.
@@ -323,20 +194,11 @@ if ok:
 sys.exit(0 if ok else 1)
 PY
 
-# Saved history never syncs (PRIVACY.md, ADR-015). In App/Sources, with comments and string
-# literals removed first (so text inside them proves nothing):
-# - every ModelConfiguration(...) / ModelConfiguration.init(...) / `: ModelConfiguration = .init(...)`
-#   passes cloudKitDatabase: .none;
-# - every ModelContainer(...), also one written as .init(for:), passes configurations: (the convenience initializers without it use
-#   a default configuration, which syncs when CloudKit is available), and any `.init(` inside its
-#   arguments passes cloudKitDatabase: .none too;
-# - no SwiftUI `.modelContainer(` modifier (it builds a default configuration);
-# - no CloudKit import (any attributes or import kind) and no CloudKit sync classes;
-# - if any source imports SwiftData, at least one ModelConfiguration exists.
-# Fails closed: an unreadable file, a missing root or no Swift files at all is a failure.
-python3 -I - "$APP_SOURCES" <<'PY' || FAIL=1
-import os, re, sys
-root = sys.argv[1]
+# The source checks below look at code only: swiftsrc.strip removes comments and string literals,
+# so text inside them neither breaks a rule nor satisfies one.
+cat >"$WORK/swiftsrc.py" <<'PY'
+import re
+
 STRING_START = re.compile(r'(#*)("""|")')
 # A regex literal: #/…/#, or /…/ on one line where an operand can start (not a division).
 EXTENDED_REGEX = re.compile(r"(#+)/(.*?)/\1", re.S)
@@ -390,7 +252,82 @@ def strip(text):
             continue
         out.append(text[i]); i += 1
     return "".join(out)
+PY
 
+# zclack hears its hotkey, not your typing (PRIVACY.md): nothing in the app's own source, or in
+# the package sources linked into it (one per product above), uses an API that can watch keys or
+# read other apps. Allowed, because none of them tells which key was typed elsewhere:
+#   RegisterEventHotKey              tells zclack only about its own shortcut
+#   CGEventSource.counterForEventType  how many keys and clicks, never which (ADR-019)
+#   CGEventSource.flagsState         which modifier keys are down, before pasting
+#   addLocalMonitorForEvents         only events sent to zclack, and only in the shortcut recorder
+#   AXIsProcessTrusted, CGPreflightPostEventAccess, CGRequestPostEventAccess
+#                                    ask about the permission to paste
+# Tools/verify-app.sh looks for the same APIs in the built app, which also covers the libraries.
+PACKAGES="${ZCLACK_PACKAGES:-$ROOT/Packages}"
+# shellcheck disable=SC2086  # word-split the allowlist into arguments
+python3 -I - "$WORK" "$APP_SOURCES" "$PACKAGES" $ALLOWED_PRODUCTS <<'PY' || FAIL=1
+import glob, os, re, sys
+sys.path.insert(0, sys.argv[1])
+from swiftsrc import strip
+app, packages, products = sys.argv[2], sys.argv[3], sys.argv[4:]
+
+# (what it is, pattern, files under App/Sources where it is allowed). Add a rule as a new row.
+RULES = [
+    ("key-watching API", r"\b(?:CGEventTapCreate\w*|tapCreate\w*|addGlobalMonitor\w*|IOHID\w*"
+     r"|CG(?:Request|Preflight)ListenEventAccess|CGEventSource(?:Key|Button)State"
+     r"|CGEventSource\s*\.\s*(?:keyState|buttonState)|GetKeys|GetEventMonitorTarget"
+     r"|import\s+IOKit\.hid)\b", ()),
+    ("API that reads other apps", r"\b(?:AXObserver\w*|AXUIElement\w*|CGWindowList\w*"
+     r"|CGDisplayStream\w*|CGDisplayCreateImage\w*|ScreenCaptureKit|SCStream\w*|SCShareableContent"
+     r"|SCScreenshotManager|ScriptingBridge|SBApplication|NSAppleScript|NSUserAppleScriptTask)\b", ()),
+    ("local event monitor outside Settings/ShortcutRecorder.swift", r"\baddLocalMonitorForEvents\b",
+     ("Settings/ShortcutRecorder.swift",)),
+]
+roots = [(app, True)]
+for product in products:
+    found = glob.glob(os.path.join(glob.escape(packages), "*", "Sources", product))
+    roots += [(path, False) for path in found] or [(os.path.join(packages, "*", "Sources", product), False)]
+ok, files = True, 0
+for root, is_app in roots:
+    paths = sorted(os.path.join(d, n) for d, _, names in os.walk(root) for n in names if n.endswith(".swift"))
+    if not paths:
+        print(f"FAIL  key-watching check: no Swift sources under {root}"); ok = False
+    for path in paths:
+        rel = os.path.relpath(path, app if is_app else packages)
+        try:
+            text = strip(open(path, encoding="utf-8").read())
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"FAIL  key-watching check cannot read {rel}: {e}"); ok = False
+            continue
+        files += 1
+        for what, pattern, allowed in RULES:
+            if is_app and rel in allowed:
+                continue
+            for m in re.finditer(pattern, text):
+                number = text.count("\n", 0, m.start()) + 1
+                print(f"FAIL  {what}: {rel}:{number}: {' '.join(m.group(0).split())}"); ok = False
+if ok:
+    print(f"PASS  no source watches keys or reads other apps ({files} files)")
+sys.exit(0 if ok else 1)
+PY
+
+# Saved history never syncs (PRIVACY.md, ADR-015). In App/Sources, with comments and string
+# literals removed first (so text inside them proves nothing):
+# - every ModelConfiguration(...) / ModelConfiguration.init(...) / `: ModelConfiguration = .init(...)`
+#   passes cloudKitDatabase: .none;
+# - every ModelContainer(...), also one written as .init(for:), passes configurations: (the convenience initializers without it use
+#   a default configuration, which syncs when CloudKit is available), and any `.init(` inside its
+#   arguments passes cloudKitDatabase: .none too;
+# - no SwiftUI `.modelContainer(` modifier (it builds a default configuration);
+# - no CloudKit import (any attributes or import kind) and no CloudKit sync classes;
+# - if any source imports SwiftData, at least one ModelConfiguration exists.
+# Fails closed: an unreadable file, a missing root or no Swift files at all is a failure.
+python3 -I - "$WORK" "$APP_SOURCES" <<'PY' || FAIL=1
+import os, re, sys
+sys.path.insert(0, sys.argv[1])
+from swiftsrc import strip
+root = sys.argv[2]
 def args(text, start):
     """The text between the "(" just before `start` and its matching ")"."""
     depth, i = 1, start
