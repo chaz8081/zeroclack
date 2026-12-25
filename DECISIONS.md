@@ -481,7 +481,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-024: No words nobody said, and no lost sentences
 - **Date:** 2026-12-24
-- **Status:** Proposed (the owner asked for the three repairs; accepted when merged)
+- **Status:** Accepted (owner asked for the three repairs and for the merge, 2026-12-24)
 - **Context:** A review found three ways the pasted text could differ from what was said, all reproduced with recordings (`docs/records/evaluations/2026-12-24-invented-and-lost-words.md`):
   - **Invented words.** Speech without a pause is cut after 20 s, at the quietest place. When the speaker stopped soon after, the short rest was mostly silence, and Parakeet wrote "Yeah." or "Oh." for it.
   - **Lost sentences.** When pass 2 hears speech again with what followed (ADR-020), Parakeet now and then leaves out a phrase, and the shorter text replaced the longer one. The coverage of the new text also removed Apple's copy.
