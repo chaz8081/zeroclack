@@ -14,7 +14,7 @@ zclack turns your speech into text on your Mac. Privacy is the point of the app,
 - **Models stay local.** The zclack app never fetches models. The Parakeet speech model and the Silero voice-activity model ship inside the app, and the project's privacy check confirms the bundled files match a published list of fingerprints (`Tools/models/models.sha256`).
 - **Models you import are checked, and only read from the folder you choose.** Settings → Dictation → Advanced → **Import Model…** lets you pick a model folder. zclack can read that folder (only that folder, and only while it imports it: macOS grants this when you choose it, and zclack gives it back when the import ends), copies it into zclack's own storage on this Mac (`~/Library/Containers/dev.zclack.app/Data/Library/Application Support/Models`), and uses the copy only if every file matches the fingerprints shipped inside the app, the same list as `Tools/models/models.sha256`. A folder with an unknown, missing or different file is refused and nothing is kept. zclack can import only the models it already ships (Parakeet TDT 0.6B v3 and Silero VAD); nothing is downloaded, and zclack never changes or deletes the folder you chose. **Remove** in Settings deletes zclack's copy.
 - **Apple's speech model is downloaded by macOS, and only if you agree.** zclack uses Apple's on-device speech recognizer. If macOS doesn't have the English model yet, zclack's setup window says so, and nothing is downloaded until you click **Download**. macOS (not zclack) then downloads it from Apple once and keeps it for zclack's use. After that, everything works offline.
-- **History is off by default.** zclack saves your dictations only if you turn on **Save history** in Settings → Privacy, and their audio only if you also turn on **Also save audio**. History stays on this Mac, is excluded from backups, never syncs, and you can delete one entry or everything at any time. See [History](#history-off-by-default) below.
+- **History is off by default.** zclack saves your dictations only if you turn on **Save history** in Settings → Privacy, and their audio only if you also turn on **Also save audio**. Recordings are deleted after 30 days unless you keep them. History stays on this Mac, is excluded from backups, never syncs, and you can delete one entry or everything at any time. See [History](#history-off-by-default) below.
 
 ## What zclack does while you dictate
 
@@ -45,7 +45,17 @@ History is off until you turn on **Save history** in Settings → Privacy.
 
 zclack does not save which app or window you dictated into. Text that macOS blocked because a password field was active is never saved.
 
-**Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history.
+**Audio** is saved only if **Also save audio** is on as well. It can only be turned on while history is on, and turning history off turns it off. zclack keeps a copy of the same audio it is already transcribing; it never records more, longer, or at other times. Each recording is a WAV file (16 kHz, mono) next to the history. Only the first 10 minutes of a dictation's audio are kept; the text is complete, and History says when a recording was cut.
+
+**How long:**
+
+- **Text** stays until you delete it.
+- **Recordings** are deleted 30 days after the dictation, while **Delete recordings after 30 days** is on in Settings → Privacy. It is on by default. Only the audio goes, never the text.
+- **Keep Recording** on an entry in History keeps that recording until you delete it. History shows until when each recording is kept.
+- Recordings made while the switch is off, and recordings saved by an earlier version of zclack, never expire by themselves. Changing the switch affects only recordings made afterwards.
+- zclack removes expired recordings when it reads history and when it saves a dictation, so a file can stay somewhat past its date if zclack is not running or not used. The date comes from your Mac's clock: if the clock is set far ahead, recordings are deleted early.
+
+When a new version of zclack changes the history database, it changes a copy first and replaces the old database only when the copy is complete. The copy is inside the history folder and is removed afterwards.
 
 **Where:** one folder in zclack's own sandbox container, `~/Library/Containers/dev.zclack.app/Data/Library/Application Support/History.noindex`. It holds the history database files (`History.store`, Apple's SwiftData, with its `History.store-wal` and `History.store-shm` companions) and an `Audio` folder. Besides your entries, the database keeps SwiftData's own change-tracking records: which entries were added, changed or deleted, and when, but not their text.
 

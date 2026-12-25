@@ -34,6 +34,7 @@ The status is the one each entry records. The entry has the details.
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
 | [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
 | [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
+| [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
 
 ---
 
@@ -550,3 +551,22 @@ The status is the one each entry records. The entry has the details.
   - A run that never started still has to be restarted by hand. Once the check is required, it holds up the merge until then.
   - A full `swift test` of the core package still runs the timing tests together with the others, so a limit can be missed there.
   - The decision to skip the Mac is made by the script as the pull request has it, as the workflow file always was.
+## ADR-030: Limits for saved recordings
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** ADR-015 saves recordings without any limit. A dictation's samples were held in memory until it ended, about 3.8 MB a minute, and a saved recording stayed until the user deleted it. The History window also searched on the main thread for every keystroke (0.5 s with 20,000 entries).
+- **Decision:** This amends ADR-015.
+  - **Length:** only the first 10 minutes of a dictation's audio are kept. The recognizer hears everything as before, so the text is complete. The result and the History entry say that the recording was cut.
+  - **Expiry:** **Delete recordings after 30 days**, on by default. A recording saved while it is on gets the date it expires, 30 days after the dictation. The text never expires. **Keep Recording** removes the date. The switch changes nothing about recordings already saved. Recordings saved before this change, or while it is off, have no date: they were saved under another promise.
+  - **When:** expired recordings are removed when history is loaded and when a dictation is saved, because zclack can run for weeks. There is no timer.
+  - **Database:** `HistorySchemaV2` adds `audioExpires` and `audioCut`, with a lightweight stage from the first schema. Before opening an older store, zclack copies it into `History.noindex/Upgrade` with Core Data's store replacement (which includes the write-ahead log), migrates the copy, reads it, and then replaces the old store with it in one SQLite transaction. A failure or a stop before that leaves the old store as it was; the next open removes the copy and tries again. While an update fails, History shows an error and new dictations are not saved.
+  - **Search** runs off the main thread. A newer keystroke cancels it, and a result is dropped and searched again if the entries changed meanwhile, so a deleted entry can't return. The main thread spends under 0.1 ms per keystroke with 20,000 entries (M4 Max).
+- **The clock:** expiry uses the Mac's clock and nothing else.
+  - Set far ahead for a while: the next load or save deletes recordings that were not due. They can't be brought back; the text and kept recordings are not affected.
+  - Set back: recordings stay longer, until the clock passes their date.
+  - A dictation made while the clock was behind gets a date that is too early, and can be removed soon after the clock is right again.
+- **Not chosen:** asking a time server (no network access); refusing to delete when the clock has moved a lot (a Mac that was off for a month looks the same); migrating the store in place (a migration that failed after its first step left a changed store in a test); keeping the old store as a backup (it would keep deleted text).
+- **Consequences:**
+  - A recording can outlive its date while zclack is not running or not used.
+  - An update needs disk space for a second copy of the database for a moment.
+  - An earlier version of zclack could still open an updated store in a test. It does not know about expiry, so recordings stay, and it may drop the dates.

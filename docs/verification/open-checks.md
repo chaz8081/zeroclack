@@ -50,6 +50,11 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - Delete one entry: it and its `.wav` disappear at once. **Delete All…** (window or Settings): the folder is gone.
 - With entries saved, turn off **Save history**: the Keep/Delete question appears. Keep: entries stay, **History…** stays in the menu, new dictations are not saved, **Also save audio** is off. Turn it on and off again and choose Delete: the folder is gone and **History…** leaves the menu.
 - Quit and relaunch with history on: entries are still there.
+- **Update from the version without recording limits** (ADR-030), with history and at least one recording saved: open **History…** after installing. Every entry is there, its text copies, its recording plays and says "Recording kept until you delete it". No `Upgrade` folder is left in `History.noindex`.
+- With audio on, dictate: the entry says it is kept until a date 30 days ahead. **Keep Recording** changes that to "kept until you delete it", also after a relaunch.
+- Turn off **Delete recordings after 30 days**, dictate: the new recording has no date; earlier ones keep theirs.
+- Dictate for more than 10 minutes with audio on: the whole text arrives, the recording is 10 minutes long, and the entry says it holds only the first 10 minutes.
+- With a long history, type quickly in the History window's search field: typing does not stall, and "No Results" does not flash.
 
 ## Model import (item 9, ADR-016)
 
