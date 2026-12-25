@@ -1,0 +1,45 @@
+# Checks a published release the way a stranger gets it: GitHub downloads the files without signing
+# in, compares the SHA-256 and runs Tools/verify-app.sh on the app. Anyone can read the result on the
+# Actions page. It only reads: it has no secrets and changes nothing about the release.
+name: Verify release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to check, such as v0.2.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Download and check the released app
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - name: Download the release
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          curl --fail --silent --show-error --location --remote-name "$base/Zclack-${TAG#v}.zip"
+          curl --fail --silent --show-error --location --remote-name "$base/Zclack-${TAG#v}.zip.sha256"
+      - name: Compare the SHA-256
+        run: |
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 -c "Zclack-${TAG#v}.zip.sha256"
+      - name: Check the app
+        run: |
+          ditto -x -k "$RUNNER_TEMP/release/Zclack-${TAG#v}.zip" "$RUNNER_TEMP/unpacked"
+          Tools/verify-app.sh "$RUNNER_TEMP/unpacked/Zclack.app"
