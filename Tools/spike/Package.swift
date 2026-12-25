@@ -9,9 +9,13 @@ let package = Package(
         .package(path: "../../Packages/ZclackEngines"),
     ],
     targets: [
+        // What can be tested without models or audio files: mixing and scores.
+        .target(name: "SpikeKit", dependencies: [.product(name: "ZclackCore", package: "ZclackCore")]),
+        .testTarget(name: "SpikeKitTests", dependencies: ["SpikeKit"]),
         .executableTarget(
             name: "zclack-spike",
             dependencies: [
+                "SpikeKit",
                 .product(name: "ZclackCore", package: "ZclackCore"),
                 .product(name: "ZclackAudio", package: "ZclackCore"),
                 .product(name: "AppleIntelligenceEngine", package: "ZclackEngines"),
