@@ -44,7 +44,8 @@ import ZclackCore
         quit: @escaping @MainActor () -> Void = {},
         permissions: Permissions? = nil,
         makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
-        makeAICleaner: @escaping @MainActor () -> any TextCleaner = { EchoCleaner() }
+        makeAICleaner: @escaping @MainActor () -> any TextCleaner = { EchoCleaner() },
+        log: ErrorLog = .shared
     ) -> AppModel {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
@@ -71,7 +72,8 @@ import ZclackCore
             // Never macOS's login items.
             loginItem: LoginItem(service: SetupLoginItem(), appURL: URL(filePath: "/Applications/Zclack.app")),
             makeSetupWindow: { _ in setupWindow },
-            system: system
+            system: system,
+            log: log
         )
     }
 

@@ -38,7 +38,7 @@ final class HotkeyModel {
     private let defaults: UserDefaults
     private let session: DictationSession
     private let system: SystemCalls
-    private let center = HotkeyCenter()
+    private let center: HotkeyCenter
     @ObservationIgnored private var gesture: HotkeyGesture
     /// The hotkey is meant to be registered: after launch, never in tests unless they ask.
     @ObservationIgnored private(set) var isActive = false
@@ -49,7 +49,8 @@ final class HotkeyModel {
     private static let keyCodeKey = "hotkeyKeyCode"
     private static let modifiersKey = "hotkeyModifiers"
 
-    init(defaults: UserDefaults, session: DictationSession, system: SystemCalls) {
+    init(defaults: UserDefaults, session: DictationSession, system: SystemCalls, log: ErrorLog = .shared) {
+        center = HotkeyCenter(log: log)
         self.defaults = defaults
         self.session = session
         self.system = system

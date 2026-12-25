@@ -30,6 +30,8 @@ final class AppModel {
     let panel: PanelModel
     let setup: SetupModel
     let options: DictationOptions
+    /// Failures, for macOS's log and the diagnostics (ADR-028).
+    @ObservationIgnored let log: ErrorLog
     @ObservationIgnored private let capture: any AudioCapture
     /// The last dictation that ended with words, without its audio, for Copy Last Dictation.
     /// Kept here because `session.lastResult` is replaced when a later dictation starts.
@@ -60,25 +62,28 @@ final class AppModel {
         draft: DraftStore? = nil,
         loginItem: LoginItem? = nil,
         makeSetupWindow: (@MainActor (AppModel) -> any SetupWindowPresenting)? = nil,
-        system: SystemCalls = SystemCalls()
+        system: SystemCalls = SystemCalls(),
+        log: ErrorLog = .shared
     ) {
-        self.loginItem = loginItem ?? LoginItem()
+        self.log = log
+        self.loginItem = loginItem ?? LoginItem(log: log)
         self.system = system
-        let models = models ?? ModelLibrary(defaults: defaults)
+        let models = models ?? ModelLibrary(defaults: defaults, log: log)
         self.models = models
         // Never the real history folder while hosting tests.
         self.history = history ?? HistoryStore(
             defaults: defaults,
             folder: Self.isHostingTests
                 ? FileManager.default.temporaryDirectory.appending(path: "zclack-history-\(UUID().uuidString)")
-                : HistoryStore.defaultFolder)
+                : HistoryStore.defaultFolder,
+            log: log)
         // Nor the real draft.
         self.draft = draft ?? DraftStore(
             defaults: defaults,
             folder: Self.isHostingTests
                 ? FileManager.default.temporaryDirectory.appending(path: "zclack-draft-\(UUID().uuidString)")
                 : DraftStore.defaultFolder)
-        self.engines = engines ?? EngineHub(modelRoots: models.activeRoots)
+        self.engines = engines ?? EngineHub(modelRoots: models.activeRoots, log: log)
         self.permissions = permissions ?? Permissions()
         let joiner = joiner ?? DictationJoiner()
         self.joiner = joiner
@@ -88,7 +93,7 @@ final class AppModel {
         self.capture = capture
         session = DictationSession(
             capture: capture, inserter: inserter ?? PasteInserter(joiner: joiner), stopDeadline: stopDeadline)
-        hotkey = HotkeyModel(defaults: defaults, session: session, system: system)
+        hotkey = HotkeyModel(defaults: defaults, session: session, system: system, log: log)
         panel = PanelModel(session: session, system: system)
         setup = SetupModel(
             defaults: defaults, permissions: self.permissions, engines: self.engines, session: session,
@@ -96,6 +101,12 @@ final class AppModel {
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         let makePanel = makePanel ?? { PanelController(model: $0) }
         let makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
+        session.onError = { stage, error in
+            log.record(error, at: stage == .captureStart ? .microphoneStart : .recognition)
+        }
+        (capture as? MicrophoneSource)?.onError = { failure, error in
+            log.record(error, at: failure == .restart ? .microphoneRestart : .microphoneAudio)
+        }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.panel.present(.finishing) }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
@@ -108,6 +119,7 @@ final class AppModel {
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
     /// while hosting tests.
     func launch() {
+        log.started()
         options.loadsParakeet = true
         hotkey.activate()
         // macOS sends no notification when Accessibility is granted, or when Apple Intelligence
@@ -328,7 +340,7 @@ final class AppModel {
         guard permissions.microphone != .granted else { return }
         prepareMicrophone() // releases the prepared engine once this dictation ends
         Task {
-            _ = await session.stop(inserting: false)
+            if let result = await session.stop(inserting: false) { log.record(result) }
             endDraft(.nothing)
             panel.present(
                 .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."),
@@ -381,6 +393,7 @@ final class AppModel {
     /// Comes first after a stop and after a dictation that ended by itself. Not when microphone
     /// access was turned off: nothing of that one is kept.
     private func dictationEnded(_ result: DictationResult) {
+        log.record(result)
         // For Copy Last Dictation. One without words does not take the place of the last text.
         if !result.text.isEmpty { lastDictation = result.withoutAudio }
         endDraft(DraftRules.Outcome(result))

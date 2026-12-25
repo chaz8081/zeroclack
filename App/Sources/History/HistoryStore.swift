@@ -59,6 +59,7 @@ final class HistoryStore {
     private let defaults: UserDefaults
     @ObservationIgnored private var container: ModelContainer?
     private let migrationPlan: any SchemaMigrationPlan.Type
+    @ObservationIgnored private let log: ErrorLog
 
     static let storeFileName = "History.store"
     private static let audioFolderName = "Audio"
@@ -85,8 +86,9 @@ final class HistoryStore {
     /// Reads only the switches; the store is opened by `load()` or the first save.
     init(
         defaults: UserDefaults, folder: URL = HistoryStore.defaultFolder,
-        migrationPlan: any SchemaMigrationPlan.Type = HistoryMigrationPlan.self
+        migrationPlan: any SchemaMigrationPlan.Type = HistoryMigrationPlan.self, log: ErrorLog = .shared
     ) {
+        self.log = log
         self.migrationPlan = migrationPlan
         recordingsExpire = defaults.object(forKey: Self.expiryKey) as? Bool ?? true
         self.defaults = defaults
@@ -154,7 +156,7 @@ final class HistoryStore {
             items = entries.map(Self.item)
             removeStrayRecordings(keeping: Set(entries.compactMap(\.audioFile)))
         } catch {
-            lastError = Self.message("History could not be read", error)
+            lastError = report("History could not be read", error)
         }
     }
 
@@ -190,7 +192,7 @@ final class HistoryStore {
                 audioFile = name
             } catch {
                 removeAudio(named: name) // a partly written file
-                lastError = Self.message("The recording could not be saved", error)
+                lastError = report("The recording could not be saved", error)
             }
         }
         let entry = HistoryEntry(
@@ -205,7 +207,7 @@ final class HistoryStore {
         } catch {
             context.delete(entry)
             removeAudio(named: audioFile)
-            lastError = Self.message("The dictation could not be saved to history", error)
+            lastError = report("The dictation could not be saved to history", error)
             return false
         }
         let item = Self.item(entry)
@@ -227,7 +229,7 @@ final class HistoryStore {
         do {
             try context.save()
         } catch {
-            lastError = Self.message("The entry could not be deleted", error)
+            lastError = report("The entry could not be deleted", error)
             return
         }
         removeAudio(named: audioFile)
@@ -243,7 +245,7 @@ final class HistoryStore {
         do {
             try context.save()
         } catch {
-            lastError = Self.message("The recording could not be deleted", error)
+            lastError = report("The recording could not be deleted", error)
             return
         }
         removeAudio(named: name)
@@ -258,7 +260,7 @@ final class HistoryStore {
             try context.save()
         } catch {
             context.rollback()
-            lastError = Self.message("The recording could not be marked to keep", error)
+            lastError = report("The recording could not be marked to keep", error)
             return
         }
         refresh(entry)
@@ -278,7 +280,7 @@ final class HistoryStore {
             if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
             lastError = nil
         } catch {
-            lastError = Self.message("The history folder could not be deleted", error)
+            lastError = report("The history folder could not be deleted", error)
         }
         hasData = FileManager.default.fileExists(atPath: folder.path)
     }
@@ -299,7 +301,7 @@ final class HistoryStore {
             return container.mainContext
         } catch {
             hasData = FileManager.default.fileExists(atPath: folder.path)
-            lastError = Self.message("History could not be opened", error)
+            lastError = report("History could not be opened", error)
             return nil
         }
     }
@@ -349,7 +351,7 @@ final class HistoryStore {
             try context.save()
         } catch {
             context.rollback()
-            lastError = Self.message("Old recordings could not be deleted", error)
+            lastError = report("Old recordings could not be deleted", error)
             return
         }
         for name in names { removeAudio(named: name) }
@@ -369,7 +371,7 @@ final class HistoryStore {
             return true
         } catch {
             context.rollback()
-            lastError = Self.message("The recordings could not be marked to keep", error)
+            lastError = report("The recordings could not be marked to keep", error)
             return false
         }
     }
@@ -388,8 +390,10 @@ final class HistoryStore {
         for name in names where !referenced.contains(name) { removeAudio(named: name) }
     }
 
-    /// A fixed message with the error's domain and code, e.g. "… (NSCocoaErrorDomain 516)."
-    private static func message(_ what: String, _ error: any Error) -> String {
+    /// Logs the failure, and returns a fixed message with the error's domain and code, e.g.
+    /// "… (NSCocoaErrorDomain 516)."
+    private func report(_ what: String, _ error: any Error) -> String {
+        log.record(error, at: .history)
         let error = error as NSError
         return "\(what) (\(error.domain) \(error.code))."
     }

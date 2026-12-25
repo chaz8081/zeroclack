@@ -43,6 +43,7 @@ struct SystemCalls {
             _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
             return true
         } catch {
+            ErrorLog.shared.record(error, at: .restart)
             return false
         }
     }

@@ -23,6 +23,7 @@ enum LogPlace: String, CaseIterable, Sendable {
     case modelRemoval = "model removal"
     case modelCheck = "model check"
     case loginItem = "login item"
+    case restart = "restart"
 }
 
 /// What the log keeps of an error. Never its description, its `userInfo` or the values inside
