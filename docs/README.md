@@ -24,7 +24,7 @@ These describe zclack as it is now. Correct them when zclack changes.
 | [Backlog](backlog.md) | Owner | What is next, and what waits for a decision? |
 | [Open hand checks](verification/open-checks.md) | Owner | What can only a person check, and is still open? |
 | [Check list: install, setup, panel, menu and Settings](verification/2026-12-22-ux-and-install.md) | Owner | The first list to work through. Its results are still to be filled in. |
-| [Check list: pasting on macOS 27.3](verification/2026-12-25-macos-27-3.md) | Owner | For a virtual machine or a second Mac with 27.3, before the owner's Mac gets the update. |
+| [Check list: pasting on macOS 27.3](verification/2026-12-25-macos-27-3.md) | Owner | Started on the owner's Mac on 2026-12-25. Most results are still to be filled in. |
 | [Record another voice](verification/record-another-voice.md) | Owner | How do I measure how well zclack hears someone else? |
 
 ## Records

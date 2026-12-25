@@ -83,6 +83,8 @@ Your words are not lost. They are on the clipboard or in the panel, and **Copy L
 
 The menu-bar icon is a waveform. It changes while you dictate, and shows a warning mark when setup is needed or the hotkey does not work.
 
+From macOS 27.3 on, macOS has its own list in the menu bar. It shows which apps controlled other apps, and when. After a paste, zclack is in it, for example with "Accessed TextEdit". That means that zclack sent ⌘V to TextEdit; zclack does not see what is in there. macOS always shows this list.
+
 ## Settings
 
 - **General:** the dictation hotkey, **Hold to Talk** or **Press to Toggle**, **Open at Login** (only for the copy in your Applications folder), the two permissions with an **Allow…** button when one is off (**Change…** when zclack may paste only into the apps you chose), and **Run Setup Again…**. To change the hotkey, click it and press the new shortcut. It needs ⌃, ⌥ or ⌘ (or is a function key on its own), and ⌘ alone with V, C, X, Z, A, Q or W is refused. Esc cancels, and **Reset to ⌃⌥Space** restores the default. If another app already uses the shortcut, zclack keeps the old one and says so. ⌥ with a character key works, but Settings warns that you can no longer type that character (⌥E starts accents on a US keyboard).
