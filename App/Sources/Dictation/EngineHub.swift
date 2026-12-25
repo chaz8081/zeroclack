@@ -40,6 +40,7 @@ final class EngineHub {
     /// Apple's model status and setup: `apple` itself except in tests.
     private let speechEngine: any SpeechModelEngine
     private let statusPollInterval: Duration
+    private let log: ErrorLog
     private let minSilence: TimeInterval
     /// Where Parakeet and Silero load from: the app bundle, or verified imported copies (ADR-016).
     private(set) var modelRoots: ModelRoots
@@ -74,10 +75,12 @@ final class EngineHub {
         speechEngine: (any SpeechModelEngine)? = nil,
         statusPollInterval: Duration = .seconds(5),
         aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
-        prewarmAI: (@MainActor () -> Void)? = nil
+        prewarmAI: (@MainActor () -> Void)? = nil,
+        log: ErrorLog = .shared
     ) {
         self.init(modelRoots: ModelRoots(both: modelRoot), minSilence: minSilence, speechEngine: speechEngine,
-                  statusPollInterval: statusPollInterval, aiAvailability: aiAvailability, prewarmAI: prewarmAI)
+                  statusPollInterval: statusPollInterval, aiAvailability: aiAvailability, prewarmAI: prewarmAI,
+                  log: log)
     }
 
     init(
@@ -86,8 +89,10 @@ final class EngineHub {
         speechEngine: (any SpeechModelEngine)? = nil,
         statusPollInterval: Duration = .seconds(5),
         aiAvailability: (@Sendable () -> AppleIntelligenceCleaner.Availability)? = nil,
-        prewarmAI: (@MainActor () -> Void)? = nil
+        prewarmAI: (@MainActor () -> Void)? = nil,
+        log: ErrorLog = .shared
     ) {
+        self.log = log
         self.modelRoots = modelRoots
         self.minSilence = minSilence
         detector = SileroUtteranceDetector(modelRoot: modelRoots.voiceActivity, minSilence: minSilence)
@@ -144,6 +149,7 @@ final class EngineHub {
             do {
                 try await speechEngine.installAssets()
             } catch {
+                log.record(error, at: .speechModelDownload)
                 speechModel = .failed("Download failed: \(Self.userMessage(for: error))")
                 return
             }
@@ -200,11 +206,16 @@ final class EngineHub {
         case .installed:
             speechModel = .preparing
             // Best effort: keeps macOS from purging the model (ADR-008). Never downloads.
-            try? await speechEngine.reserveAssets()
+            do {
+                try await speechEngine.reserveAssets()
+            } catch {
+                log.record(error, at: .speechModelReservation)
+            }
             do {
                 try await speechEngine.prepare()
                 speechModel = .ready
             } catch {
+                log.record(error, at: .speechModelLoad)
                 speechModel = .failed("Loading failed: \(Self.userMessage(for: error))")
             }
         case .supported: speechModel = .needsDownload
@@ -225,6 +236,7 @@ final class EngineHub {
             guard generation == refinementGeneration else { return } // the models changed meanwhile
             refinement = .ready
         } catch {
+            log.record(error, at: .refinement)
             guard generation == refinementGeneration else { return }
             refinement = .unavailable(Self.userMessage(for: error))
         }

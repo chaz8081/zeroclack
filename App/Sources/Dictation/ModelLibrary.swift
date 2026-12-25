@@ -54,6 +54,7 @@ final class ModelLibrary {
     @ObservationIgnored var onRootsChanged: (@MainActor (EngineHub.ModelRoots) -> Void)?
     @ObservationIgnored private var lastRoots: EngineHub.ModelRoots
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let log: ErrorLog
     /// The import, removal or check in progress. Each waits for the one before, so a launch-time
     /// check never runs alongside an import (ADR-016).
     @ObservationIgnored private var operation: Task<Void, Never>?
@@ -62,8 +63,10 @@ final class ModelLibrary {
         manifest: Result<ModelManifest, ModelLocation.ManifestUnavailable> = ModelLocation.bundledManifest(),
         bundleRoot: URL = ModelLocation.root,
         storeRoot: URL = ModelLocation.importRoot,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        log: ErrorLog = .shared
     ) {
+        self.log = log
         self.bundleRoot = bundleRoot
         self.defaults = defaults
         lastRoots = EngineHub.ModelRoots(both: bundleRoot)
@@ -89,6 +92,7 @@ final class ModelLibrary {
                 }
             }
         case .failure(let problem):
+            log.record(problem, at: .modelCheck)
             self.manifest = nil
             manifestProblem = problem.reason
             store = nil
@@ -206,6 +210,7 @@ final class ModelLibrary {
 
     private func finishImport(_ result: Result<ModelManifest.Model, ModelImportError>) {
         activity = nil
+        if case .failure(let error) = result { log.record(error, at: .modelImport) }
         var warning: String?
         let model: ModelManifest.Model
         switch result {
@@ -267,6 +272,7 @@ final class ModelLibrary {
                     + (bundled.contains(model.id) ? " zclack uses the copy inside the app." : ""),
                 isError: false)
         case .failure(let error):
+            log.record(error, at: .modelRemoval)
             // Whatever is left is no longer used; it shows again (to be removed) if it is still there.
             if let store, FileManager.default.fileExists(atPath: store.folder(for: model).path) {
                 imported[model.id] = .refused("It could not be deleted.")
@@ -306,6 +312,7 @@ final class ModelLibrary {
                     }
                 }.value
                 activity = nil
+                if case .failure(let error) = result { log.record(error, at: .modelCheck) }
                 switch result {
                 case .success(let date): imported[model.id] = .verified(checkedAt: date)
                 case .failure(.recordNotSaved): imported[model.id] = .verified(checkedAt: Date())

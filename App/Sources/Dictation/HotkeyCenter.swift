@@ -15,8 +15,11 @@ final class HotkeyCenter {
         static let defaultDictation = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
     }
 
-    struct RegistrationError: Error, CustomStringConvertible {
+    struct RegistrationError: Error, CustomStringConvertible, CustomNSError {
         let status: OSStatus
+        /// The log keeps an error's domain and code: here, macOS's status.
+        static var errorDomain: String { NSOSStatusErrorDomain }
+        var errorCode: Int { Int(status) }
         var description: String {
             if status == OSStatus(eventHotKeyExistsErr) {
                 return "The hotkey is already in use by another app."
@@ -35,8 +38,10 @@ final class HotkeyCenter {
     private let hotKeyID: EventHotKeyID
     private static let signature: OSType = 0x7A63_6C6B // 'zclk'
     private static var nextID: UInt32 = 1
+    private let log: ErrorLog
 
-    init() {
+    init(log: ErrorLog = .shared) {
+        self.log = log
         hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.nextID)
         Self.nextID &+= 1
     }
@@ -49,14 +54,25 @@ final class HotkeyCenter {
     /// it fails, the working hotkey stays.
     func register(_ shortcut: Shortcut) throws {
         if shortcut == registered, hotKeyRef != nil { return }
-        try installHandlerIfNeeded()
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(
-            shortcut.keyCode, shortcut.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else { throw RegistrationError(status: status) }
+        let ref: EventHotKeyRef
+        do {
+            try installHandlerIfNeeded()
+            ref = try Self.registerWithMacOS(shortcut, id: hotKeyID)
+        } catch {
+            log.record(error, at: .hotkey)
+            throw error
+        }
         unregister()
         hotKeyRef = ref
         registered = shortcut
+    }
+
+    private static func registerWithMacOS(_ shortcut: Shortcut, id: EventHotKeyID) throws -> EventHotKeyRef {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { throw RegistrationError(status: status) }
+        return ref
     }
 
     /// A hotkey is registered now.

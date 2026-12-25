@@ -26,8 +26,10 @@ final class LoginItem {
     /// A login item registered from a build folder would break at the next build.
     let isInstalled: Bool
     private let service: any LoginItemService
+    private let log: ErrorLog
 
-    init(service: (any LoginItemService)? = nil, appURL: URL = Bundle.main.bundleURL) {
+    init(service: (any LoginItemService)? = nil, appURL: URL = Bundle.main.bundleURL, log: ErrorLog = .shared) {
+        self.log = log
         let service = service ?? SystemLoginItem()
         self.service = service
         status = service.status
@@ -46,13 +48,19 @@ final class LoginItem {
 
     func set(_ on: Bool) {
         error = nil
+        var thrown: (any Error)?
         do {
             if on { try service.register() } else { try service.unregister() }
         } catch {
+            thrown = error
             self.error = "macOS did not change it: \(error.localizedDescription)"
         }
         refresh()
-        if needsApproval { error = nil } // register() throws when approval is needed; that has its own message
+        if needsApproval {
+            error = nil // register() throws when approval is needed; that has its own message
+        } else if let thrown {
+            log.record(thrown, at: .loginItem)
+        }
     }
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }
