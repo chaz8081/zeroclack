@@ -1,8 +1,8 @@
 import Foundation
 import Synchronization
 import Testing
-@testable import ZclackCore
 import ZclackCoreTestSupport
+@testable import ZclackCore
 
 private struct ModelFailure: Error {}
 

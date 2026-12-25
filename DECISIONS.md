@@ -536,7 +536,7 @@ The status is the one each entry records. The entry has the details.
 - **Status:** Proposed
 - **Context:** A red check did not always mean that something was wrong. This amends ADR-023.
   - Some tests have time limits. Of four full parallel runs of the core tests, two failed only because a limit was missed. Alone, those tests passed every time.
-  - Seven of the first 14 runs of Tests on GitHub ended red without a single step, because no Mac picked up the job.
+  - Of the first 14 runs of Tests on GitHub, five ended red without a single step, because no Mac picked up the job.
   - `main` could not require Tests: a pull request that changed only documents never got the check, and would have waited for it forever.
 - **Decision:**
   - **Tests whose result depends on the Mac's speed run alone.** They are a target of their own, `ZclackCoreTimingTests`. `run-all.sh` runs it after the other core tests, one test at a time, before anything else compiles. No limit changed.

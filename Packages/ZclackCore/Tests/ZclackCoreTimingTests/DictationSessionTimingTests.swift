@@ -1,6 +1,6 @@
 import Testing
-@testable import ZclackCore
 import ZclackCoreTestSupport
+@testable import ZclackCore
 
 /// How long a `DictationSession` may take. Run alone: see Tools/ci/run-all.sh.
 @MainActor

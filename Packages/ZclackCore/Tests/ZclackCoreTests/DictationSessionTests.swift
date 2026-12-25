@@ -1,8 +1,8 @@
 import Foundation
 import Synchronization
 import Testing
-@testable import ZclackCore
 import ZclackCoreTestSupport
+@testable import ZclackCore
 
 /// An error whose description is already written for the user.
 private struct WrittenForUsers: LocalizedError {
