@@ -90,12 +90,8 @@ import ZclackCore
             for type in [NSPasteboard.PasteboardType.fileURL, .string, .html] { item.setString("\(n)", forType: type) }
             return item
         })
-        let clock = ContinuousClock()
-        let start = clock.now
         let reader = PasteboardReader(pasteboard, limits: .whileSpeaking, mayRead: true)
-        let began = clock.now - start
         let snapshot = await reader.snapshot(within: .seconds(10))
-        print("TIMING 1000 items: main thread \(began), all read after \(clock.now - start)")
         #expect(snapshot.items.count == 1000)
         #expect(snapshot.loss == nil)
         pasteboard.releaseGlobally()

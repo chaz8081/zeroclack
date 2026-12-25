@@ -17,9 +17,21 @@ protocol PasteRights {
     var coverAllByName: Bool? { get }
 }
 
+/// Where zclack may paste, as far as macOS says.
+enum PasteScope: Equatable {
+    case nowhere
+    /// Only into the apps the user chose (macOS 27.3 or later).
+    case chosenApps
+    case everyApp
+}
+
 extension PasteRights {
-    /// The user lets zclack paste only into apps they chose (macOS 27.3 or later).
-    var coverOnlyChosenApps: Bool { !coverEveryApp && coverSomeApp && coverAllByName == false }
+    /// Asks macOS as little as possible: this is read at every stop.
+    var scope: PasteScope {
+        if coverEveryApp { return .everyApp }
+        guard coverSomeApp else { return .nowhere }
+        return coverAllByName == false ? .chosenApps : .everyApp
+    }
 }
 
 /// Whether to send ⌘V to the app in front.

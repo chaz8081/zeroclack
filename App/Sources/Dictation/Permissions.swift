@@ -8,8 +8,9 @@ import ZclackCore
 /// Microphone and Accessibility status and requests.
 ///
 /// "Accessibility" here is the right to post keyboard events (zclack sends ⌘V). macOS 27 lists
-/// it under Privacy & Security → Device Control and Data Access, older macOS and 27.3 under
-/// Accessibility. From 27.3 on, the user can also allow only the apps they choose (`PasteRights`).
+/// it under Privacy & Security → Device Control and Data Access (Accessibility on older macOS). From
+/// 27.3 on it is called System & App Protection Override, and the user can allow only the apps they
+/// choose (`PasteRights`).
 @MainActor
 @Observable
 final class Permissions {
@@ -28,6 +29,9 @@ final class Permissions {
     private(set) var microphone: Microphone = .notDetermined
     private(set) var accessibility = false
     private(set) var onlyChosenApps = false
+    /// In System Settings, the user adds zclack with + and chooses the apps it may paste into (macOS
+    /// 27.3 or later). Before, zclack has one switch for all apps.
+    let hasAppChoice: Bool
     private let probe: @MainActor () -> Status
     private let microphoneProbe: @MainActor () -> Microphone
     private let requestPostEventAccess: @MainActor () -> Void
@@ -41,7 +45,8 @@ final class Permissions {
         probe: (@MainActor () -> Status)? = nil,
         requestPostEventAccess: (@MainActor () -> Void)? = nil,
         showManualGrant: (@MainActor () -> Void)? = nil,
-        askAboutApp: (@MainActor (String) -> Bool)? = nil
+        askAboutApp: (@MainActor (String) -> Bool)? = nil,
+        hasAppChoice: Bool = Permissions.systemHasAppChoice
     ) {
         self.probe = probe ?? Self.systemStatus
         if let probe {
@@ -52,18 +57,16 @@ final class Permissions {
         self.requestPostEventAccess = requestPostEventAccess ?? Self.requestSystemPostEventAccess
         self.showManualGrant = showManualGrant ?? Self.showSystemManualGrant
         self.askAboutApp = askAboutApp ?? SystemPasteRights.ask
+        self.hasAppChoice = hasAppChoice
     }
 
-    /// zclack may post ⌘V. The post-event right is what pasting needs; an Accessibility grant
-    /// (AX trust) from an older macOS also allows it. From macOS 27.3 on, that grant can be for some
-    /// apps only.
-    nonisolated static func canPostEvents() -> Bool {
-        CGPreflightPostEventAccess() || AXIsProcessTrusted()
+    nonisolated static var systemHasAppChoice: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
     }
 
     static func systemStatus() -> Status {
-        Status(microphone: systemMicrophone(), accessibility: canPostEvents(),
-               onlyChosenApps: SystemPasteRights().coverOnlyChosenApps)
+        let scope = SystemPasteRights().scope
+        return Status(microphone: systemMicrophone(), accessibility: scope != .nowhere, onlyChosenApps: scope == .chosenApps)
     }
 
     static func systemMicrophone() -> Microphone {

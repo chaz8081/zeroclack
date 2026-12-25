@@ -65,13 +65,15 @@ import ZclackCore
         }
     }
 
-    @Test func onlyChosenAppsNeedsMacOSToSayNoAboutAllApps() {
+    @Test func theScopeNeedsMacOSToSayNoAboutAllApps() {
         let rights = FakePasteRights()
-        #expect(!rights.coverOnlyChosenApps)
+        #expect(rights.scope == .everyApp)
         rights.choose(["com.apple.TextEdit"])
-        #expect(rights.coverOnlyChosenApps)
+        #expect(rights.scope == .chosenApps)
         rights.chosenApps = nil // an older macOS, with the permission granted while zclack was running
-        #expect(!rights.coverOnlyChosenApps)
+        #expect(rights.scope == .everyApp)
+        rights.isOn = false
+        #expect(rights.scope == .nowhere)
     }
 
     /// The constants themselves are looked up by name, so a typing mistake wouldn't show when building.

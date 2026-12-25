@@ -145,7 +145,7 @@ final class FakeDesk: InsertionEnvironment {
         let joiner = desk.makeJoiner()
         let inserter = PasteInserter(
             pasteboard: desk.pasteboard, environment: desk, readDeadline: .milliseconds(20), restoreDelay: .zero,
-            lateReadLimit: .milliseconds(20), joiner: joiner)
+            lateReadLimit: .milliseconds(20), joiner: joiner, log: ErrorLog(write: { _ in }))
         await dictate("One.", joiner, inserter)
         desk.takesText = false
         await dictate("Two.", joiner, inserter)

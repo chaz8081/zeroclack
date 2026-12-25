@@ -94,6 +94,17 @@ private func expectNoSecrets(_ text: String, sourceLocation: SourceLocation = #_
         #expect(lines[4] == "error at recognition: NSError, domain other, code 4")
     }
 
+    @Test func aTextThatDidNotArriveIsNotedWithoutTheApp() {
+        let log = log()
+        let app = PasteTarget(name: "TextEdit", bundleIdentifier: "com.apple.TextEdit")
+        let outcomes: [InsertionOutcome] = [.pasted, .copiedOnly, .blockedBySecureInput, .appNotAllowed(app), .notTaken(app),
+                                            .notTaken(nil)]
+        outcomes.forEach(log.record)
+        #expect(log.entries.map(\.event) == [.pasteNotAllowed, .textNotTaken, .textNotTaken])
+        #expect(log.entries.map(\.event.line)
+            == ["macOS did not allow a paste", "nothing took a pasted text", "nothing took a pasted text"])
+    }
+
     @Test func aSwiftErrorKeepsItsOwnDomainAndCaseName() {
         let broke = LoggedError(LogProbeError.broke(secrets[1]))
         #expect(broke.type == "LogProbeError" && broke.caseName == "broke")

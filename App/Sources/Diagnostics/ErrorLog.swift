@@ -93,6 +93,10 @@ enum LogEvent: Equatable, Sendable {
     case missedStopDeadline
     /// The deadline passed with audio at the end that nothing had heard yet.
     case endMayBeMissing
+    /// macOS doesn't let zclack paste into the app that was in front. Never which app that was.
+    case pasteNotAllowed
+    /// ⌘V was sent, and nothing read the text in time.
+    case textNotTaken
 
     /// The line in macOS's log and in the diagnostics.
     var line: String {
@@ -106,6 +110,10 @@ enum LogEvent: Equatable, Sendable {
             "a dictation missed its stop deadline"
         case .endMayBeMissing:
             "the end of a dictation may be missing"
+        case .pasteNotAllowed:
+            "macOS did not allow a paste"
+        case .textNotTaken:
+            "nothing took a pasted text"
         }
     }
 }
@@ -157,6 +165,15 @@ final class ErrorLog: Sendable {
             add(.endMayBeMissing)
         } else if result.hitDeadline {
             add(.missedStopDeadline)
+        }
+    }
+
+    /// Notes a text that did not arrive although zclack may paste; records nothing about any other.
+    func record(_ outcome: InsertionOutcome) {
+        switch outcome {
+        case .appNotAllowed: add(.pasteNotAllowed)
+        case .notTaken: add(.textNotTaken)
+        case .pasted, .copiedOnly, .blockedBySecureInput: break
         }
     }
 

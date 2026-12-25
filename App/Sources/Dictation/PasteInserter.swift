@@ -82,6 +82,7 @@ final class PasteInserter: TextInserter {
     private let earlyLimits: PasteboardReader.Limits
     private let pasteLimits: PasteboardReader.Limits
     private let joiner: DictationJoiner?
+    private let log: ErrorLog
     private var current: Paste?
     /// The clipboard as it was when the dictation started.
     private var early: PasteboardReader?
@@ -95,7 +96,8 @@ final class PasteInserter: TextInserter {
         lateReadLimit: Duration = PasteInserter.defaultLateReadLimit,
         earlyLimits: PasteboardReader.Limits = .whileSpeaking,
         pasteLimits: PasteboardReader.Limits = .beforePaste,
-        joiner: DictationJoiner? = nil
+        joiner: DictationJoiner? = nil,
+        log: ErrorLog = .shared
     ) {
         self.pasteboard = pasteboard
         self.environment = environment
@@ -105,6 +107,7 @@ final class PasteInserter: TextInserter {
         self.earlyLimits = earlyLimits
         self.pasteLimits = pasteLimits
         self.joiner = joiner
+        self.log = log
     }
 
     /// The old clipboard has not come back yet.
@@ -138,6 +141,7 @@ final class PasteInserter: TextInserter {
         defer { unprepare() }
         let outcome = await paste(text)
         if outcome != .pasted { joiner?.forget() }
+        log.record(outcome)
         return outcome
     }
 
@@ -352,7 +356,15 @@ struct SystemInsertionEnvironment: InsertionEnvironment {
     /// The same events the spike's AX probe used; they pasted in TextEdit, Safari, Notes,
     /// Slack and VS Code from a sandboxed app. The key is the one that types "v" under the
     /// current layout.
+    ///
+    /// zclack's own window, the last step of setup, needs no permission. With only chosen apps
+    /// allowed, macOS would probably drop ⌘V there too, because nobody puts zclack on its own list,
+    /// so the text field is told to paste directly.
     func postCommandV() {
+        if NSApp.isActive, rights.scope == .chosenApps {
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            return
+        }
         let source = CGEventSource(stateID: .combinedSessionState)
         let key = PasteKey.current()
         for keyDown in [true, false] {

@@ -92,6 +92,7 @@ private final class FakeEnvironment: InsertionEnvironment {
 @Suite struct PasteInserterTests {
     let pasteboard: NSPasteboard
     private let environment: FakeEnvironment
+    private let log = ErrorLog(write: { _ in })
     private let custom = NSPasteboard.PasteboardType("dev.zclack.tests.custom")
 
     private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
@@ -109,7 +110,7 @@ private final class FakeEnvironment: InsertionEnvironment {
     ) -> PasteInserter {
         PasteInserter(
             pasteboard: pasteboard, environment: environment, readDeadline: readDeadline, restoreDelay: restoreDelay,
-            lateReadLimit: lateReadLimit, earlyLimits: .init(time: .seconds(5), bytes: pasteLimits.bytes), pasteLimits: pasteLimits)
+            lateReadLimit: lateReadLimit, earlyLimits: .init(time: .seconds(5), bytes: pasteLimits.bytes), pasteLimits: pasteLimits, log: log)
     }
 
     private func types() -> [NSPasteboard.PasteboardType] { pasteboard.pasteboardItems?.first?.types ?? [] }
@@ -241,9 +242,11 @@ private final class FakeEnvironment: InsertionEnvironment {
         #expect(environment.pastes == 0)
         #expect(pasteboard.string(forType: .string) == "new text")
         #expect(!(pasteboard.pasteboardItems?.first?.types.contains(Self.transient) ?? true)) // like any copy
+        #expect(log.entries.map(\.event) == [.pasteNotAllowed])
         environment.fakeRights.choose([app.bundleIdentifier])
         #expect(await insertAndRestore("more text") == .pasted)
         #expect(environment.pastes == 1)
+        #expect(log.entries.count == 1)
         pasteboard.releaseGlobally()
     }
 
@@ -269,6 +272,7 @@ private final class FakeEnvironment: InsertionEnvironment {
         #expect(await inserter.insert("new text") == .notTaken(nil))
         #expect(clock.now - start >= .milliseconds(50))
         #expect(environment.pastes == 1)
+        #expect(log.entries.map(\.event) == [.textNotTaken])
         #expect(types().contains(.string)) // still offered, and not replaced by the old contents
         #expect(types().contains(Self.transient))
         await inserter.waitForPendingRestore()
