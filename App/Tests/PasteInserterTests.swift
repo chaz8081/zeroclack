@@ -668,6 +668,19 @@ final class FakeEnvironment: InsertionEnvironment {
         pasteboard.releaseGlobally()
     }
 
+    /// With only chosen apps allowed, macOS 27.3 refuses every key event posted at the HID tap,
+    /// whatever app is in front (ADR-027).
+    @Test func commandVGoesInWhereMacOSChecksTheReceivingApp() {
+        var posted: [(event: CGEvent, place: CGEventTapLocation)] = []
+        SystemInsertionEnvironment().postCommandV { posted.append(($0, $1)) }
+        #expect(posted.map(\.place) == [.cgSessionEventTap, .cgSessionEventTap])
+        #expect(posted.map(\.event.type) == [.keyDown, .keyUp])
+        for (event, _) in posted {
+            #expect(event.flags.contains(.maskCommand))
+            #expect(event.getIntegerValueField(.keyboardEventKeycode) == Int64(PasteKey.current()))
+        }
+    }
+
     @Test func pasteKeyTypesVUnderTheCurrentLayout() throws {
         let layout = try #require(PasteKey.currentLayoutData())
         let key = try #require(PasteKey.virtualKey(forCharacter: "v", layoutData: layout))

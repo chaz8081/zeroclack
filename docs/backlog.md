@@ -32,7 +32,7 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 ## Needs the owner
 
 - **Hand checks:** `docs/verification/2026-12-22-ux-and-install.md` first (Open at Login is waiting for the next restart), then `docs/verification/open-checks.md`. They include item 1, spoken numbers and seams, which has not been tried in the app.
-- **31. macOS 27.3.** The owner's Mac has had 27.3.1 since 2026-12-25, and zclack pastes there with every app allowed. Not tried yet: only chosen apps, **Ask First** and the clipboard. Work through [the check list](verification/2026-12-25-macos-27-3.md).
+- **31. macOS 27.3.** The owner's Mac has had 27.3.1 since 2026-12-25, and zclack pastes there with every app allowed. With only chosen apps it did not. That is fixed (ADR-027) and has to be tried again, also with every app allowed. Not tried yet: **Ask First** and the clipboard. Work through [the check list](verification/2026-12-25-macos-27-3.md).
 - **32. macOS 26.** zclack says it runs on macOS 26, but has only been run on macOS 27. Run it there once, or raise the minimum.
 - **33. Required checks on `main`.** Both checks now report on every pull request, so require them in the repository's ruleset ([ADR-031](../DECISIONS.md#adr-031-a-red-result-means-a-fault), [their names](development.md#on-github)).
 

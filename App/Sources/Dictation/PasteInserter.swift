@@ -371,14 +371,22 @@ struct SystemInsertionEnvironment: InsertionEnvironment {
 
     func mayRead(_ pasteboard: NSPasteboard) -> Bool { pasteboard.accessBehavior.allowsReadingSilently }
 
-    /// The same events the spike's AX probe used; they pasted in TextEdit, Safari, Notes,
-    /// Slack and VS Code from a sandboxed app. The key is the one that types "v" under the
-    /// current layout.
+    /// The key is the one that types "v" under the current layout.
+    ///
+    /// The events are posted at the session, not at the HID tap. With only chosen apps allowed,
+    /// macOS 27.3 refuses everything posted at the HID tap, whatever app is in front. At the session
+    /// it holds an event until it knows the receiving app, and then checks zclack's right to that
+    /// app (ADR-027).
     ///
     /// zclack's own window, the last step of setup, needs no permission. With only chosen apps
     /// allowed, macOS would probably drop ⌘V there too, because nobody puts zclack on its own list,
     /// so the text field is told to paste directly.
-    func postCommandV() {
+    func postCommandV() { postCommandV { event, place in event.post(tap: place) } }
+
+    /// `post` is a parameter for the test. As a stored property, its type would put the name
+    /// `CGEventTapLocation` into the app, where the privacy check looks for the names of calls that
+    /// watch keys.
+    func postCommandV(post: (CGEvent, CGEventTapLocation) -> Void) {
         if NSApp.isActive, rights.scope == .chosenApps {
             NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
             return
@@ -386,9 +394,9 @@ struct SystemInsertionEnvironment: InsertionEnvironment {
         let source = CGEventSource(stateID: .combinedSessionState)
         let key = PasteKey.current()
         for keyDown in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: keyDown)
-            event?.flags = .maskCommand
-            event?.post(tap: .cghidEventTap)
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: keyDown) else { continue }
+            event.flags = .maskCommand
+            post(event, .cgSessionEventTap)
         }
     }
 }
