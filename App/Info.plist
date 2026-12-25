@@ -28,5 +28,7 @@
 	<string>zclack listens only while you dictate. Audio is processed on this Mac and never leaves it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>zclack transcribes your speech on this Mac. Nothing is sent to Apple or anyone else.</string>
+	<key>ZclackSourceDate</key>
+	<string>$(ZCLACK_SOURCE_DATE)</string>
 </dict>
 </plist>

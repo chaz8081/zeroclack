@@ -80,7 +80,7 @@ task update
 
 Settings, history and imported models are kept. macOS should keep the permissions too, because the app's identifier and certificate stay the same.
 
-The menu's **About zclack** item shows the version and build number you have. To compare it with the source code in this folder:
+The menu's **About zclack** item shows the version and build number you have. Settings → About adds how old its source code is, because zclack never looks for updates, and **What's New…** there opens the [changelog](../../CHANGELOG.md) in your browser. To compare your copy with the source code in this folder:
 
 ```bash
 task version
