@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import Testing
 import ZclackCore
 @testable import Zclack
@@ -27,6 +28,39 @@ final class FakePasteRights: PasteRights {
     func choose(_ apps: Set<String>) { (coverEveryApp, coverSomeApp, chosenApps) = (false, true, apps) }
 }
 
+/// An app that owns the clipboard and makes what is on it only when something asks. The text comes
+/// at once, everything else slowly.
+final class SlowOwner: NSObject, NSPasteboardItemDataProvider {
+    private let delay: TimeInterval
+    private let bytes: Int
+    private let requests = Mutex<[NSPasteboard.PasteboardType]>([])
+    var asked: [NSPasteboard.PasteboardType] { requests.withLock { $0 } }
+
+    init(delay: TimeInterval = 0, bytes: Int = 3) {
+        self.delay = delay
+        self.bytes = bytes
+    }
+
+    func item(_ types: [NSPasteboard.PasteboardType], markers: [NSPasteboard.PasteboardType] = []) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setDataProvider(self, forTypes: types)
+        for marker in markers { item.setData(Data(), forType: marker) }
+        return item
+    }
+
+    nonisolated func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        requests.withLock { $0.append(type) }
+        if type == .string {
+            item.setString("old", forType: type)
+        } else {
+            Thread.sleep(forTimeInterval: delay)
+            item.setData(Data(count: bytes), forType: type)
+        }
+    }
+}
+
 /// The system and the app in front, which reads the text when it gets ⌘V.
 @MainActor
 private final class FakeEnvironment: InsertionEnvironment {
@@ -44,6 +78,8 @@ private final class FakeEnvironment: InsertionEnvironment {
     var pastes = 0
     var onPaste: (() -> Void)?
     func waitForModifierRelease(timeout: Duration) async -> Bool { modifiersReleased }
+    var clipboardIsOpen = true
+    func mayRead(_ pasteboard: NSPasteboard) -> Bool { clipboardIsOpen }
     func postCommandV() {
         pastes += 1
         onPaste?()
@@ -68,11 +104,12 @@ private final class FakeEnvironment: InsertionEnvironment {
     }
 
     private func inserter(
-        restoreDelay: Duration = .zero, readDeadline: Duration = .milliseconds(50), lateReadLimit: Duration = .milliseconds(100)
+        restoreDelay: Duration = .zero, readDeadline: Duration = .milliseconds(50), lateReadLimit: Duration = .milliseconds(100),
+        pasteLimits: PasteboardReader.Limits = .init(time: .seconds(5))
     ) -> PasteInserter {
         PasteInserter(
             pasteboard: pasteboard, environment: environment, readDeadline: readDeadline, restoreDelay: restoreDelay,
-            lateReadLimit: lateReadLimit)
+            lateReadLimit: lateReadLimit, earlyLimits: .init(time: .seconds(5), bytes: pasteLimits.bytes), pasteLimits: pasteLimits)
     }
 
     private func types() -> [NSPasteboard.PasteboardType] { pasteboard.pasteboardItems?.first?.types ?? [] }
@@ -451,6 +488,162 @@ private final class FakeEnvironment: InsertionEnvironment {
         let before = pasteboard.changeCount
         #expect(pasteboard.writeLocal([]) != before)
         #expect((pasteboard.pasteboardItems ?? []).isEmpty)
+        pasteboard.releaseGlobally()
+    }
+
+    /// Everything around the paste must stay too quick to notice. It takes well under 1 ms; the limit
+    /// leaves room for a busy Mac.
+    @Test func commandVAndTheTextComeAtOnce() async {
+        environment.takesText = false
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let clock = ContinuousClock()
+        var sent: [Duration] = [], read: [Duration] = []
+        for n in 0..<40 {
+            putOldContents()
+            view.string = ""
+            let start = clock.now
+            environment.onPaste = {
+                sent.append(clock.now - start)
+                view.readSelection(from: self.pasteboard, type: .string)
+                read.append(clock.now - start)
+            }
+            #expect(await insertAndRestore("Text \(n).") == .pasted)
+            #expect(view.string == "Text \(n).")
+        }
+        #expect(sent.sorted()[20] < .milliseconds(20))
+        #expect(read.sorted()[20] < .milliseconds(20))
+        pasteboard.releaseGlobally()
+    }
+
+    // MARK: The old clipboard (ADR-027)
+
+    /// Waits until the app that owns the clipboard has been asked for `type`.
+    private func waitUntil(_ owner: SlowOwner, isAskedFor type: NSPasteboard.PasteboardType) async {
+        for _ in 0..<1000 where !owner.asked.contains(type) { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    @Test func aSlowClipboardIsReadWhileThePersonSpeaks() async {
+        let owner = SlowOwner(delay: 0.3)
+        pasteboard.writeLocal([owner.item([.png, .string])])
+        let inserter = inserter()
+        let clock = ContinuousClock()
+        let start = clock.now
+        inserter.prepare()
+        #expect(clock.now - start < .milliseconds(200)) // the main thread doesn't wait for the picture
+        await waitUntil(owner, isAskedFor: .png)
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect(environment.taken == ["new text"])
+        #expect(inserter.clipboardLoss == nil)
+        #expect(owner.asked == [.string, .png]) // once each: nothing is read again at the paste
+        #expect(pasteboard.string(forType: .string) == "old")
+        #expect(pasteboard.data(forType: .png)?.count == 3)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test(arguments: [true, false]) func commandVDoesNotWaitForASlowClipboard(prepared: Bool) async {
+        let owner = SlowOwner(delay: 3)
+        pasteboard.writeLocal([owner.item([.png, .string])])
+        let inserter = inserter(pasteLimits: .init(time: .milliseconds(100)))
+        if prepared {
+            inserter.prepare()
+            await waitUntil(owner, isAskedFor: .png)
+        }
+        let clock = ContinuousClock()
+        let start = clock.now
+        var sent: Duration?
+        environment.onPaste = { sent = clock.now - start }
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect((sent ?? .seconds(9)) < .seconds(1.5))
+        #expect(inserter.clipboardLoss == ClipboardLoss(reason: .tooSlow, isPartial: true))
+        #expect(pasteboard.string(forType: .string) == "old") // the text comes back without the picture
+        #expect(!types().contains(.png))
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func whatTheUserCopiedWhileSpeakingIsWhatComesBack() async {
+        putOldContents()
+        let inserter = inserter()
+        inserter.prepare()
+        pasteboard.writeLocal(string: "copied meanwhile")
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect(inserter.clipboardLoss == nil)
+        #expect(pasteboard.string(forType: .string) == "copied meanwhile")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func contentsThatAreTooBigAreNotPutBack() async {
+        let owner = SlowOwner(bytes: 2_000)
+        pasteboard.writeLocal([owner.item([.png])])
+        let inserter = inserter(pasteLimits: .init(time: .seconds(5), bytes: 1_000))
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect(inserter.clipboardLoss == ClipboardLoss(reason: .tooBig, isPartial: false))
+        #expect((pasteboard.pasteboardItems ?? []).isEmpty) // the dictated text doesn't stay in its place
+        // The next paste starts afresh.
+        putOldContents()
+        #expect(await insertAndRestore("more text", with: inserter) == .pasted)
+        #expect(inserter.clipboardLoss == nil)
+        #expect(pasteboard.string(forType: .string) == "old")
+        pasteboard.releaseGlobally()
+    }
+
+    /// macOS would bring up a question in the middle of the dictation, or refuses.
+    @Test func aClipboardThatIsNotOpenIsNotRead() async {
+        let owner = SlowOwner()
+        pasteboard.writeLocal([owner.item([.string])])
+        environment.clipboardIsOpen = false
+        let inserter = inserter()
+        inserter.prepare()
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect(environment.taken == ["new text"])
+        #expect(owner.asked.isEmpty)
+        #expect(inserter.clipboardLoss == ClipboardLoss(reason: .notAllowed, isPartial: false))
+        #expect((pasteboard.pasteboardItems ?? []).isEmpty)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test(arguments: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
+    func aPasswordIsNotEvenRead(marker: String) async {
+        let owner = SlowOwner()
+        pasteboard.writeLocal([owner.item([.string], markers: [.init(marker)])])
+        let inserter = inserter()
+        inserter.prepare()
+        #expect(await insertAndRestore("new text", with: inserter) == .pasted)
+        #expect(owner.asked.isEmpty)
+        #expect(inserter.clipboardLoss == nil) // meant to go
+        #expect((pasteboard.pasteboardItems ?? []).isEmpty)
+        pasteboard.releaseGlobally()
+    }
+
+    /// zclack reads the clipboard only to put it back.
+    @Test func theClipboardIsNotReadIfNothingWillBePasted() async {
+        let owner = SlowOwner()
+        pasteboard.writeLocal([owner.item([.string])])
+        let inserter = inserter()
+        environment.isSecureInputActive = true
+        inserter.prepare()
+        #expect(await inserter.insert("secret") == .blockedBySecureInput)
+        environment.isSecureInputActive = false
+        environment.fakeRights.isOn = false
+        inserter.prepare()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(owner.asked.isEmpty)
+        pasteboard.releaseGlobally()
+    }
+
+    /// Reading zclack's own text would count as taking it.
+    @Test func theNextDictationDoesNotTakeTheTextItself() async {
+        putOldContents()
+        environment.takesText = false
+        let inserter = inserter(lateReadLimit: .seconds(60))
+        var lateReads = 0
+        inserter.onLateRead = { lateReads += 1 }
+        #expect(await inserter.insert("first") == .notTaken(nil))
+        inserter.prepare()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(lateReads == 0)
+        environment.takesText = true
+        #expect(await insertAndRestore("second", with: inserter) == .pasted)
+        #expect(pasteboard.string(forType: .string) == "old")
         pasteboard.releaseGlobally()
     }
 

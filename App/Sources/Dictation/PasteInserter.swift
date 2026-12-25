@@ -16,6 +16,8 @@ protocol InsertionEnvironment {
     /// Waits until no modifier keys are held (the hotkey's ⌃⌥), or until `timeout`.
     /// Returns true if they were released, false if some are still held.
     func waitForModifierRelease(timeout: Duration) async -> Bool
+    /// macOS lets zclack read this pasteboard without asking the user.
+    func mayRead(_ pasteboard: NSPasteboard) -> Bool
     func postCommandV()
 }
 
@@ -70,14 +72,19 @@ final class PasteInserter: TextInserter {
     }
 
     var onLateRead: (@MainActor () -> Void)?
+    private(set) var clipboardLoss: ClipboardLoss?
 
     private let pasteboard: NSPasteboard
     private let environment: any InsertionEnvironment
     private let readDeadline: Duration
     private let restoreDelay: Duration
     private let lateReadLimit: Duration
+    private let earlyLimits: PasteboardReader.Limits
+    private let pasteLimits: PasteboardReader.Limits
     private let joiner: DictationJoiner?
     private var current: Paste?
+    /// The clipboard as it was when the dictation started.
+    private var early: PasteboardReader?
     private var lastID = 0
 
     init(
@@ -86,6 +93,8 @@ final class PasteInserter: TextInserter {
         readDeadline: Duration = PasteInserter.defaultReadDeadline,
         restoreDelay: Duration = PasteInserter.defaultRestoreDelay,
         lateReadLimit: Duration = PasteInserter.defaultLateReadLimit,
+        earlyLimits: PasteboardReader.Limits = .whileSpeaking,
+        pasteLimits: PasteboardReader.Limits = .beforePaste,
         joiner: DictationJoiner? = nil
     ) {
         self.pasteboard = pasteboard
@@ -93,6 +102,8 @@ final class PasteInserter: TextInserter {
         self.readDeadline = readDeadline
         self.restoreDelay = restoreDelay
         self.lateReadLimit = lateReadLimit
+        self.earlyLimits = earlyLimits
+        self.pasteLimits = pasteLimits
         self.joiner = joiner
     }
 
@@ -106,7 +117,25 @@ final class PasteInserter: TextInserter {
 
     var isSecureInputActive: Bool { environment.isSecureInputActive }
 
+    /// Looks at the clipboard while the person speaks, because that can take long. Only if a paste
+    /// can follow: zclack reads the clipboard for nothing else than putting it back.
+    func prepare() {
+        unprepare()
+        let rights = environment.rights
+        guard !environment.isSecureInputActive, rights.coverEveryApp || rights.coverSomeApp else { return }
+        // With the last text still there, reading would count as taking it.
+        guard !holdsOurText else { return }
+        early = readClipboard(earlyLimits)
+    }
+
+    func unprepare() {
+        early?.discard()
+        early = nil
+    }
+
     func insert(_ text: String) async -> InsertionOutcome {
+        clipboardLoss = nil
+        defer { unprepare() }
         let outcome = await paste(text)
         if outcome != .pasted { joiner?.forget() }
         return outcome
@@ -124,20 +153,35 @@ final class PasteInserter: TextInserter {
         }
         // A still-held ⌃⌥ would turn ⌘V into ⌃⌥⌘V, which may trigger something else.
         guard await environment.waitForModifierRelease(timeout: .milliseconds(500)) else { return copyOnly(text) }
+        let old = await oldContents()
         // A password field may have taken focus while we waited.
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
 
-        // The clipboard may still hold the previous dictation: carry the user's contents over, so
-        // the snapshot never captures our own text.
-        let old = endCurrentPaste() ?? PasteboardSnapshot(pasteboard)
+        clipboardLoss = old.loss
         if await send(text, replacing: old) { return .pasted }
         // Asked again now, because the right to every app can be out of date.
         let answer = app.flatMap { rights.cover($0.bundleIdentifier) }
         return .notTaken(PasteDecision.mayNeedPermission(everyApp: everyApp, answer: answer) ? app : nil)
     }
 
+    private func readClipboard(_ limits: PasteboardReader.Limits) -> PasteboardReader {
+        PasteboardReader(pasteboard, limits: limits, mayRead: environment.mayRead(pasteboard))
+    }
+
+    /// What the user has on the clipboard, to put it back later. ⌘V waits for this, so it takes no
+    /// longer than `pasteLimits.time`.
+    private func oldContents() async -> PasteboardSnapshot {
+        // The clipboard still holds the previous dictation: what was there before it is known.
+        if holdsOurText, let current { return current.old }
+        let unchanged = early.flatMap { $0.changeCount == pasteboard.changeCount ? $0 : nil }
+        let reader = unchanged ?? readClipboard(pasteLimits)
+        let old = await reader.snapshot(within: pasteLimits.time)
+        // Copied in this very moment: too late to read it, and what was read is out of date.
+        return reader.changeCount == pasteboard.changeCount ? old : .lost(.tooSlow)
+    }
+
     private func copyOnly(_ text: String, outcome: InsertionOutcome = .copiedOnly) -> InsertionOutcome {
-        _ = endCurrentPaste()
+        endCurrentPaste()
         pasteboard.writeLocal(string: text)
         return outcome
     }
@@ -151,6 +195,7 @@ final class PasteInserter: TextInserter {
         // Only what is pasted changes: the panel, history and a copy keep the text as it was said.
         let pasted = joiner?.joined(text) ?? text
         let promise = PromisedText(pasted) { [weak self] in self?.textWasRead(id) }
+        endCurrentPaste()
         let ours = pasteboard.writeLocal([promise.item(markers: Self.transientTypes)])
         current = Paste(id: id, text: text, old: old, ours: ours, promise: promise)
         if let joiner {
@@ -203,14 +248,11 @@ final class PasteInserter: TextInserter {
         if let text { pasteboard.writeLocal(string: text) }
     }
 
-    /// Another text is about to take the clipboard. Returns what the user had there, if our text is
-    /// still in its place.
-    private func endCurrentPaste() -> PasteboardSnapshot? {
-        let old = holdsOurText ? current?.old : nil
+    /// Another text is about to take the clipboard.
+    private func endCurrentPaste() {
         current?.timer?.cancel()
         answerCaller(false)
         current = nil
-        return old
     }
 
     private var holdsOurText: Bool { current.map { $0.ours == pasteboard.changeCount } ?? false }
@@ -227,38 +269,6 @@ final class PasteInserter: TextInserter {
             try? await Task.sleep(for: delay)
             if !Task.isCancelled { step(self) }
         }
-    }
-}
-
-/// Every item and type on a pasteboard, as data.
-struct PasteboardSnapshot {
-    private let items: [[(NSPasteboard.PasteboardType, Data)]]
-
-    init(_ pasteboard: NSPasteboard) {
-        items = (pasteboard.pasteboardItems ?? [])
-            .map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Marked concealed (a password) or transient by the app that wrote it.
-    var isSensitive: Bool {
-        items.contains { pairs in
-            pairs.contains { $0.0 == PasteInserter.concealedType || $0.0 == PasteInserter.transientType }
-        }
-    }
-
-    /// Puts the items back, marked auto-generated so clipboard managers do not log them again. What
-    /// a password manager marked to clear itself is not brought back: the pasteboard is cleared.
-    func restore(to pasteboard: NSPasteboard) {
-        let restored = (isSensitive ? [] : items).map { pairs in
-            let item = NSPasteboardItem()
-            for (type, data) in pairs { item.setData(data, forType: type) }
-            if item.data(forType: PasteInserter.autoGeneratedType) == nil {
-                item.setData(Data(), forType: PasteInserter.autoGeneratedType)
-            }
-            return item
-        }
-        pasteboard.writeLocal(restored)
     }
 }
 
@@ -336,6 +346,8 @@ struct SystemInsertionEnvironment: InsertionEnvironment {
         }
         return released()
     }
+
+    func mayRead(_ pasteboard: NSPasteboard) -> Bool { pasteboard.accessBehavior.allowsReadingSilently }
 
     /// The same events the spike's AX probe used; they pasted in TextEdit, Safari, Notes,
     /// Slack and VS Code from a sandboxed app. The key is the one that types "v" under the

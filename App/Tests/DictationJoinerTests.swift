@@ -24,6 +24,7 @@ final class FakeDesk: InsertionEnvironment {
     var rights: any PasteRights { fakeRights }
     var frontApp: PasteTarget? { app.map { PasteTarget(name: "App \($0)", bundleIdentifier: "dev.zclack.tests.app\($0)") } }
     func waitForModifierRelease(timeout: Duration) async -> Bool { true }
+    func mayRead(_ pasteboard: NSPasteboard) -> Bool { true }
     func postCommandV() {
         if takesText { pasted.append(pasteboard.string(forType: .string) ?? "") }
         if countsOwnPaste { typeKey() }

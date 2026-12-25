@@ -77,6 +77,27 @@ public enum InsertionOutcome: Sendable, Equatable {
     case blockedBySecureInput
 }
 
+/// What was on the clipboard before a paste does not come back, or not all of it (ADR-027).
+public struct ClipboardLoss: Sendable, Equatable {
+    public enum Reason: Sendable {
+        /// The app that owns it did not hand it over in time.
+        case tooSlow
+        /// More than zclack keeps in memory.
+        case tooBig
+        /// macOS would ask the user before zclack may read the clipboard, or refuses.
+        case notAllowed
+    }
+
+    public var reason: Reason
+    /// Only some forms of it are missing: a table comes back as text, without its picture.
+    public var isPartial: Bool
+
+    public init(reason: Reason, isPartial: Bool) {
+        self.reason = reason
+        self.isPartial = isPartial
+    }
+}
+
 @MainActor
 public protocol TextInserter: AnyObject {
     /// A password field (or similar) has turned on secure input, so text heard now may be a password.
@@ -84,6 +105,12 @@ public protocol TextInserter: AnyObject {
     func insert(_ text: String) async -> InsertionOutcome
     /// Called if the text is read after all, once `insert` has returned `notTaken`.
     var onLateRead: (@MainActor () -> Void)? { get set }
+    /// Set after `insert` if the old clipboard can't be put back, or not all of it.
+    var clipboardLoss: ClipboardLoss? { get }
+    /// A dictation has started: the time to look at the clipboard, which `insert` will put back.
+    func prepare()
+    /// The dictation ended, and there is nothing to insert. Not needed after `insert`.
+    func unprepare()
 }
 
 extension TextInserter {
@@ -91,6 +118,9 @@ extension TextInserter {
         get { nil }
         set {}
     }
+    public var clipboardLoss: ClipboardLoss? { nil }
+    public func prepare() {}
+    public func unprepare() {}
 }
 
 public struct DictationResult: Sendable, Equatable {
