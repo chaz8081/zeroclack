@@ -135,9 +135,9 @@ final class HistoryStore {
 
     /// Entries whose text contains `query` (case- and diacritic-insensitive); all for a blank query.
     func items(matching query: String) -> [HistoryItem] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return items }
-        return items.filter { $0.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let term = HistorySearch.term(query)
+        guard !term.isEmpty else { return items }
+        return items.filter { HistorySearch.text($0.text, contains: term) }
     }
 
     /// The entry's audio file, if it has one.

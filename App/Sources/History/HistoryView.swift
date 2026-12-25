@@ -5,12 +5,17 @@ import SwiftUI
 /// Delete. Everything it shows and plays is read from this Mac.
 struct HistoryView: View {
     let history: HistoryStore
-    @State private var query = ""
+    @State private var search: HistorySearch
     @State private var player = HistoryPlayer()
     @State private var confirmingDeleteAll = false
 
+    init(history: HistoryStore) {
+        self.history = history
+        _search = State(initialValue: HistorySearch { history.items })
+    }
+
     var body: some View {
-        let items = history.items(matching: query)
+        @Bindable var search = search
         NavigationStack {
             Group {
                 if history.items.isEmpty {
@@ -20,15 +25,15 @@ struct HistoryView: View {
                         description: Text(history.isEnabled
                             ? "Dictations you make are saved here, on this Mac only."
                             : "History is off. Turn it on in Settings → Privacy."))
-                } else if items.isEmpty {
+                } else if let query = search.queryWithoutResults {
                     ContentUnavailableView.search(text: query)
                 } else {
-                    List(items) { item in
+                    List(search.shown) { item in
                         HistoryRow(item: item, history: history, player: player)
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Search history")
+            .searchable(text: $search.query, prompt: "Search history")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     // Enabled whenever a history folder exists, even one that can't be read.
@@ -59,6 +64,7 @@ struct HistoryView: View {
         .onDisappear { player.stop() }
         // An entry deleted elsewhere (Settings' Delete All, say) stops its playback.
         .onChange(of: history.items) { _, items in
+            search.entriesChanged()
             if let id = player.playingID, !items.contains(where: { $0.id == id && $0.hasAudio }) { player.stop() }
         }
     }
