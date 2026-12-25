@@ -120,6 +120,8 @@ xcrun swift test --no-parallel --package-path Packages/ZclackCore --filter Zclac
 
 Some tests run only when an environment variable asks for them, so `run-all.sh` skips them on every Mac: most tests of the real engines (`ZCLACK_INTEGRATION=1`), the ones that turn the microphone on (`ZCLACK_MIC_TESTS=1`) and one that measures memory (`ZCLACK_MEMORY_TEST=1`). The test files say what each needs.
 
+`Tests/draft-kill/run.sh` is not part of `run-all.sh`. Run it after a change to how the draft file is written (ADR-029): it kills a writing process with SIGKILL 500 times and checks that the draft is always whole, and runs a control that writes in place and must fail.
+
 ### Privacy checks
 
 `check-privacy.sh` fails unless all of this is true:

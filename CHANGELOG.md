@@ -19,6 +19,7 @@ There are no releases and no Git tags. What is listed under Unreleased is in `ma
 - The panel says when the end of a dictation may be missing.
 - Settings says which character an ⌥ hotkey takes away from typing, and when an imported model failed its check.
 - The menu shows the version and build.
+- A switch in Settings → Privacy, off by default, that keeps a draft of your words while you speak. After a crash or a quit, zclack offers the text again.
 
 ### Changed
 

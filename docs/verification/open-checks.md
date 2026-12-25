@@ -22,6 +22,16 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - The same again with **Quit**: zclack quits.
 - Dictate into a password field, then into TextEdit: after "Pasted", the panel shows the first text again, with **Copy** and **Dismiss**.
 
+## The draft (ADR-029)
+
+Turn on **Keep a draft while you speak** in Settings → Privacy first. The file is named in [PRIVACY.md](../../PRIVACY.md#a-draft-while-you-speak-off-by-default).
+
+- Dictate for a while, and during it click into a real password field (a website's, or `sudo` in Terminal with secure keyboard entry): the file is gone within a moment, and stays gone when you leave the field and speak on.
+- Force quit zclack (Activity Monitor) in the middle of a long dictation and open it again: the panel offers the text with **Copy** and **Dismiss**, and pastes nothing by itself. All but the last seconds are there.
+- After **Dismiss**, quit and reopen: nothing is offered.
+- Quit from the menu during a dictation: the alert says the text is offered again, and it is.
+- `tmutil isexcluded` on the `Draft.noindex` folder prints `[Excluded]`.
+
 ## Microphones (items 2 and 3, ADR-012)
 
 - Connect and disconnect AirPods during a dictation, and change the default input during one. The dictation carries on, or ends with the text pasted and a reason in the panel.
