@@ -187,6 +187,20 @@ import ZclackCore
         #expect(!everythingOnDisk().contains("hunter2"))
     }
 
+    @Test func ifTakingThePasswordOutCannotBeWrittenTheFileGoes() throws {
+        let store = makeStore()
+        store.begin(isSecureInputActive: false)
+        store.finish(.waiting("Earlier text."), isSecureInputActive: false)
+        store.begin(isSecureInputActive: false)
+        speak(store, "hunter2")
+        // A folder where the half-written file goes, so that no write can succeed.
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "Draft.json.new"), withIntermediateDirectories: false)
+        speak(store, "hunter2", secure: true)
+        #expect(!exists(file))
+        #expect(!everythingOnDisk().contains("hunter2"))
+    }
+
     // MARK: The loop
 
     @Test func theLoopLooksEveryTenthOfASecondAndWritesEveryTwo() async {

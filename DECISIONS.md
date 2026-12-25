@@ -33,14 +33,15 @@ The status is the one each entry records. The entry has the details.
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
 | [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
-| [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
-| [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
-| [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
-| [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
-| [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Proposed |
 | [024](#adr-024-no-words-nobody-said-and-no-lost-sentences) | No words nobody said, and no lost sentences | 2026-12-24 | Accepted. ADR-026 changes what counts as lost |
 | [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted |
 | [026](#adr-026-apples-words-fill-the-phrases-parakeet-skips) | Apple's words fill the phrases Parakeet skips | 2026-12-24 | Accepted |
+| [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
+| [029](#adr-029-a-draft-while-you-speak-off-by-default) | A draft while you speak, off by default | 2026-12-24 | Proposed |
+| [030](#adr-030-limits-for-saved-recordings) | Limits for saved recordings | 2026-12-24 | Proposed |
+| [031](#adr-031-a-red-result-means-a-fault) | A red result means a fault | 2026-12-24 | Proposed |
+| [032](#adr-032-how-zclack-would-be-shared) | How zclack would be shared | 2026-12-24 | Proposed |
+| [033](#adr-033-not-inserting-text-as-an-input-method-for-now) | Not inserting text as an input method, for now | 2026-12-24 | Proposed |
 
 ---
 
@@ -538,25 +539,42 @@ The status is the one each entry records. The entry has the details.
   - Words that Apple invented in a row of three or more would be put in. That did not happen in the measurements.
   - Apple's final words can come after Parakeet's text. The segment then changes once more, and its cleanup runs again.
 
-## ADR-031: A red result means a fault
+## ADR-028: A local error log, without words
 - **Date:** 2026-12-24
 - **Status:** Proposed
-- **Context:** A red check did not always mean that something was wrong. This amends ADR-023.
-  - Some tests have time limits. Of four full parallel runs of the core tests, two failed only because a limit was missed. Alone, those tests passed every time.
-  - Of the first 14 runs of Tests on GitHub, five ended red without a single step, because no Mac picked up the job.
-  - `main` could not require Tests: a pull request that changed only documents never got the check, and would have waited for it forever.
+- **Context:** zclack wrote no log. An unknown recognition error became "Speech recognition stopped unexpectedly. Try again.", and nobody could find out why (backlog 21). A log is a new place where data ends up, and zclack handles dictated text.
 - **Decision:**
-  - **Tests whose result depends on the Mac's speed run alone.** They are a target of their own, `ZclackCoreTimingTests`. `run-all.sh` runs it after the other core tests, one test at a time, before anything else compiles. No limit changed.
-  - **The Tests workflow starts for every change,** so its check always reports. A job on Linux decides with `Tools/ci/needs-mac-tests.sh`, by the same rule as before, whether the Mac job runs or is skipped. GitHub counts a skipped job as passed. When in doubt, the tests run, also when the Linux job itself fails.
-  - **The concurrency rule of Tests is on the Mac job,** not on the workflow. Otherwise a change to documents only, which now starts the workflow, would cancel the run of the code change before it.
-  - **A run that never started is restarted by hand** (`docs/development.md`).
-- **Privacy:** no change. The new job has read-only access, no secrets, and the same pinned action.
-- **Not chosen:** higher limits (they would hide real slowdowns); trying a failed test again (a fault that shows only sometimes would pass); restarting a run automatically (it needs a workflow with write access to Actions, which ADR-023 rules out); an action by someone else that filters changed files (a new dependency where a short script will do).
+  - **macOS's own log**, subsystem `dev.zclack.app`, and the last 100 events in memory for a diagnostics report the user reads and copies. No file of zclack's own, and nothing is sent.
+  - **The log takes no text.** An event is one of a short, fixed list. An error contributes its type name, its enum case without values, and its NSError domain and code. A domain must look like a system domain.
+  - **One place writes it.** The privacy check fails if other code in the app or its packages calls a logging function.
+  - **PRIVACY.md lists every event and field.**
+- **Not chosen:** error descriptions, which can contain paths and names; marking them private in the log, which a configuration profile undoes; a log file in the container, which zclack would have to size, protect and delete; crash or telemetry services.
 - **Consequences:**
-  - A change to documents only now also takes a short Linux job.
-  - A run that never started still has to be restarted by hand. Once the check is required, it holds up the merge until then.
-  - A full `swift test` of the core package still runs the timing tests together with the others, so a limit can be missed there.
-  - The decision to skip the Mac is made by the script as the pull request has it, as the workflow file always was.
+  - A failure can be named afterwards, but an error whose cause is only in its message (FluidAudio's `processingFailed`) says no more than its case.
+  - zclack cannot delete lines from macOS's log, and a system report sent to Apple includes them.
+  - FluidAudio writes its own lines to macOS's log. On the calls zclack makes they hold no dictated text, and macOS hides their run-time parts. This has to be checked again when FluidAudio is updated.
+
+## ADR-029: A draft while you speak, off by default
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** A crash or a power cut loses the whole dictation, however long it was (ADR-025, backlog 30). A draft on disk would save it. PRIVACY.md promised that dictated text is never on disk while history is off, so a draft needs its own switch and an exact statement of what it does.
+- **Decision:**
+  - **A switch,** **Keep a draft while you speak** (Settings → Privacy), off by default, stored as `draftEnabled`, independent of history. While it is off nothing is written and the folder does not exist. Turning it off removes the folder at once. Turning it on applies from the next dictation, because whether a password field was active earlier in a running one is not known.
+  - **One file,** `Application Support/Draft.noindex/Draft.json` in the sandbox container (text and time), mode 0600, the folder excluded from backups and kept out of Spotlight as for history. It is written beside itself and renamed, so a process that dies leaves the draft before or the new one. It is not forced to the disk.
+  - **One rule for one file:** the draft holds everything that a crash would lose and that may be written, which is the unpasted text waiting in the panel, then the dictation being spoken, joined as the panel joins them. Each part is removed on its own: the dictation when it is pasted or copied, the waiting text on Copy or Dismiss. So a later dictation does not replace a waiting text, a second unpasted text joins it, and Dismiss during a dictation leaves what is being spoken. Quitting does not remove it.
+  - **A password field** (macOS secure input) seen at any time during a dictation takes that dictation out of the draft, for good. The store looks every 100 ms, from the start to the delivery, and reads the text before it looks, so text heard while a field was seen is not written. Writes are at least 2 s apart while speaking; everything else is written or removed at once, and a write that should take text out but fails removes the file.
+  - **After a crash** the next launch offers the text in the panel with Copy and Dismiss, and never pastes it. It stays on disk until then. An empty or damaged draft is removed without a word.
+  - **Two copies** (Restart zclack): a lock on the folder (`flock`, released by the kernel when its holder dies) says whose draft it is. A copy without it neither reads, writes nor removes the draft, and no copy overwrites a draft it has not read or written. Turning the switch off is the exception: it removes the folder, and the other copy, which reads the same preference before each write, stops.
+  - **Shape:** `DraftRules` (pure, what the file should hold), `DraftDisk` (the file and lock, Foundation only), `DraftStore` (the switch, the pause between writes, the writing queue, and `watch`, the loop that feeds it while a dictation runs).
+- **Not chosen:** writing each confirmed sentence only (the last sentence, often long, would be lost); `F_FULLFSYNC` at each write (it makes the disk empty its cache every two seconds, for the rare power cut); encrypting the file with a key in the Keychain (the same user account can read both); SwiftData, as for history (a deleted row can stay in the file, ADR-015); removing the draft on quit (the text would be lost to a quit by mistake).
+- **Measured** (`Tests/draft-kill/run.sh`, this Mac, 2026-12-24): a writer killed with SIGKILL 500 times at random moments left a whole draft every time, the last one it had reported (381) or the next one (119); 96 kills left a half-written file beside it, which the next read removes. The control, writing over the file, left 121 damaged drafts in 500 kills. One write off the main thread: median 0.25 ms, worst 1.1 ms for 10 minutes of speech (1,500 words, 9 KB); median 0.5 ms, worst 1.3 ms for two hours (18,000 words, 106 KB). Deciding what to write takes under 0.01 ms on the main actor.
+- **Consequences:**
+  - With the switch on, dictated text is on disk with history off, unencrypted by zclack. Removal does not overwrite it, and a local APFS snapshot taken meanwhile can keep it.
+  - A power cut can lose more than a crash: the last seconds or more, or the whole draft (a damaged file is removed). A removal may not have reached the disk either, so a removed draft can come back.
+  - A crash loses at most about the last two seconds of recognized text. A crash between the paste and the removal offers pasted text again.
+  - A password field that appears and goes between two looks (100 ms, longer if the main thread is busy) is not noticed. Fields that don't turn on secure input are not seen at all. An app that keeps secure input on means no drafts.
+  - A write that fails (a full disk) is tried again at the next change; the user is not told.
+
 ## ADR-030: Limits for saved recordings
 - **Date:** 2026-12-24
 - **Status:** Proposed
@@ -576,20 +594,41 @@ The status is the one each entry records. The entry has the details.
   - A recording can outlive its date while zclack is not running or not used.
   - An update needs disk space for a second copy of the database for a moment.
   - An earlier version of zclack could still open an updated store in a test. It does not know about expiry, so recordings stay, and it may drop the dates.
-## ADR-028: A local error log, without words
+
+## ADR-031: A red result means a fault
 - **Date:** 2026-12-24
 - **Status:** Proposed
-- **Context:** zclack wrote no log. An unknown recognition error became "Speech recognition stopped unexpectedly. Try again.", and nobody could find out why (backlog 21). A log is a new place where data ends up, and zclack handles dictated text.
+- **Context:** A red check did not always mean that something was wrong. This amends ADR-023.
+  - Some tests have time limits. Of four full parallel runs of the core tests, two failed only because a limit was missed. Alone, those tests passed every time.
+  - Of the first 14 runs of Tests on GitHub, five ended red without a single step, because no Mac picked up the job.
+  - `main` could not require Tests: a pull request that changed only documents never got the check, and would have waited for it forever.
 - **Decision:**
-  - **macOS's own log**, subsystem `dev.zclack.app`, and the last 100 events in memory for a diagnostics report the user reads and copies. No file of zclack's own, and nothing is sent.
-  - **The log takes no text.** An event is one of a short, fixed list. An error contributes its type name, its enum case without values, and its NSError domain and code. A domain must look like a system domain.
-  - **One place writes it.** The privacy check fails if other code in the app or its packages calls a logging function.
-  - **PRIVACY.md lists every event and field.**
-- **Not chosen:** error descriptions, which can contain paths and names; marking them private in the log, which a configuration profile undoes; a log file in the container, which zclack would have to size, protect and delete; crash or telemetry services.
+  - **Tests whose result depends on the Mac's speed run alone.** They are a target of their own, `ZclackCoreTimingTests`. `run-all.sh` runs it after the other core tests, one test at a time, before anything else compiles. No limit changed.
+  - **The Tests workflow starts for every change,** so its check always reports. A job on Linux decides with `Tools/ci/needs-mac-tests.sh`, by the same rule as before, whether the Mac job runs or is skipped. GitHub counts a skipped job as passed. When in doubt, the tests run, also when the Linux job itself fails.
+  - **The concurrency rule of Tests is on the Mac job,** not on the workflow. Otherwise a change to documents only, which now starts the workflow, would cancel the run of the code change before it.
+  - **A run that never started is restarted by hand** (`docs/development.md`).
+- **Privacy:** no change. The new job has read-only access, no secrets, and the same pinned action.
+- **Not chosen:** higher limits (they would hide real slowdowns); trying a failed test again (a fault that shows only sometimes would pass); restarting a run automatically (it needs a workflow with write access to Actions, which ADR-023 rules out); an action by someone else that filters changed files (a new dependency where a short script will do).
 - **Consequences:**
-  - A failure can be named afterwards, but an error whose cause is only in its message (FluidAudio's `processingFailed`) says no more than its case.
-  - zclack cannot delete lines from macOS's log, and a system report sent to Apple includes them.
-  - FluidAudio writes its own lines to macOS's log. On the calls zclack makes they hold no dictated text, and macOS hides their run-time parts. This has to be checked again when FluidAudio is updated.
+  - A change to documents only now also takes a short Linux job.
+  - A run that never started still has to be restarted by hand. Once the check is required, it holds up the merge until then.
+  - A full `swift test` of the core package still runs the timing tests together with the others, so a limit can be missed there.
+  - The decision to skip the Mac is made by the script as the pull request has it, as the workflow file always was.
+
+## ADR-032: How zclack would be shared
+- **Date:** 2026-12-24
+- **Status:** Proposed
+- **Context:** zclack is for its owner and is built from source (ADR-017). ADR-003 chose Developer ID and notarization for the day it is shared. That day has not come. The steps can be ready, so that only the decision and an Apple developer account are missing.
+- **Decision:** When the owner decides to share zclack, it is a direct download from GitHub and the owner's own Homebrew tap. `Tools/release.sh` prepares the files, and the owner publishes them by hand ([Release zclack](docs/release.md)). This adds to ADR-003 and ADR-017 and changes neither.
+- **Not chosen:**
+  - **The Mac App Store as the main way.** ADR-003 named the sandbox. zclack has used it since ADR-008, so that reason is gone. The reason now is that App Review has [refused a clipboard app that sends ⌘V, twice](https://developer.apple.com/forums/thread/820594), and the store editions of two other dictation apps only copy the text ([TypeWhisper](https://github.com/TypeWhisper/typewhisper-mac), [Yap](https://yapapp.cc/mac)). An edition that only copies stays possible.
+  - **An updater inside the app.** [Sparkle in a sandboxed app](https://sparkle-project.org/documentation/sandboxing/) needs helper programs and sandbox exceptions, which `check-privacy.sh` forbids. Updates come through Homebrew or the browser.
+  - **Releasing from GitHub.** The certificate stays on the owner's Mac (ADR-023). GitHub only checks a published release, with read access and no secrets.
+- **Consequences:**
+  - zclack does not say when there is a new version.
+  - Someone who installed from source gets asked for the permissions again, because the signature changes.
+  - The script has not run against Apple's service, because there is no account.
+
 ## ADR-033: Not inserting text as an input method, for now
 - **Date:** 2026-12-24
 - **Status:** Proposed
@@ -604,16 +643,3 @@ The status is the one each entry records. The entry has the details.
 - **Consequences:**
   - zclack keeps three entitlements, no temporary exception and one program. The typing promise stands as written.
   - People who refuse the permission keep copy-only mode.
-## ADR-032: How zclack would be shared
-- **Date:** 2026-12-24
-- **Status:** Proposed
-- **Context:** zclack is for its owner and is built from source (ADR-017). ADR-003 chose Developer ID and notarization for the day it is shared. That day has not come. The steps can be ready, so that only the decision and an Apple developer account are missing.
-- **Decision:** When the owner decides to share zclack, it is a direct download from GitHub and the owner's own Homebrew tap. `Tools/release.sh` prepares the files, and the owner publishes them by hand ([Release zclack](docs/release.md)). This adds to ADR-003 and ADR-017 and changes neither.
-- **Not chosen:**
-  - **The Mac App Store as the main way.** ADR-003 named the sandbox. zclack has used it since ADR-008, so that reason is gone. The reason now is that App Review has [refused a clipboard app that sends ⌘V, twice](https://developer.apple.com/forums/thread/820594), and the store editions of two other dictation apps only copy the text ([TypeWhisper](https://github.com/TypeWhisper/typewhisper-mac), [Yap](https://yapapp.cc/mac)). An edition that only copies stays possible.
-  - **An updater inside the app.** [Sparkle in a sandboxed app](https://sparkle-project.org/documentation/sandboxing/) needs helper programs and sandbox exceptions, which `check-privacy.sh` forbids. Updates come through Homebrew or the browser.
-  - **Releasing from GitHub.** The certificate stays on the owner's Mac (ADR-023). GitHub only checks a published release, with read access and no secrets.
-- **Consequences:**
-  - zclack does not say when there is a new version.
-  - Someone who installed from source gets asked for the permissions again, because the signature changes.
-  - The script has not run against Apple's service, because there is no account.
