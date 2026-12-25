@@ -12,31 +12,31 @@ struct DictationSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Clean Up Text", isOn: Bindable(model).cleanupRules)
+                Toggle("Clean Up Text", isOn: Bindable(model.options).cleanupRules)
                 SettingsNote("Removes fillers such as \"um\", fixes spacing and capitals, and turns a spoken \"new line\" "
                     + "or \"new paragraph\" into a line break.")
             }
             Section {
-                Toggle("AI Cleanup (Apple Intelligence)", isOn: Bindable(model).aiCleanup)
+                Toggle("AI Cleanup (Apple Intelligence)", isOn: Bindable(model.options).aiCleanup)
                     .disabled(!model.engines.aiCleanup.isAvailable)
                 SettingsNote(aiDetail)
-                if model.speechMode == .appleOnly {
+                if model.options.speechMode == .appleOnly {
                     SettingsNote("AI cleanup works on Parakeet's sentences, so it is not used while Recognition is set to Apple only.")
                 }
             }
             Section {
-                Toggle("Join Dictations in a Row (Trial)", isOn: Bindable(model).joinsDictations)
+                Toggle("Join Dictations in a Row (Trial)", isOn: Bindable(model.options).joinsDictations)
                 SettingsNote("When you dictate again in the same app without typing or clicking in between, zclack adds "
                     + "the missing space, and no capital in the middle of a sentence. For this it asks macOS how many "
                     + "keys and clicks there were, never which.")
             }
             Section {
-                Picker("Recognition", selection: Bindable(model).speechMode) {
-                    Text("Parakeet (best accuracy)").tag(AppModel.SpeechMode.parakeet)
-                    Text("Apple only (fastest)").tag(AppModel.SpeechMode.appleOnly)
+                Picker("Recognition", selection: Bindable(model.options).speechMode) {
+                    Text("Parakeet (best accuracy)").tag(DictationOptions.SpeechMode.parakeet)
+                    Text("Apple only (fastest)").tag(DictationOptions.SpeechMode.appleOnly)
                 }
                 .pickerStyle(.radioGroup)
-                switch model.speechMode {
+                switch model.options.speechMode {
                 case .parakeet:
                     SettingsNote("Apple's recognizer shows live text, then Parakeet re-transcribes each sentence for "
                         + "better accuracy. \(model.engines.refinement.setupDetail)")
@@ -65,7 +65,7 @@ struct DictationSettings: View {
         case .available:
             "Apple Intelligence's on-device model removes false starts and restarts. The text stays on this Mac."
         case .unavailable(let reason):
-            "\(reason) Dictation still works" + (model.cleanupRules ? "; zclack uses its cleanup rules." : ".")
+            "\(reason) Dictation still works" + (model.options.cleanupRules ? "; zclack uses its cleanup rules." : ".")
         case .unknown:
             "Checking whether Apple Intelligence is available…"
         }

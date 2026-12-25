@@ -262,24 +262,24 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func cleanupSettingsDefaultOnAndPersist() {
         let model = makeModel()
-        #expect(model.cleanupRules)
-        #expect(model.aiCleanup)
-        model.cleanupRules = false
-        model.aiCleanup = false
+        #expect(model.options.cleanupRules)
+        #expect(model.options.aiCleanup)
+        model.options.cleanupRules = false
+        model.options.aiCleanup = false
         let reloaded = makeModel()
-        #expect(!reloaded.cleanupRules)
-        #expect(!reloaded.aiCleanup)
+        #expect(!reloaded.options.cleanupRules)
+        #expect(!reloaded.options.aiCleanup)
     }
 
     @Test func joiningDictationsDefaultsOffAndPersists() {
         let joiner = FakeDesk().makeJoiner()
         let model = makeModel(joiner: joiner)
-        #expect(!model.joinsDictations)
+        #expect(!model.options.joinsDictations)
         #expect(!joiner.isEnabled)
-        model.joinsDictations = true
+        model.options.joinsDictations = true
         #expect(joiner.isEnabled)
         let reloaded = FakeDesk().makeJoiner(enabled: false)
-        #expect(makeModel(joiner: reloaded).joinsDictations)
+        #expect(makeModel(joiner: reloaded).options.joinsDictations)
         #expect(reloaded.isEnabled)
     }
 
@@ -289,7 +289,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let joiner = desk.makeJoiner()
         let inserter = PasteInserter(pasteboard: desk.pasteboard, environment: desk, restoreDelay: .zero, joiner: joiner)
         let model = makeModel(inserter: inserter, joiner: joiner)
-        model.joinsDictations = true
+        model.options.joinsDictations = true
         model.hotkey.mode = mode
         for _ in 0..<2 {
             model.hotkey.pressed()
@@ -314,20 +314,20 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .available })
         hub.checkAICleanup(prewarm: false)
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup(refines: true)?.rules == true)
-        #expect(model.makeCleanup(refines: true)?.model != nil)
-        model.aiCleanup = false
-        #expect(model.makeCleanup(refines: true)?.model == nil)
-        model.cleanupRules = false
-        #expect(model.makeCleanup(refines: true) == nil)
+        #expect(model.options.makeCleanup(refines: true)?.rules == true)
+        #expect(model.options.makeCleanup(refines: true)?.model != nil)
+        model.options.aiCleanup = false
+        #expect(model.options.makeCleanup(refines: true)?.model == nil)
+        model.options.cleanupRules = false
+        #expect(model.options.makeCleanup(refines: true) == nil)
     }
 
     @Test func unavailableAppleIntelligenceMeansRulesOnly() {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory, aiAvailability: { .unavailable("off") })
         hub.checkAICleanup(prewarm: false)
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup(refines: true)?.model == nil)
-        #expect(model.makeCleanup(refines: true)?.rules == true)
+        #expect(model.options.makeCleanup(refines: true)?.model == nil)
+        #expect(model.options.makeCleanup(refines: true)?.rules == true)
     }
 
     @Test func appleIntelligenceLoadsOnlyWhenAICleanupIsOn() async {
@@ -335,19 +335,19 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
                             aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
         let model = makeModel(engines: hub, recognizer: ScriptedRecognizer(refines: true))
-        model.aiCleanup = false
-        model.checkAICleanup() // launch
+        model.options.aiCleanup = false
+        model.options.checkAICleanup() // launch
         #expect(hub.aiCleanup == .available)
         #expect(prewarms == 0)
         await startAndHear(model)
         await model.stopDictation()
         #expect(prewarms == 0)
 
-        model.aiCleanup = true // the Settings switch
+        model.options.aiCleanup = true // the Settings switch
         #expect(prewarms == 1)
-        model.aiCleanup = true // unchanged: no reload
+        model.options.aiCleanup = true // unchanged: no reload
         #expect(prewarms == 1)
-        model.checkAICleanup()
+        model.options.checkAICleanup()
         #expect(prewarms == 2)
         await startAndHear(model) // the dictation uses the model
         #expect(prewarms == 3)
@@ -365,9 +365,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             engines: hub,
             makeRecognizer: { _, _ in ScriptedRecognizer(refines: false) },
             makeAICleaner: { cleanersMade += 1; return EchoCleaner() })
-        #expect(model.aiCleanup)
-        #expect(model.makeCleanup(refines: false)?.model == nil)
-        #expect(model.makeCleanup(refines: false)?.rules == true)
+        #expect(model.options.aiCleanup)
+        #expect(model.options.makeCleanup(refines: false)?.model == nil)
+        #expect(model.options.makeCleanup(refines: false)?.rules == true)
         #expect(cleanersMade == 0)
         await startAndHear(model)
         await model.stopDictation()
@@ -380,9 +380,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
                             aiAvailability: { .unavailable("off") }, prewarmAI: { prewarms += 1 })
         let model = makeModel(engines: hub)
-        model.aiCleanup = false
-        model.aiCleanup = true
-        model.checkAICleanup()
+        model.options.aiCleanup = false
+        model.options.aiCleanup = true
+        model.options.checkAICleanup()
         #expect(prewarms == 0)
     }
 
@@ -392,17 +392,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
                             aiAvailability: { availability.read() }, prewarmAI: {})
         hub.checkAICleanup(prewarm: false) // at launch
         let model = makeModel(engines: hub)
-        #expect(model.makeCleanup(refines: true)?.model == nil)
+        #expect(model.options.makeCleanup(refines: true)?.model == nil)
         availability.isAvailable = true
-        #expect(model.makeCleanup(refines: true)?.model != nil)
+        #expect(model.options.makeCleanup(refines: true)?.model != nil)
         #expect(hub.aiCleanup == .available)
     }
 
     @Test func cleanupOffInsertsTheRawText() async {
         let inserter = FakeInserter(outcome: .pasted)
         let model = makeModel(inserter: inserter)
-        model.cleanupRules = false
-        model.aiCleanup = false
+        model.options.cleanupRules = false
+        model.options.aiCleanup = false
         await startAndHear(model)
         await model.stopDictation()
         #expect(inserter.texts == ["hello world"])
@@ -1355,9 +1355,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func speechModeDefaultsToParakeetAndPersists() {
         let model = makeModel()
-        #expect(model.speechMode == .parakeet)
-        model.speechMode = .appleOnly
-        #expect(makeModel().speechMode == .appleOnly)
+        #expect(model.options.speechMode == .parakeet)
+        model.options.speechMode = .appleOnly
+        #expect(makeModel().options.speechMode == .appleOnly)
     }
 
     @Test func appleOnlyDictatesWithoutPass2() async {
@@ -1368,7 +1368,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         })
         await startAndHear(model)
         await model.stopDictation()
-        model.speechMode = .appleOnly
+        model.options.speechMode = .appleOnly
         await startAndHear(model)
         #expect(model.accuracyNote == nil)
         await model.stopDictation()
@@ -1413,17 +1413,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let hub = EngineHub(modelRoot: FileManager.default.temporaryDirectory,
                             aiAvailability: { .available }, prewarmAI: { prewarms += 1 })
         let model = makeModel(engines: hub)
-        model.aiCleanup = false
-        model.speechMode = .appleOnly
-        model.aiCleanup = true // the toggle
-        model.checkAICleanup() // launch
+        model.options.aiCleanup = false
+        model.options.speechMode = .appleOnly
+        model.options.aiCleanup = true // the toggle
+        model.options.checkAICleanup() // launch
         #expect(hub.aiCleanup == .available)
         #expect(prewarms == 0)
-        model.speechMode = .parakeet // AI cleanup is on: load it now
+        model.options.speechMode = .parakeet // AI cleanup is on: load it now
         #expect(prewarms == 1)
-        model.aiCleanup = false
-        model.speechMode = .appleOnly
-        model.speechMode = .parakeet // AI cleanup is off: nothing to load
+        model.options.aiCleanup = false
+        model.options.speechMode = .appleOnly
+        model.options.speechMode = .parakeet // AI cleanup is off: nothing to load
         #expect(prewarms == 1)
     }
 
@@ -1760,13 +1760,13 @@ extension AppModelTests {
         store.set("appleOnly", forKey: "speechMode")
         let model = makeModel()
         #expect(model.hotkey.mode == .toggle)
-        #expect(!model.cleanupRules)
-        #expect(!model.aiCleanup)
-        #expect(model.speechMode == .appleOnly)
+        #expect(!model.options.cleanupRules)
+        #expect(!model.options.aiCleanup)
+        #expect(model.options.speechMode == .appleOnly)
         model.hotkey.mode = .holdToTalk
-        model.cleanupRules = true
-        model.aiCleanup = true
-        model.speechMode = .parakeet
+        model.options.cleanupRules = true
+        model.options.aiCleanup = true
+        model.options.speechMode = .parakeet
         #expect(store.string(forKey: "hotkeyMode") == "holdToTalk")
         #expect(store.object(forKey: "cleanupRules") as? Bool == true)
         #expect(store.object(forKey: "aiCleanup") as? Bool == true)

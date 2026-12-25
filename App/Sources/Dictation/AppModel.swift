@@ -1,10 +1,10 @@
 import AppKit
-import AppleIntelligenceEngine
 import Observation
 import ZclackAudio
 import ZclackCore
 
-/// Connects the hotkey, the dictation session, the panel and the inserter.
+/// Runs dictations and connects the parts of the app: the hotkey, the session with its engines
+/// and inserter, the panel, setup and history. What only one part needs is in that part.
 @MainActor
 @Observable
 final class AppModel {
@@ -25,48 +25,12 @@ final class AppModel {
     let hotkey: HotkeyModel
     let panel: PanelModel
     let setup: SetupModel
+    let options: DictationOptions
     @ObservationIgnored private let capture: any AudioCapture
     /// The last dictation that ended with words, without its audio, for Copy Last Dictation.
     /// Kept here because `session.lastResult` is replaced when a later dictation starts.
     private var lastDictation: DictationResult?
 
-    var cleanupRules: Bool { didSet { defaults.set(cleanupRules, forKey: Self.cleanupRulesKey) } }
-    /// Join a dictation to the one pasted just before it (ADR-019, a trial).
-    var joinsDictations: Bool {
-        didSet {
-            defaults.set(joinsDictations, forKey: Self.joinsDictationsKey)
-            joiner.isEnabled = joinsDictations
-        }
-    }
-    var aiCleanup: Bool {
-        didSet {
-            defaults.set(aiCleanup, forKey: Self.aiCleanupKey)
-            // Turned on: load Apple Intelligence's model now, if it is available and will be used.
-            if aiCleanup, !oldValue, speechMode == .parakeet { engines.checkAICleanup(prewarm: true) }
-        }
-    }
-
-    /// Whether Parakeet refines dictation (pass 2) or Apple's recognizer works alone
-    /// (Settings › Dictation, ADR-014). Applies from the next dictation.
-    enum SpeechMode: String, CaseIterable {
-        case parakeet
-        case appleOnly
-    }
-
-    var speechMode: SpeechMode {
-        didSet {
-            defaults.set(speechMode.rawValue, forKey: Self.speechModeKey)
-            guard speechMode == .parakeet, oldValue != .parakeet else { return }
-            // Switched back to Parakeet: load it now (after launch), and Apple Intelligence's
-            // model if AI cleanup is on. Apple only uses neither (ADR-014).
-            if launched { Task { await engines.prepareRefinement() } }
-            if aiCleanup { engines.checkAICleanup(prewarm: true) }
-        }
-    }
-
-    private let defaults: UserDefaults
-    @ObservationIgnored private let makeAICleaner: @MainActor () -> any TextCleaner
-    @ObservationIgnored private var launched = false
     /// Builds a dictation's recognizer; the flag is whether Parakeet may refine it.
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
@@ -74,10 +38,6 @@ final class AppModel {
     private let system: SystemCalls
     /// How the current dictation was made, for its history entry.
     @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
-    private static let cleanupRulesKey = "cleanupRules"
-    private static let aiCleanupKey = "aiCleanup"
-    private static let joinsDictationsKey = "joinsDictations"
-    private static let speechModeKey = "speechMode"
 
     /// The defaults are the app's production wiring; tests pass fakes.
     init(
@@ -97,7 +57,6 @@ final class AppModel {
         makeSetupWindow: (@MainActor (AppModel) -> any SetupWindowPresenting)? = nil,
         system: SystemCalls = SystemCalls()
     ) {
-        self.defaults = defaults
         self.loginItem = loginItem ?? LoginItem()
         self.system = system
         let models = models ?? ModelLibrary(defaults: defaults)
@@ -110,14 +69,10 @@ final class AppModel {
                 : HistoryStore.defaultFolder)
         self.engines = engines ?? EngineHub(modelRoots: models.activeRoots)
         self.permissions = permissions ?? Permissions()
-        cleanupRules = defaults.object(forKey: Self.cleanupRulesKey) as? Bool ?? true
         let joiner = joiner ?? DictationJoiner()
         self.joiner = joiner
-        joinsDictations = defaults.bool(forKey: Self.joinsDictationsKey)
-        joiner.isEnabled = defaults.bool(forKey: Self.joinsDictationsKey)
-        aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
-        speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
-        self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
+        options = DictationOptions(
+            defaults: defaults, engines: self.engines, joiner: joiner, makeAICleaner: makeAICleaner)
         let capture = capture ?? MicrophoneSource()
         self.capture = capture
         session = DictationSession(
@@ -141,7 +96,7 @@ final class AppModel {
     /// Launch work: hotkey, permission check, engine warm-up, setup window if needed. Not called
     /// while hosting tests.
     func launch() {
-        launched = true
+        options.loadsParakeet = true
         hotkey.activate()
         // macOS sends no notification when Accessibility is granted, or when Apple Intelligence
         // is turned on or finishes getting its model ready; re-read both whenever the user comes
@@ -166,7 +121,7 @@ final class AppModel {
         history.load()
         // Built now so the first dictation shows it at once.
         panel.prepareWindow()
-        checkAICleanup()
+        options.checkAICleanup()
         setup.openAtLaunch()
         Task {
             await engines.prepareSpeechModel()
@@ -177,14 +132,14 @@ final class AppModel {
         // since it was checked is re-checked first (ADR-016); usually there is none.
         Task {
             await models.launchChecks()
-            if speechMode == .parakeet { await engines.prepareRefinement() }
+            if options.speechMode == .parakeet { await engines.prepareRefinement() }
         }
     }
 
     /// An imported model was chosen, imported, removed or re-checked: load from the new place
     /// (ADR-016). A dictation already running keeps its models.
     func modelRootsChanged(_ roots: EngineHub.ModelRoots) {
-        guard engines.useModelRoots(roots), launched, speechMode == .parakeet else { return }
+        guard engines.useModelRoots(roots), options.loadsParakeet, options.speechMode == .parakeet else { return }
         Task { await engines.prepareRefinement() }
     }
 
@@ -215,7 +170,7 @@ final class AppModel {
     /// Shown while Parakeet should refine this dictation but can't: it is still loading (about
     /// 20 s after launch) or unavailable. Nothing when it refines, or when Apple only is chosen.
     var accuracyNote: String? {
-        session.isRefining || speechMode == .appleOnly ? nil : "Basic accuracy"
+        session.isRefining || options.speechMode == .appleOnly ? nil : "Basic accuracy"
     }
 
     /// nil while the panel is hidden.
@@ -260,24 +215,6 @@ final class AppModel {
         }
     }
 
-    /// Re-reads Apple Intelligence's availability (launch). Loads its model only
-    /// when AI cleanup is on and Parakeet refines (Apple only never uses it).
-    func checkAICleanup() {
-        engines.checkAICleanup(prewarm: aiCleanup && speechMode == .parakeet)
-    }
-
-    /// The pass-3 pipeline for a new dictation, or nil when cleanup is off (ADR-010). Re-reads
-    /// Apple Intelligence's availability first: it may have become ready since launch. The model
-    /// only cleans pass-2 segments, so a recognizer that doesn't `refine` (Apple only) gets the
-    /// rules alone, and the model is neither built nor loaded.
-    func makeCleanup(refines: Bool) -> CleanupPipeline? {
-        engines.checkAICleanup(prewarm: false)
-        let useModel = refines && aiCleanup && engines.aiCleanup.isAvailable
-        let model: (any TextCleaner)? = useModel ? makeAICleaner() : nil
-        guard cleanupRules || model != nil else { return nil }
-        return CleanupPipeline(rules: cleanupRules, model: model)
-    }
-
     /// Readies the microphone engine in the background so a dictation starts quicker, without
     /// turning the microphone on (ADR-012). Only with microphone access; without it, releases
     /// anything prepared before.
@@ -307,7 +244,7 @@ final class AppModel {
             setup.show()
             return
         }
-        guard let recognizer = makeRecognizer(engines, speechMode == .parakeet) else {
+        guard let recognizer = makeRecognizer(engines, options.speechMode == .parakeet) else {
             switch engines.speechModel {
             case .unknown, .checking, .preparing:
                 panel.presentStartFailure("Still loading. Try again in a few seconds.")
@@ -317,7 +254,7 @@ final class AppModel {
             }
             return
         }
-        let cleanup = makeCleanup(refines: recognizer.refines)
+        let cleanup = options.makeCleanup(refines: recognizer.refines)
         // History audio is a copy of what the recognizer hears; asked for only when it will be saved.
         let keepAudio = history.isEnabled && history.savesAudio
         guard session.start(with: recognizer, cleanup: cleanup, keepingAudio: keepAudio) else {
@@ -364,7 +301,7 @@ final class AppModel {
             panel.leaveMessage()
             return
         }
-        remember(result)
+        dictationEnded(result)
         show(result)
         saveToHistory(result)
     }
@@ -398,15 +335,17 @@ final class AppModel {
         panel.present(PanelReport(result: result, canPaste: permissions.accessibility), text: result.text)
     }
 
-    /// For Copy Last Dictation. One without words does not take the place of the last text.
-    private func remember(_ result: DictationResult) {
+    /// Comes first after a stop and after a dictation that ended by itself. Not when microphone
+    /// access was turned off: nothing of that one is kept.
+    private func dictationEnded(_ result: DictationResult) {
+        // For Copy Last Dictation. One without words does not take the place of the last text.
         if !result.text.isEmpty { lastDictation = result.withoutAudio }
     }
 
     /// The dictation ended by itself while listening. After an engine failure the text heard so
     /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
-        remember(result)
+        dictationEnded(result)
         saveToHistory(result)
         guard result.interruption == nil else { return show(result) }
         panel.present(PanelReport(failed: result), text: result.text)

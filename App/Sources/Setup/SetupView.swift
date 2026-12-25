@@ -223,7 +223,7 @@ struct TryItStep: View {
         if let problem = Self.hotkeyNote(error: model.hotkey.error, warning: model.hotkey.warning) { return problem }
         if !model.engines.canDictate { return "Loading Apple's speech model…" }
         if !model.permissions.accessibility { return "When zclack says \"Copied\", press ⌘V." }
-        if model.speechMode == .parakeet, [.notStarted, .preparing].contains(model.engines.refinement) {
+        if model.options.speechMode == .parakeet, [.notStarted, .preparing].contains(model.engines.refinement) {
             return "Better accuracy is still loading (about 20 seconds, first time only)."
         }
         return nil
