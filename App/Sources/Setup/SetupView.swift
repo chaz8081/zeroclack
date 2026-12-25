@@ -208,7 +208,7 @@ private struct PasteStep: View {
         } icon: {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         }
-        Text("To add an app, click **Open System Settings** and choose zclack under **System & App Protection Override**.")
+        Text("To add an app, click **Open System Settings**, then ⓘ next to zclack, then **+**. Set the app to **Always**.")
         Text(Self.askFirst).font(.callout).foregroundStyle(.secondary).padding(.top, 4)
     }
 
