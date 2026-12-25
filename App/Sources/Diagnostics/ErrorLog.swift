@@ -43,11 +43,17 @@ struct LoggedError: Equatable, Sendable {
         code = bridged.code
     }
 
-    /// The case's name as compiled into the program. `String(describing:)` would not do: a type
-    /// can put anything into its description.
-    private static func enumCase<E>(of value: E) -> String? {
-        guard Mirror(reflecting: value).displayStyle == .enum, let name = swiftEnumCaseName(value) else { return nil }
-        return String(validatingCString: name)
+    /// The case's name, only where nothing the type says about itself can stand in for it. A case
+    /// with values is named by its `Mirror` label. A case without values is named only if the
+    /// type has no description of its own; otherwise the code still tells the case.
+    private static func enumCase(of error: any Error) -> String? {
+        guard !(error is any CustomReflectable) else { return nil }
+        let mirror = Mirror(reflecting: error)
+        guard mirror.displayStyle == .enum else { return nil }
+        if let value = mirror.children.first { return value.label }
+        let describesItself = error is any CustomStringConvertible || error is any CustomDebugStringConvertible
+            || error is any TextOutputStreamable
+        return describesItself ? nil : String(describing: error)
     }
 
     /// An error can make up its own domain, so only the shapes of real ones pass: the type's own
@@ -61,10 +67,6 @@ struct LoggedError: Equatable, Sendable {
         return domain
     }
 }
-
-/// The Swift runtime's name for the case an enum value is in.
-@_silgen_name("swift_EnumCaseName")
-private func swiftEnumCaseName<T>(_ value: T) -> UnsafePointer<CChar>?
 
 /// zclack's version and build, read from the app. Digits and dots only.
 struct AppVersion: Equatable, Sendable {
@@ -115,7 +117,11 @@ final class ErrorLog: Sendable {
         let event: LogEvent
     }
 
-    static let shared = ErrorLog()
+    /// The app's log. In a test run it only keeps the events in memory, so that test failures
+    /// don't appear in this Mac's log.
+    static let shared = ErrorLog(write: { event in
+        if NSClassFromString("XCTestCase") == nil { ErrorLog.writeToSystemLog(event) }
+    })
     /// How many events stay in memory.
     static let capacity = 100
 

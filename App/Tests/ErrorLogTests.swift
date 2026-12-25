@@ -30,6 +30,37 @@ enum LogProbeError: Error {
     case quiet
 }
 
+private enum PlainWithValue: Error {
+    case broke(String)
+    case quiet
+}
+
+private enum Described: Error, CustomStringConvertible {
+    case broke(String)
+    case quiet
+    var description: String { secrets[0] }
+}
+
+private enum DebugDescribed: Error, CustomDebugStringConvertible {
+    case broke(String)
+    case quiet
+    var debugDescription: String { secrets[0] }
+}
+
+private enum Streamed: Error, TextOutputStreamable {
+    case broke(String)
+    case quiet
+    func write(to target: inout some TextOutputStream) { target.write(secrets[0]) }
+}
+
+private enum Reflected: Error, CustomReflectable {
+    case broke(String)
+    case quiet
+    var customMirror: Mirror {
+        Mirror(self, children: [(label: secrets[0], value: secrets[1])], displayStyle: .enum)
+    }
+}
+
 private func expectNoSecrets(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) {
     for secret in secrets + ["Zebras", "alex", "Alex", "Secret"] {
         #expect(!text.contains(secret), sourceLocation: sourceLocation)
@@ -57,7 +88,7 @@ private func expectNoSecrets(_ text: String, sourceLocation: SourceLocation = #_
         lines.forEach { expectNoSecrets($0) }
         try #require(lines.count == 5)
         #expect(lines[0] == "error at recognition: Wordy.spoke, domain other, code 7")
-        #expect(lines[1] == "error at recognition: Wordy.silent, domain other, code 7")
+        #expect(lines[1] == "error at recognition: Wordy, domain other, code 7")
         #expect(lines[2].hasPrefix("error at recognition: WordyStruct, domain "))
         #expect(lines[3] == "error at recognition: NSError, domain other, code 3")
         #expect(lines[4] == "error at recognition: NSError, domain other, code 4")
@@ -68,6 +99,23 @@ private func expectNoSecrets(_ text: String, sourceLocation: SourceLocation = #_
         #expect(broke.type == "LogProbeError" && broke.caseName == "broke")
         #expect(broke.domain == "ZclackTests.LogProbeError")
         #expect(LoggedError(LogProbeError.quiet).caseName == "quiet")
+    }
+
+    @Test func namesACaseOnlyWhereTheTypeCannotSpeakForIt() {
+        func name(_ error: any Error) -> String? { LoggedError(error).caseName }
+        let words = secrets[0]
+        #expect(name(PlainWithValue.broke(words)) == "broke" && name(PlainWithValue.quiet) == "quiet")
+        // A description of its own: a case with values keeps its label, one without has no name.
+        #expect(name(Described.broke(words)) == "broke" && name(Described.quiet) == nil)
+        #expect(name(DebugDescribed.broke(words)) == "broke" && name(DebugDescribed.quiet) == nil)
+        #expect(name(Streamed.broke(words)) == "broke" && name(Streamed.quiet) == nil)
+        // A mirror of its own can label a child with anything, so neither is named.
+        #expect(name(Reflected.broke(words)) == nil && name(Reflected.quiet) == nil)
+        for error: any Error in [
+            Described.quiet, DebugDescribed.quiet, Streamed.quiet, Reflected.broke(words), Reflected.quiet,
+        ] {
+            expectNoSecrets("\(LoggedError(error))")
+        }
     }
 
     @Test func namesASystemError() {
