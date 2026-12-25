@@ -1,4 +1,3 @@
-import Accessibility
 import AppKit
 import AppleIntelligenceEngine
 import Observation
@@ -122,7 +121,6 @@ final class AppModel {
     /// The hotkey is meant to be registered: after launch, never in tests unless they ask.
     @ObservationIgnored private var hotkeyActive = false
     @ObservationIgnored private var launched = false
-    @ObservationIgnored private let systemShortcutConflict: @MainActor (HotkeyCenter.Shortcut) -> Bool
     /// Builds a dictation's recognizer; the flag is whether Parakeet may refine it.
     @ObservationIgnored private let makeRecognizer: @MainActor (EngineHub, Bool) -> (any DictationRecognizer)?
     @ObservationIgnored private let makePanel: @MainActor (AppModel) -> any DictationPanelPresenting
@@ -135,26 +133,16 @@ final class AppModel {
     @ObservationIgnored private var agreedToDownload = false
     /// Restart zclack was clicked and the new copy is starting.
     @ObservationIgnored private var isRelaunching = false
-    /// Starts another copy of zclack; false if macOS couldn't. Faked in tests, like `quit`.
-    @ObservationIgnored private let startNewInstance: @MainActor () async -> Bool
-    @ObservationIgnored private let quit: @MainActor () -> Void
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var setupDeferred = false
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var inputSourceObserver: InputSourceObserver?
     @ObservationIgnored private let joiner: DictationJoiner
-    /// The keys ⌘ alone must not take under the current layout: `ReservedKeys.current()` except in tests.
-    @ObservationIgnored private let reservedKeys: @MainActor () -> HotkeyCenter.Shortcut.ReservedKeys
-    /// The character a shortcut takes from typing under the current layout; fixed in tests.
-    @ObservationIgnored private let takenCharacter: @MainActor (HotkeyCenter.Shortcut) -> String?
+    private let system: SystemCalls
     /// `hotkeyWarning` says the layout made the hotkey a reserved ⌘ shortcut (not a macOS clash).
     @ObservationIgnored private var hotkeyWarningIsReserved = false
     /// How the current dictation was made, for its history entry.
     @ObservationIgnored private var dictationFlags = (refined: false, aiCleanup: false)
-    /// Speaks an outcome through VoiceOver; recorded in tests.
-    @ObservationIgnored private let announce: @MainActor (String) -> Void
-    /// Writes Copy's text to the pasteboard; recorded in tests.
-    @ObservationIgnored private let copy: @MainActor (String) -> Void
     private static let modeKey = "hotkeyMode"
     private static let cleanupRulesKey = "cleanupRules"
     private static let aiCleanupKey = "aiCleanup"
@@ -178,22 +166,14 @@ final class AppModel {
         makeRecognizer: (@MainActor (EngineHub, Bool) -> (any DictationRecognizer)?)? = nil,
         makePanel: (@MainActor (AppModel) -> any DictationPanelPresenting)? = nil,
         makeAICleaner: (@MainActor () -> any TextCleaner)? = nil,
-        systemShortcutConflict: (@MainActor (HotkeyCenter.Shortcut) -> Bool)? = nil,
-        reservedKeys: (@MainActor () -> HotkeyCenter.Shortcut.ReservedKeys)? = nil,
-        takenCharacter: (@MainActor (HotkeyCenter.Shortcut) -> String?)? = nil,
         history: HistoryStore? = nil,
-        announce: (@MainActor (String) -> Void)? = nil,
-        copy: (@MainActor (String) -> Void)? = nil,
         loginItem: LoginItem? = nil,
         makeSetupWindow: (@MainActor (AppModel) -> any SetupWindowPresenting)? = nil,
-        startNewInstance: (@MainActor () async -> Bool)? = nil,
-        quit: (@MainActor () -> Void)? = nil
+        system: SystemCalls = SystemCalls()
     ) {
         self.defaults = defaults
         self.loginItem = loginItem ?? LoginItem()
-        self.announce = announce ?? { AccessibilityNotification.Announcement(AppModel.speech($0)).post() }
-        // This Mac only, like every zclack write.
-        self.copy = copy ?? { NSPasteboard.general.writeLocal(string: $0) }
+        self.system = system
         let models = models ?? ModelLibrary(defaults: defaults)
         self.models = models
         // Never the real history folder while hosting tests.
@@ -214,13 +194,9 @@ final class AppModel {
         aiCleanup = defaults.object(forKey: Self.aiCleanupKey) as? Bool ?? true
         speechMode = SpeechMode(rawValue: defaults.string(forKey: Self.speechModeKey) ?? "") ?? .parakeet
         setupUnfinished = !defaults.bool(forKey: Self.setupFinishedKey)
-        let reservedKeys = reservedKeys ?? { HotkeyCenter.Shortcut.ReservedKeys.current() }
-        self.reservedKeys = reservedKeys
-        self.takenCharacter = takenCharacter ?? { $0.takenCharacter(layoutData: PasteKey.currentLayoutData()) }
         let shortcut = Self.storedShortcut(in: defaults)
         self.shortcut = shortcut
         shortcutDisplay = Self.display(shortcut)
-        self.systemShortcutConflict = systemShortcutConflict ?? { HotkeyCenter.systemShortcutConflict(for: $0) }
         self.makeAICleaner = makeAICleaner ?? { AppleIntelligenceCleaner() }
         gesture = HotkeyGesture(mode: mode)
         let capture = capture ?? MicrophoneSource()
@@ -230,8 +206,6 @@ final class AppModel {
         self.makeRecognizer = makeRecognizer ?? { $0.makeRecognizer(refining: $1) }
         self.makePanel = makePanel ?? { PanelController(model: $0) }
         self.makeSetupWindow = makeSetupWindow ?? { SetupWindowController(model: $0) }
-        self.startNewInstance = startNewInstance ?? { await AppModel.openNewInstance() }
-        self.quit = quit ?? { NSApplication.shared.terminate(nil) }
         session.onUnexpectedEnd = { [weak self] result in self?.pipelineEnded(result) }
         session.onMicrophoneEnded = { [weak self] _ in self?.present(.finishing) }
         models.onRootsChanged = { [weak self] roots in self?.modelRootsChanged(roots) }
@@ -334,7 +308,7 @@ final class AppModel {
 
     func copyLastDictation() {
         guard canCopyLastDictation, let text = lastDictation?.text else { return }
-        copy(text)
+        system.copy(text)
     }
 
     /// Shown while Parakeet should refine this dictation but can't: it is still loading (about
@@ -418,7 +392,7 @@ final class AppModel {
             registerCurrentShortcut()
             return false
         }
-        if let problem = new.problem(reserved: reservedKeys()) {
+        if let problem = new.problem(reserved: system.reservedKeys()) {
             shortcutMessage = problem.message
             registerCurrentShortcut()
             return false
@@ -496,10 +470,10 @@ final class AppModel {
     /// Warns when the layout made the hotkey ⌘V (or ⌘C…), or when macOS also uses it. Never
     /// changes the hotkey itself.
     private func updateHotkeyWarning() {
-        hotkeyNote = takenCharacter(shortcut).map {
+        hotkeyNote = system.takenCharacter(shortcut).map {
             "\(shortcutDisplay) normally types \($0). While zclack is open, you can't type it that way. Add ⌃ or ⌘ to keep it."
         }
-        switch shortcut.problem(reserved: reservedKeys()) {
+        switch shortcut.problem(reserved: system.reservedKeys()) {
         case .pasteKey, .standardCommand:
             hotkeyWarningIsReserved = true
             hotkeyWarning = "Your hotkey now types \(shortcutDisplay) on this keyboard layout; pick another in Settings."
@@ -507,7 +481,7 @@ final class AppModel {
         case .needsModifier, nil:
             hotkeyWarningIsReserved = false
         }
-        guard systemShortcutConflict(shortcut) else {
+        guard system.shortcutConflict(shortcut) else {
             hotkeyWarning = nil
             return
         }
@@ -626,7 +600,7 @@ final class AppModel {
         setup = updated
         if isNewStep { setupWindow?.setAside(false) }
         if isNewStep, setupWindow?.isVisible == true, session.phase == .idle {
-            announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
+            system.announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
         }
     }
 
@@ -667,32 +641,21 @@ final class AppModel {
         let hadHotkey = hotkeyActive
         deactivateHotkey()
         Task {
-            if await startNewInstance() {
-                quit()
+            if await system.startNewInstance() {
+                system.quit()
             } else {
                 _ = takeRememberedSetupStep() // the next ordinary launch must not resume it
                 if hadHotkey { activateHotkey() }
                 isRelaunching = false
                 restartFailed = true
-                announce(Self.restartFailure)
+                system.announce(Self.restartFailure)
             }
-        }
-    }
-
-    private static func openNewInstance() async -> Bool {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        do {
-            _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
-            return true
-        } catch {
-            return false
         }
     }
 
     func copyLastText() {
         // Not `lastResult`: after a failed start it is empty, while the panel still shows the text.
-        copy(panelSnapshot.text)
+        system.copy(panelSnapshot.text)
         dismissPanel()
     }
 
@@ -914,20 +877,12 @@ final class AppModel {
         showSetup()
     }
 
-    /// An outcome as VoiceOver gets it: ahead of other speech, so it isn't still waiting when the
-    /// next dictation starts.
-    static func speech(_ text: String) -> AttributedString {
-        var speech = AttributedString(text)
-        speech.accessibilitySpeechAnnouncementPriority = .high
-        return speech
-    }
-
     private func present(_ state: PanelState, hideAfter delay: Duration? = nil) {
         hideTask?.cancel()
         hideTask = nil
         autoHideDelay = state == .hidden ? nil : delay
         panelState = state
-        if let text = state.announcement { announce(text) }
+        if let text = state.announcement { system.announce(text) }
         if panel == nil { panel = makePanel(self) }
         guard state != .hidden else {
             panel?.hide()

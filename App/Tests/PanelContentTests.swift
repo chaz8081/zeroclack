@@ -117,7 +117,7 @@ import ZclackCore
     }
 
     @Test @MainActor func announcementsDoNotWaitBehindOtherSpeech() {
-        let speech = AppModel.speech("Pasted")
+        let speech = SystemCalls.speech("Pasted")
         #expect(String(speech.characters) == "Pasted")
         #expect(speech.accessibilitySpeechAnnouncementPriority == .high)
     }

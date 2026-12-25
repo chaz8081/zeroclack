@@ -58,16 +58,17 @@ final class SetupWorld {
             inserter: NoInserter(),
             makeRecognizer: hearsText ? Self.hearOneSentence : nil,
             makePanel: { _ in NoPanel() },
-            systemShortcutConflict: { _ in hotkeyConflict },
             history: HistoryStore(defaults: defaults, folder: historyFolder),
-            announce: { [unowned self] in self.announcements.append($0) },
-            copy: { _ in },
             loginItem: LoginItem(
                 service: loginService,
                 appURL: URL(filePath: installed ? "/Applications/Zclack.app" : "/tmp/build/Zclack.app")),
             makeSetupWindow: { _ in UnshownSetupWindow() },
-            startNewInstance: { false },
-            quit: {})
+            system: SystemCalls(
+                shortcutConflict: { _ in hotkeyConflict },
+                announce: { [unowned self] in self.announcements.append($0) },
+                copy: { _ in },
+                startNewInstance: { false },
+                quit: {}))
         model.permissions.refresh()
         model.updateSetup()
     }

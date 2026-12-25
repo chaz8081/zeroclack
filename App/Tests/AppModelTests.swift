@@ -220,6 +220,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let status = Permissions.Status(microphone: microphone, accessibility: accessibility)
         let panel = panel
         let setupWindow = setupWindow
+        // Never the real ones: they would start another zclack and quit the test host.
+        var system = SystemCalls(
+            shortcutConflict: systemConflict, takenCharacter: takenCharacter, announce: announce, copy: copy,
+            startNewInstance: startNewInstance, quit: quit)
+        if let reservedKeys { system.reservedKeys = reservedKeys }
         return AppModel(
             defaults: store,
             // Never the real Apple Intelligence: dictation start re-reads its availability.
@@ -233,18 +238,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             makeRecognizer: makeRecognizer ?? { _, _ in hasRecognizer() ? recognizer : nil },
             makePanel: { _ in panel },
             makeAICleaner: makeAICleaner,
-            systemShortcutConflict: systemConflict,
-            reservedKeys: reservedKeys,
-            takenCharacter: takenCharacter,
             history: HistoryStore(defaults: store, folder: historyFolder),
-            announce: announce,
-            copy: copy,
             // Never macOS's login items.
             loginItem: LoginItem(service: SetupLoginItem(), appURL: URL(filePath: "/Applications/Zclack.app")),
             makeSetupWindow: { _ in setupWindow },
-            // Never the real ones: they would start another zclack and quit the test host.
-            startNewInstance: startNewInstance,
-            quit: quit
+            system: system
         )
     }
 
