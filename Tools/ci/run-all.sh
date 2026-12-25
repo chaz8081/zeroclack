@@ -74,6 +74,7 @@ part "License checks" "$CI/check-licenses.sh"
 part "Lint" "$CI/lint.sh"
 part "Check self-test" "$CI/test-checks.sh" "$APP"
 part "Installer tests" installer
+part "Test of the change filter" "$CI/test-needs-mac-tests.sh"
 [[ -n "${ZCLACK_CI:-}" ]] || part "Test of this script" "$CI/test-run-all.sh"
 finish_parts
 

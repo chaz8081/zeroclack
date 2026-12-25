@@ -1,35 +1,47 @@
 # Builds the app and runs every test and check (Tools/ci/run-all.sh), as on the developer's Mac.
-# Not for changes to documents only: a run takes long, and there can be a queue for the Mac.
-# PRIVACY.md and THIRD_PARTY_LICENSES.md do count, because they are part of the app.
+# Not for changes to documents only: a run takes long, and there can be a queue for the Mac. The workflow
+# still starts for every change, so that its check always reports and `main` can require it: a small job
+# on Linux decides (Tools/ci/needs-mac-tests.sh), and the Mac job is skipped, which GitHub counts as passed.
 name: Tests
 
 on:
   push:
     branches: [main]
-    paths: &paths
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - '!LICENSE'
-      - '!NOTICE'
-      - '!.github/dependabot.yml'
-      - '!.github/workflows/lint.yml'
-      - PRIVACY.md
-      - THIRD_PARTY_LICENSES.md
   pull_request:
-    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  changes:
+    name: Which checks the change needs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.filter.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # both ends of the change are compared
+          persist-credentials: false
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "mac=$(Tools/ci/needs-mac-tests.sh "$EVENT" "$BASE" "$HEAD")" >> "$GITHUB_OUTPUT"
+
   tests:
     name: Build, tests, privacy and license checks
+    needs: changes
+    # Skipped only on a clear "false": if the job above fails or says nothing, the tests run.
+    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' }}
+    # On this job, not on the workflow: a change to documents only skips it, and so does not cancel the
+    # run of the code change before it.
+    concurrency:
+      group: tests-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: xcode-27
     timeout-minutes: 45
     env:
