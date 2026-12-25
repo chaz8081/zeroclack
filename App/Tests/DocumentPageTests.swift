@@ -206,6 +206,18 @@ struct DocumentPageTests {
         #expect(scroll.contentView.bounds.minY > 1000)
     }
 
+    @Test func commandFOpensTheFindBar() throws {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 680, height: 480))
+        let page = DocumentTextView.make()
+        scroll.documentView = page
+        page.show("text")
+        let key = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        #expect(page.performKeyEquivalent(with: key))
+        #expect(scroll.isFindBarVisible)
+    }
+
     @Test func aLinkThatOpensNothingIsPlainText() {
         let page = view("[mail](mailto:a@example.com)")
         #expect(page.textStorage!.attribute(.link, at: 0, effectiveRange: nil) == nil)
@@ -214,7 +226,7 @@ struct DocumentPageTests {
     nonisolated static let widths: [([CGFloat], [CGFloat], CGFloat, [CGFloat])] = [
         ([20, 30], [50, 60], 200, [50, 60]), // everything fits on one line
         ([20, 20], [100, 200], 170, [60, 110]), // the rest is shared by need
-        ([100, 300], [200, 600], 200, [50, 150]), // not even the words fit
+        ([60, 300, 200], [70, 600, 400], 260, [60, 100, 100]), // not even the words fit: the short one stays
     ]
 
     @Test(arguments: widths)

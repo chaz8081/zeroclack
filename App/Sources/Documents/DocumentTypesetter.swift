@@ -17,7 +17,7 @@ struct DocumentTypesetter {
 
     private static let bodySize: CGFloat = 13
     private static let indent: CGFloat = 24
-    private static let cellPadding: CGFloat = 6
+    private static let cellPadding: CGFloat = 5
 
     func page(_ blocks: [MarkdownBlock]) -> Page {
         var builder = Builder()
@@ -162,11 +162,14 @@ struct DocumentTypesetter {
         box.backgroundColor = .quaternarySystemFill
         box.setValue(100, type: .percentageValueType, for: .width)
         box.setWidth(10, type: .absoluteValueType, for: .padding)
-        box.setWidth(around.indent, type: .absoluteValueType, for: .margin, edge: .minX)
-        box.setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
+        // A background also covers its block's own margins, so the space around it is another block's.
+        let space = NSTextBlock()
+        space.setValue(100, type: .percentageValueType, for: .width)
+        space.setWidth(around.indent, type: .absoluteValueType, for: .margin, edge: .minX)
+        space.setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
         let style = NSMutableParagraphStyle()
         style.textLists = around.lists
-        style.textBlocks = around.boxes + [box]
+        style.textBlocks = around.boxes + [space, box]
         // Long lines wrap, so that none runs out of the page.
         style.lineBreakMode = .byCharWrapping
         let lines = code.hasSuffix("\n") ? code : code + "\n"
@@ -214,7 +217,7 @@ struct DocumentTypesetter {
         textTable.numberOfColumns = columns.count
         textTable.collapsesBorders = true
         textTable.setWidth(around.indent, type: .absoluteValueType, for: .margin, edge: .minX)
-        textTable.setWidth(12, type: .absoluteValueType, for: .margin, edge: .maxY)
+        textTable.setWidth(16, type: .absoluteValueType, for: .margin, edge: .maxY)
         for (row, cells) in content.enumerated() {
             for (column, cell) in cells.enumerated() {
                 let block = NSTextTableBlock(
@@ -250,7 +253,6 @@ struct DocumentTypesetter {
             if inline.style.contains(.emphasized) { traits.insert(.italic) }
             face = NSFont(descriptor: face.fontDescriptor.withSymbolicTraits(traits), size: face.pointSize) ?? face
             var attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: color]
-            if inline.style.contains(.code) { attributes[.backgroundColor] = NSColor.quaternarySystemFill }
             if inline.style.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             // A link that would open nothing is shown as ordinary text.
             if let link = inline.link, DocumentLink.resolve(link) != .ignored { attributes[.link] = link }
@@ -278,8 +280,8 @@ struct DocumentTypesetter {
         return box
     }
 
-    /// What a column needs so that no ordinary word is broken. Long addresses and hashes may
-    /// break, so they don't count for more than a limit.
+    /// What a column needs so that no ordinary word is broken. Addresses, paths, code and hashes
+    /// may break, so they count for less.
     private static func longestWordWidth(_ cell: NSAttributedString) -> CGFloat {
         let string = cell.string as NSString
         var longest: CGFloat = 0
@@ -287,12 +289,15 @@ struct DocumentTypesetter {
         for word in cell.string.split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace) {
             let length = word.utf16.count
             if length > 0, start + length <= string.length {
-                let width = cell.attributedSubstring(from: NSRange(location: start, length: length)).size().width
-                longest = max(longest, ceil(width) + 2)
+                let part = cell.attributedSubstring(from: NSRange(location: start, length: length))
+                let font = part.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                let breakable = word.contains("/") || length > 32
+                    || font?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
+                longest = max(longest, min(ceil(part.size().width) + 2, breakable ? 86 : 140))
             }
             start += length + 1
         }
-        return min(longest, 100)
+        return longest
     }
 }
 
