@@ -18,6 +18,8 @@ You build zclack from this source code with one command. This guide covers what 
 - permission to write to `/Applications`: an administrator account is enough, and nothing here uses `sudo`;
 - a signing certificate named `zclack Local Signing` (see [Signing certificate](#signing-certificate); you create it once).
 
+zclack is built for macOS 26 or later, and has so far been run on macOS 27 only.
+
 ## Install
 
 The commands below use [Task](https://taskfile.dev), a small command runner, and [Homebrew](https://brew.sh). Install Task once:

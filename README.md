@@ -55,7 +55,7 @@ The speech models were chosen by [comparing four combinations](docs/spike/report
 
 ## Get started
 
-zclack is built from this source code. You need a Mac with Apple Silicon, macOS 26 or later, Xcode 27.2 or later, [Homebrew](https://brew.sh), and a [signing certificate](docs/user-guide/install.md#signing-certificate) that you create once.
+zclack is built from this source code. You need a Mac with Apple Silicon, macOS 26 or later, Xcode 27.2 or later, [Homebrew](https://brew.sh), and a [signing certificate](docs/user-guide/install.md#signing-certificate) that you create once. zclack is built for macOS 26 or later, and has so far been run on macOS 27 only.
 
 Get the source code and [Task](https://taskfile.dev), a small command runner. `task setup` then installs XcodeGen if it is missing, and marks what is left to do by hand with `FIX`:
 
