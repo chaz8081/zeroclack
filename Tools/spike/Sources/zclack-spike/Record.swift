@@ -9,7 +9,12 @@ private let minimumTakeSeconds = 0.5
 /// manifest.json are skipped. End of input (Ctrl-D) quits like `q`.
 func record(setName: String) async throws {
     let directory = Paths.fixtures.appending(path: setName)
-    let prompts = try JSONDecoder().decode([Prompt].self, from: Data(contentsOf: directory.appending(path: "prompts.json")))
+    // Another voice reads the same prompts as the first one.
+    let own = directory.appending(path: "prompts.json")
+    let shared = Paths.fixtures.appending(path: "dictation/prompts.json")
+    let prompts = try JSONDecoder().decode(
+        [Prompt].self, from: Data(contentsOf: FileManager.default.fileExists(atPath: own.path) ? own : shared))
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var manifest = try existingManifest(in: directory)
     let detector = SpeechOnsetDetector(modelRoot: Paths.modelsRoot)
     // Load the VAD model once, up front, so a missing model fails before any recording.

@@ -1,11 +1,18 @@
 import Foundation
+import SpikeKit
 
 let usage = """
 usage: zclack-spike <command> [options]
   fetch-models [--app-only]          DEV ONLY: download models (network)
                                      --app-only: only the models the app bundles (Parakeet, Silero)
   install-apple-assets               ask macOS to install Apple speech assets (asks first)
-  record [--set dictation]           guided recording of fixture prompts
+  record [--set dictation | --voice voice-02]
+                                     guided recording of fixture prompts
+                                     --voice: another person reads the same prompts, under a label
+  voices [--set NAME]... [--snr DB]... [--chain N] [--tail S] [--seed N]
+                                     what the app would paste for each voice, in one table
+                                     (default set: dictation). --snr: also with other LibriSpeech
+                                     readers talking at once, DB decibels below the speech
   run [--pipeline A|B|C|C-small|all] [--set dictation|librispeech] [--limit N] [--fast] [--watch NAME]... [--pause S]
       [--min-silence S]
                                      more than one pipeline: one fresh process per pipeline
@@ -52,7 +59,19 @@ do {
         guard args.dropFirst().allSatisfy({ $0 == "--app-only" }) else { print(usage); exit(2) }
         try await fetchModels(appOnly: args.contains("--app-only"))
     case "install-apple-assets": try await installAppleAssets()
-    case "record": try await record(setName: option("--set") ?? "dictation")
+    case "record":
+        if let voice = option("--voice") {
+            guard VoiceSet.isLabel(voice) else { throw SpikeError.notAVoiceLabel(voice) }
+            try await record(setName: voice)
+        } else {
+            try await record(setName: option("--set") ?? "dictation")
+        }
+    case "voices":
+        let sets = options("--set")
+        try await voicesEval(
+            sets: sets.isEmpty ? ["dictation"] : sets, snrs: options("--snr").compactMap(Double.init),
+            chain: max(1, option("--chain").flatMap(Int.init) ?? 1),
+            tail: option("--tail").flatMap(Double.init) ?? 0, seed: option("--seed").flatMap(UInt64.init) ?? 1)
     case "run":
         let set = try FixtureSet.load(option("--set") ?? "dictation")
         let ids = try PipelineID.parse(option("--pipeline") ?? "all")

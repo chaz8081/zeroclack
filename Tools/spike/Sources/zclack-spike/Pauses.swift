@@ -2,6 +2,7 @@ import AppleIntelligenceEngine
 import AppleSpeechEngine
 import FluidAudioEngine
 import Foundation
+import SpikeKit
 import ZclackAudio
 import ZclackCore
 
@@ -136,7 +137,7 @@ func endingsEval(set name: String, lengths: [TimeInterval], tail: TimeInterval, 
 
 /// One dictation through the app's own session code.
 @MainActor
-private func dictate(
+func dictate(
     _ samples: [Float], base: DictationPipeline, cleanup: CleanupPipeline, realtime: Bool
 ) async -> (result: DictationResult, recognizer: RecordingRecognizer, stop: TimeInterval)? {
     let recognizer = RecordingRecognizer(base: base)
@@ -148,18 +149,6 @@ private func dictate(
     let stopped = ContinuousClock.now
     guard let result = await session.stop() else { return nil }
     return (result, recognizer, seconds(stopped.duration(to: .now)))
-}
-
-/// The same "random" numbers for the same start (SplitMix64).
-private struct SeededNumbers: RandomNumberGenerator {
-    var state: UInt64
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
 }
 
 private func describe(_ word: TimedWord) -> String {
@@ -229,7 +218,7 @@ private final class ReplayCapture: AudioCapture, @unchecked Sendable {
 }
 
 /// Passes events through and remembers them.
-private final class RecordingRecognizer: DictationRecognizer, @unchecked Sendable {
+final class RecordingRecognizer: DictationRecognizer, @unchecked Sendable {
     private let base: DictationPipeline
     private let lock = NSLock()
     private var events: [(at: TimeInterval, event: TranscriptEvent)] = []
@@ -244,6 +233,23 @@ private final class RecordingRecognizer: DictationRecognizer, @unchecked Sendabl
             self.lock.withLock { self.events.append((seconds(self.started.duration(to: .now)), event)) }
             emit(event)
         }
+    }
+
+    /// The Parakeet segments in order; a segment heard again replaces the earlier text.
+    func parakeetText() -> String {
+        var segments: [Int: String] = [:]
+        for entry in lock.withLock({ events }) {
+            if case .pass2(let segment) = entry.event { segments[segment.index] = segment.text }
+        }
+        return segments.sorted { $0.key < $1.key }.map(\.value).joined(separator: " ")
+    }
+
+    /// What Apple heard: its final results.
+    func appleText() -> String {
+        lock.withLock { events }.compactMap { entry in
+            guard case .pass1(let result) = entry.event, result.isFinal else { return nil }
+            return result.words.map(\.text).joined(separator: " ")
+        }.joined(separator: " ")
     }
 
     /// The pass-1 words in the final text: usually repeats of a word pass 2 has as well.
