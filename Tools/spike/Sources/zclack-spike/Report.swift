@@ -7,7 +7,8 @@ func generateReport(includePartial: Bool) throws {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
     let files = try FileManager.default.contentsOfDirectory(at: Paths.results, includingPropertiesForKeys: nil)
-        .filter { $0.pathExtension == "json" }
+        // `voices` keeps its texts here too; they are not runs.
+        .filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasPrefix("voices__") }
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
     let runs = files.compactMap { file -> RunResult? in
         do {

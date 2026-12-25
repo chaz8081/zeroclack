@@ -151,7 +151,7 @@ private func report(_ rows: [VoiceRow], set: String, levels: [Double?], chain: I
             + "| \(borrowed.reduce(0, +)) in \(borrowed.count { $0 > 0 }) "
             + "| \(level.reduce(0) { $0 + $1.cuts }) | \(level.count { $0.pasted.isEmpty }) |")
     }
-    if turnedDown > 0 { print("\n\(turnedDown) mixes were turned down to stay below full scale.") }
+    if turnedDown > 0 { print("\nMixes turned down to stay below full scale: \(turnedDown)") }
 
     guard set == "librispeech", chain == 1 else { return }
     for snr in levels {
