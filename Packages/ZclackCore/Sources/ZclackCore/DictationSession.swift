@@ -80,6 +80,11 @@ public struct DictationResult: Sendable, Equatable {
     /// `keepingAudio` (opt-in history audio, ADR-015); nil otherwise. Only the result handed out
     /// by `stop()` or `onUnexpectedEnd` carries it; the session's `lastResult` never does.
     public var audio: [Float]?
+    /// True when the dictation ran longer than `audioLimit`, so `audio` holds only its
+    /// beginning. The text is complete: the recognizer heard everything.
+    public var audioWasCut: Bool
+    /// How much of a dictation's audio is kept (ADR-030).
+    public static let audioLimit: Duration = .seconds(600)
 
     /// The same result without its audio, for anything kept after the dictation.
     public var withoutAudio: DictationResult {
@@ -91,7 +96,7 @@ public struct DictationResult: Sendable, Equatable {
     public init(
         text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?,
         interruption: CaptureInterruption? = nil, duration: Duration = .zero, audio: [Float]? = nil,
-        endMayBeMissing: Bool = false
+        endMayBeMissing: Bool = false, audioWasCut: Bool = false
     ) {
         self.text = text
         self.outcome = outcome
@@ -101,16 +106,22 @@ public struct DictationResult: Sendable, Equatable {
         self.interruption = interruption
         self.duration = duration
         self.audio = audio
+        self.audioWasCut = audioWasCut
     }
 }
 
 /// Keeps a copy of the samples passing from the capture to the recognizer (ADR-015). It adds no
 /// capture of its own: it sees exactly the chunks the recognizer gets, while the microphone is on.
+/// It keeps only the first `DictationResult.audioLimit`, so a long dictation can't fill memory.
 private final class AudioKeeper: Sendable {
+    private static let limit = Int(DictationResult.audioLimit.components.seconds) * AudioChunk.sampleRate
     private let samples = Mutex<[Float]>([])
+    private let cut = Mutex(false)
     private let forwarding = Mutex<Task<Void, Never>?>(nil)
 
     var value: [Float] { samples.withLock { $0 } }
+    /// Samples arrived that were over the limit.
+    var wasCut: Bool { cut.withLock { $0 } }
 
     /// `source`, passed through unchanged, with each chunk's samples kept.
     func tee(_ source: AsyncStream<AudioChunk>) -> AsyncStream<AudioChunk> {
@@ -118,7 +129,12 @@ private final class AudioKeeper: Sendable {
         // Holds the keeper until the capture's stream ends.
         let task = Task.detached(priority: .userInitiated) { [self] in
             for await chunk in source {
-                self.samples.withLock { $0.append(contentsOf: chunk.samples) }
+                let dropped = self.samples.withLock { samples in
+                    let room = Self.limit - samples.count
+                    samples.append(contentsOf: chunk.samples.prefix(room))
+                    return chunk.samples.count > room
+                }
+                if dropped { self.cut.withLock { $0 = true } }
                 sink.yield(chunk)
             }
             sink.finish()
@@ -342,7 +358,8 @@ public final class DictationSession {
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil,
             interruption: interruption, duration: listened, audio: keeper?.value,
-            endMayBeMissing: !finished && listened - .seconds(merger.heardThrough) > unheardLimit)
+            endMayBeMissing: !finished && listened - .seconds(merger.heardThrough) > unheardLimit,
+            audioWasCut: keeper?.wasCut ?? false)
         lastResult = result.withoutAudio
         phase = runFinished ? .idle : .draining
         return result
@@ -417,6 +434,7 @@ public final class DictationSession {
             // The capture was just stopped: its last chunk may still be on its way to the keeper,
             // so this audio can miss up to ~100 ms at the end.
             let audio = audioKeeper?.value
+            let audioWasCut = audioKeeper?.wasCut ?? false
             audioKeeper = nil
             let text = finalText()
             let result = DictationResult(
@@ -425,7 +443,8 @@ public final class DictationSession {
                 hitDeadline: false,
                 failure: failure.value ?? recognitionStopped,
                 duration: listened,
-                audio: audio
+                audio: audio,
+                audioWasCut: audioWasCut
             )
             lastResult = result.withoutAudio
             phase = .idle
