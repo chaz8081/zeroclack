@@ -86,6 +86,22 @@ import ZclackCore
             state: .kept("Not pasted: a password field is active. The end may be missing."), hideAfter: nil))
     }
 
+    @Test func speechCutOffAtTheStopIsNotReportedAsPastedInFull() {
+        func behind(_ outcome: InsertionOutcome?, text: String = "Hello") -> PanelReport {
+            PanelReport(result: DictationResult(text: text, outcome: outcome, hitDeadline: true, failure: nil,
+                                                endMayBeMissing: true), canPaste: true)
+        }
+        #expect(behind(.pasted) == PanelReport(
+            state: .notice("Your text was pasted, but the end may be missing."), hideAfter: .seconds(5)))
+        #expect(behind(.blockedBySecureInput).state
+            == .kept("Not pasted: a password field is active. The end may be missing."))
+        #expect(behind(nil, text: "").state
+            == .notice("Speech recognition couldn't keep up, and your words were lost. Try again."))
+        // Only pass 2 was late: nothing is missing.
+        #expect(PanelReport(result: DictationResult(text: "Hello", outcome: .pasted, hitDeadline: true, failure: nil),
+                            canPaste: true).state == .pasted)
+    }
+
     @Test func aFailureWithoutDeliveredTextSaysWhatFailedOnce() {
         #expect(report(nil, text: "", failure: "Speech recognition stopped unexpectedly. Try again.")
             == PanelReport(state: .notice("Speech recognition stopped unexpectedly. Try again."), hideAfter: .seconds(5)))

@@ -65,6 +65,9 @@ public struct DictationResult: Sendable, Equatable {
     public var outcome: InsertionOutcome?
     /// True when the stop deadline passed first, so unconfirmed audio used pass-1 text.
     public var hitDeadline: Bool
+    /// True when the stop deadline passed with audio at the end that neither pass had heard yet:
+    /// words spoken there are lost. False when pass 1 had caught up and only pass 2 was late.
+    public var endMayBeMissing: Bool
     /// Why the pipeline or microphone failed, if it did.
     public var failure: String?
     /// Set when the microphone ended the dictation (ADR-012). The text heard until then was
@@ -87,11 +90,13 @@ public struct DictationResult: Sendable, Equatable {
 
     public init(
         text: String, outcome: InsertionOutcome?, hitDeadline: Bool, failure: String?,
-        interruption: CaptureInterruption? = nil, duration: Duration = .zero, audio: [Float]? = nil
+        interruption: CaptureInterruption? = nil, duration: Duration = .zero, audio: [Float]? = nil,
+        endMayBeMissing: Bool = false
     ) {
         self.text = text
         self.outcome = outcome
         self.hitDeadline = hitDeadline
+        self.endMayBeMissing = endMayBeMissing
         self.failure = failure
         self.interruption = interruption
         self.duration = duration
@@ -163,6 +168,9 @@ public final class DictationSession {
     private let inserter: any TextInserter
     private let stopDeadline: Duration
     private let cleanupDeadline: Duration
+    /// Past the stop deadline, more audio than this without a word after the last one counts as
+    /// not heard (`endMayBeMissing`); less is the usual silence before the stop.
+    private let unheardLimit: Duration
     @ObservationIgnored private var merger = TranscriptMerger(pass1FinalIsConfirmed: false)
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var consumeTask: Task<Void, Never>?
@@ -181,12 +189,13 @@ public final class DictationSession {
 
     public init(
         capture: any AudioCapture, inserter: any TextInserter, stopDeadline: Duration = .milliseconds(1500),
-        cleanupDeadline: Duration = .milliseconds(800)
+        cleanupDeadline: Duration = .milliseconds(800), unheardLimit: Duration = .seconds(2)
     ) {
         self.capture = capture
         self.inserter = inserter
         self.stopDeadline = stopDeadline
         self.cleanupDeadline = cleanupDeadline
+        self.unheardLimit = unheardLimit
     }
 
     /// Starts listening. Returns false while a session is active or still draining, or if the
@@ -332,7 +341,8 @@ public final class DictationSession {
         let outcome: InsertionOutcome? = text.isEmpty || !inserting ? nil : await inserter.insert(text)
         let result = DictationResult(
             text: text, outcome: outcome, hitDeadline: !finished, failure: finished ? failure.value : nil,
-            interruption: interruption, duration: listened, audio: keeper?.value)
+            interruption: interruption, duration: listened, audio: keeper?.value,
+            endMayBeMissing: !finished && listened - .seconds(merger.heardThrough) > unheardLimit)
         lastResult = result.withoutAudio
         phase = runFinished ? .idle : .draining
         return result

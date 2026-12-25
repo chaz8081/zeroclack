@@ -88,6 +88,11 @@ public struct TranscriptMerger: Sendable {
         segments.values.sorted { ($0.coverage.start, $0.index) < ($1.coverage.start, $1.index) }
     }
 
+    /// The end of the latest speech either pass has written down (0 before the first word).
+    public var heardThrough: TimeInterval {
+        max(finalEnd, volatileWords.map(\.span.end).max() ?? 0, segments.values.map(\.coverage.end).max() ?? 0)
+    }
+
     /// The pass-1 final words shown because pass 2 did not hear them.
     public var wordsOnlyPass1Heard: [TimedWord] {
         let ordered = orderedSegments

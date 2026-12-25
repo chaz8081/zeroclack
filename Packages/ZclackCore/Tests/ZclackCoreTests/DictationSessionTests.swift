@@ -341,6 +341,23 @@ private func segment(_ index: Int, _ text: String, _ start: Double, _ end: Doubl
         await session.stop()
     }
 
+    /// The run is still busy at the deadline. Words up to 0.05 s were heard in at least 0.3 s of
+    /// audio: the rest is lost. Words up to the end: only the second pass was late.
+    @Test(arguments: [(0.05, true), (60, false)])
+    func audioNobodyHeardByTheDeadlineIsReported(heardThrough: Double, isMissing: Bool) async throws {
+        let gate = Gate()
+        defer { gate.open() }
+        let session = DictationSession(
+            capture: capture, inserter: inserter, stopDeadline: .milliseconds(50), unheardLimit: .milliseconds(100))
+        session.start(with: Scripted(refines: true, perChunk: [final("rough text", 0, heardThrough)], gate: gate))
+        capture.send()
+        #expect(await eventually { session.snapshot.text == "rough text" })
+        try await Task.sleep(for: .milliseconds(300))
+        let result = try #require(await session.stop())
+        #expect(result.hitDeadline)
+        #expect(result.endMayBeMissing == isMissing)
+    }
+
     @Test func runIsCancelledWhenTheDeadlinePasses() async throws {
         let done = Steps()
         let session = session(deadline: .milliseconds(100))

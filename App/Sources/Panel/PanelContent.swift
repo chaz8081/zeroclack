@@ -55,7 +55,7 @@ struct PanelContent: Equatable {
 }
 
 /// How a finished dictation is reported: the panel state, and when it hides by itself (nil: it
-/// stays until Copy, Dismiss or the next dictation).
+/// stays until Copy or Dismiss).
 struct PanelReport: Equatable {
     var state: AppModel.PanelState
     var hideAfter: Duration?
@@ -72,11 +72,13 @@ struct PanelReport: Equatable {
     init(result: DictationResult, canPaste: Bool) {
         let reason = result.interruption.map(Self.reason)
         let lead = reason.map { $0 + " " } ?? ""
-        // Recognition failed at the end, after the text so far was delivered.
-        let cutOff = result.failure == nil ? "" : " The end may be missing."
+        // Recognition failed at the end, or was too far behind to wait for, after the text so far
+        // was delivered.
+        let isCutOff = result.failure != nil || result.endMayBeMissing
+        let cutOff = isCutOff ? " The end may be missing." : ""
         switch result.outcome {
         case .pasted:
-            if result.failure != nil {
+            if isCutOff {
                 self.init(state: .notice(lead + "Your text was pasted, but the end may be missing."),
                           hideAfter: .seconds(5))
             } else if reason != nil {
@@ -94,6 +96,9 @@ struct PanelReport: Equatable {
         case nil:
             if let failure = result.failure {
                 self.init(state: .notice(Self.sentence(failure)), hideAfter: .seconds(5))
+            } else if result.endMayBeMissing {
+                self.init(state: .notice(lead + "Speech recognition couldn't keep up, and your words were lost. Try again."),
+                          hideAfter: .seconds(5))
             } else if let reason {
                 self.init(state: .notice(reason), hideAfter: .seconds(4))
             } else {
