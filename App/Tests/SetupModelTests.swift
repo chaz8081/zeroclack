@@ -33,6 +33,33 @@ extension AppModelTests {
         #expect(!model.setup.shouldOpen)
     }
 
+    @Test func chosenAppsKeepSetupAtThePasteStepButNeverReopenIt() {
+        let world = SetupWorld(onlyChosenApps: true, hasAppChoice: true)
+        defer { world.cleanUp() }
+        #expect(!world.model.setup.isNeeded)
+        world.model.setup.show()
+        #expect(world.model.setup.flow.step == .paste)
+        world.model.setup.skipPaste() // Continue
+        #expect(world.model.setup.flow.step == .tryIt)
+        world.model.setup.finish()
+        #expect(!world.model.setup.shouldOpen)
+        world.model.setup.runAgain() // Settings' Change…
+        #expect(world.model.setup.flow.step == .paste)
+    }
+
+    @Test func voiceOverHearsThatChosenAppsAreAllowed() {
+        let world = SetupWorld(paste: false, hasAppChoice: true)
+        defer { world.cleanUp() }
+        world.model.setup.show()
+        world.paste = true
+        world.onlyChosenApps = true // in System Settings
+        for _ in 0..<2 {
+            world.model.permissions.refresh()
+            world.model.setup.update()
+        }
+        #expect(world.announcements == ["zclack may paste into the apps you chose."])
+    }
+
     @Test func restartRemembersTheStepOnce() {
         let model = makeModel(accessibility: false)
         model.setup.rememberStep(.paste)

@@ -146,13 +146,13 @@ private struct PasteStep: View {
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 if model.setup.flow.pasteStillOff { warning("Pasting is still off.") }
-                Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
-                Text("2. Turn on **zclack** in the list.")
-                Text(model.setup.openedPasteSettings
-                    ? "Setup then continues by itself. If it doesn't, click **Restart zclack**."
-                    : "Setup then continues by itself.")
-                Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
-                    .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+                if model.setup.flow.onlyChosenApps {
+                    chosenApps
+                } else if model.permissions.hasAppChoice {
+                    appChoice
+                } else {
+                    oneSwitch
+                }
                 if model.setup.openedPasteSettings, model.panel.hasUnpastedText {
                     warning("To restart, copy or dismiss the text in zclack's panel first. A restart would lose it.")
                 } else if model.setup.restartFailed {
@@ -161,15 +161,56 @@ private struct PasteStep: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         } buttons: {
-            Button("Skip, I'll Press ⌘V") { model.setup.skipPaste() }
-            if model.setup.openedPasteSettings {
-                Button("Restart zclack") { model.setup.relaunch() }
-                    .disabled(!model.setup.canRelaunch)
+            if model.setup.flow.onlyChosenApps {
+                Button("Open System Settings") { model.setup.openPasteSettings() }
+                Button("Continue") { model.setup.skipPaste() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("Skip, I'll Press ⌘V") { model.setup.skipPaste() }
+                if model.setup.openedPasteSettings {
+                    Button("Restart zclack") { model.setup.relaunch() }
+                        .disabled(!model.setup.canRelaunch)
+                }
+                Button("Open System Settings") { model.setup.openPasteSettings() }
+                    .buttonStyle(.borderedProminent)
             }
-            Button("Open System Settings") { model.setup.openPasteSettings() }
-                .buttonStyle(.borderedProminent)
         }
     }
+
+    /// Before macOS 27.3.
+    @ViewBuilder private var oneSwitch: some View {
+        Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
+        Text("2. Turn on **zclack** in the list.")
+        Text(model.setup.openedPasteSettings
+            ? "Setup then continues by itself. If it doesn't, click **Restart zclack**."
+            : "Setup then continues by itself.")
+        Text("Not in the list? Click **+** below it and choose zclack in your Applications folder.")
+            .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+    }
+
+    /// macOS 27.3 or later: no switch, but a list with + and a choice of apps.
+    @ViewBuilder private var appChoice: some View {
+        Text("1. Click **Open System Settings**. If macOS shows a message first, click the same button there.")
+        Text("2. Under **System & App Protection Override**, click **+** and choose zclack in your Applications folder.")
+        Text("3. Pick **Choose Apps** and add the apps you dictate into. Set each one to **At Any Time**.")
+        Text(model.setup.openedPasteSettings
+            ? "Setup shows when it worked. If it doesn't, click **Restart zclack**."
+            : "Setup shows when it worked.")
+        Text(Self.askFirst).font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+    }
+
+    @ViewBuilder private var chosenApps: some View {
+        Label {
+            Text("zclack may paste into the apps you chose. In any other app it copies your words, and you press ⌘V.")
+        } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        }
+        Text("To add an app, click **Open System Settings** and choose zclack under **System & App Protection Override**.")
+        Text(Self.askFirst).font(.callout).foregroundStyle(.secondary).padding(.top, 4)
+    }
+
+    private static let askFirst: LocalizedStringKey =
+        "Apps start with **Ask First**. macOS then drops what zclack pastes until you agree, once a day."
 
     private func warning(_ text: String) -> some View {
         Label {
@@ -223,6 +264,9 @@ struct TryItStep: View {
         if let problem = Self.hotkeyNote(error: model.hotkey.error, warning: model.hotkey.warning) { return problem }
         if !model.engines.canDictate { return "Loading Apple's speech model…" }
         if !model.permissions.accessibility { return "When zclack says \"Copied\", press ⌘V." }
+        if model.permissions.onlyChosenApps {
+            return "zclack pastes here and in the apps you chose. In any other app it copies, and you press ⌘V."
+        }
         if model.options.speechMode == .parakeet, [.notStarted, .preparing].contains(model.engines.refinement) {
             return "Better accuracy is still loading (about 20 seconds, first time only)."
         }

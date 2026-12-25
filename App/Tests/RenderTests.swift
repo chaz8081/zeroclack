@@ -36,6 +36,14 @@ struct RenderTests {
         }
     }
 
+    /// An app with a long name, for the widest message.
+    private static let code = PasteTarget(name: "Visual Studio Code – Insiders", bundleIdentifier: "com.microsoft.VSCodeInsiders")
+
+    private static func state(_ outcome: InsertionOutcome, loss: ClipboardLoss? = nil) -> PanelModel.State {
+        PanelReport(result: DictationResult(text: "Hello", outcome: outcome, hitDeadline: false, failure: nil),
+                    canPaste: true, clipboardLoss: loss).state
+    }
+
     @Test func panel() throws {
         let text = TranscriptSnapshot(runs: [
             .init(text: "Let's move the review to Thursday,", style: .confirmed),
@@ -55,10 +63,15 @@ struct RenderTests {
             ("7-problem", .notice("The microphone was disconnected, so dictation stopped."), .empty, hint),
             ("8-long", .listening, long, "⌃⌥Space to finish"),
             ("9-password", .kept("Not pasted: a password field is active. The end may be missing."), long, hint),
+            ("10-app-not-allowed", Self.state(.appNotAllowed(Self.code)), text, hint),
+            ("11-not-taken", Self.state(.notTaken(nil)), text, hint),
+            ("12-not-taken-app", Self.state(.notTaken(Self.code)), long, hint),
+            ("13-clipboard-lost", Self.state(.pasted, loss: .init(reason: .tooSlow, isPartial: false)), text, hint),
         ]
         for (name, state, snapshot, stopHint) in states {
             let content = try #require(PanelContent(
-                state: state, hasText: !snapshot.isEmpty, stopHint: stopHint, accuracyNote: "Basic accuracy"))
+                state: state, hasText: !snapshot.isEmpty, stopHint: stopHint, accuracyNote: "Basic accuracy",
+                asksMacOS: name.hasSuffix("app") || name.hasSuffix("allowed")))
             try Self.attach("panel-\(name)", PanelBody(content: content, snapshot: snapshot, level: { 0.7 }))
         }
     }
@@ -104,10 +117,12 @@ struct RenderTests {
         /// A world whose speech model has been checked.
         func world(
             microphone: Permissions.Microphone = .granted, paste: Bool = true, speech: AssetInventory.Status = .installed,
-            installed: Bool = true, hotkeyConflict: Bool = false, hearsText: Bool = false
+            installed: Bool = true, hotkeyConflict: Bool = false, hearsText: Bool = false, onlyChosenApps: Bool = false,
+            hasAppChoice: Bool = false
         ) async -> SetupWorld {
             let world = SetupWorld(microphone: microphone, paste: paste, speech: speech, installed: installed,
-                                   hotkeyConflict: hotkeyConflict, hearsText: hearsText)
+                                   hotkeyConflict: hotkeyConflict, hearsText: hearsText, onlyChosenApps: onlyChosenApps,
+                                   hasAppChoice: hasAppChoice)
             worlds.append(world)
             await world.engines.prepareSpeechModel()
             world.model.setup.update()
@@ -157,6 +172,18 @@ struct RenderTests {
         waiting.model.setup.show(resuming: .paste)
         try await waiting.leaveUnpastedText()
         try Self.setup("3-paste-unpasted-text", waiting, openedPasteSettings: true)
+
+        // macOS 27.3, up to the most this step can hold there too.
+        try Self.setup("3-paste-27.3", await world(paste: false, hasAppChoice: true))
+        let refusedToRestart = await world(paste: false, hasAppChoice: true)
+        refusedToRestart.model.setup.show(resuming: .paste)
+        refusedToRestart.model.setup.relaunch()
+        while !refusedToRestart.model.setup.restartFailed { try await Task.sleep(for: .milliseconds(5)) }
+        try Self.setup("3-paste-27.3-restart-failed", refusedToRestart, openedPasteSettings: true)
+        let chosen = await world(onlyChosenApps: true, hasAppChoice: true)
+        try Self.setup("3-paste-27.3-chosen-apps", chosen)
+        chosen.model.setup.skipPaste()
+        try Self.setup("4-try-chosen-apps", chosen)
 
         let ready = await world()
         await ready.engines.prepareRefinement() // fails: no models here, so no "still loading" note
@@ -250,10 +277,11 @@ struct RenderTests {
         defer { worlds.forEach { $0.cleanUp() } }
         func world(
             microphone: Permissions.Microphone = .granted, paste: Bool = true, installed: Bool = true,
-            hotkeyConflict: Bool = false
+            hotkeyConflict: Bool = false, onlyChosenApps: Bool = false
         ) async -> SetupWorld {
             let world = SetupWorld(microphone: microphone, paste: paste, installed: installed,
-                                   hotkeyConflict: hotkeyConflict)
+                                   hotkeyConflict: hotkeyConflict, onlyChosenApps: onlyChosenApps,
+                                   hasAppChoice: onlyChosenApps)
             worlds.append(world)
             await world.engines.prepareSpeechModel()
             return world
@@ -262,6 +290,7 @@ struct RenderTests {
         let fine = await world()
         try Self.settings("general", fine, .general)
         try Self.settings("general-permissions-off", await world(microphone: .denied, paste: false), .general)
+        try Self.settings("general-chosen-apps", await world(onlyChosenApps: true), .general)
         let conflict = await world(hotkeyConflict: true)
         conflict.model.hotkey.inputSourceChanged()
         try Self.settings("general-hotkey-conflict", conflict, .general)

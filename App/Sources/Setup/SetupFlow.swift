@@ -28,25 +28,32 @@ struct SetupFlow: Equatable {
         var microphone: Bool
         var speechModel: SpeechModel
         var paste: Bool
+        /// `paste`, but only into the apps the user chose (macOS 27.3 or later).
+        var onlyChosenApps = false
     }
 
     private(set) var step: Step
     /// zclack restarted to pick up the paste permission, and it is still off.
     private(set) var pasteStillOff: Bool
+    /// On the paste step: zclack may paste into the apps the user chose, and waits for Continue.
+    private(set) var onlyChosenApps: Bool
     private var skippedPaste = false
 
     /// `resuming`: the step stored by Restart zclack, if this launch came from it.
     init(status: Status, resuming: Step? = nil) {
         step = Self.first(status, after: nil, skippedPaste: false)
-        pasteStillOff = resuming == .paste && step == .paste
+        onlyChosenApps = step == .paste && status.paste
+        pasteStillOff = resuming == .paste && step == .paste && !status.paste
     }
 
     /// Something changed: go to the first step that still needs doing.
     mutating func update(_ status: Status) {
         step = Self.first(status, after: step, skippedPaste: skippedPaste)
-        if step != .paste { pasteStillOff = false }
+        onlyChosenApps = step == .paste && status.paste
+        if step != .paste || onlyChosenApps { pasteStillOff = false }
     }
 
+    /// Skip, or Continue with only chosen apps.
     mutating func skipPaste(_ status: Status) {
         skippedPaste = true
         update(status)
@@ -59,7 +66,8 @@ struct SetupFlow: Equatable {
         if status.speechModel == .needsUser || (current == .speechModel && status.speechModel == .working) {
             return .speechModel
         }
-        if !status.paste && !skippedPaste { return .paste }
+        // With only chosen apps the step is not simply done: it says so, and the user goes on.
+        if !status.paste || status.onlyChosenApps, !skippedPaste { return .paste }
         return .tryIt
     }
 }

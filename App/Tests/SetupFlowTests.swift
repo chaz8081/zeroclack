@@ -55,6 +55,36 @@ import Testing
         #expect(flow.step == .tryIt)
     }
 
+    // MARK: Only chosen apps (macOS 27.3, ADR-027)
+
+    private let chosen = SetupFlow.Status(microphone: true, speechModel: .ready, paste: true, onlyChosenApps: true)
+
+    @Test func onlyChosenAppsDoNotFinishThePasteStepBySilence() {
+        var flow = SetupFlow(status: status(true, true, false))
+        #expect(!flow.onlyChosenApps)
+        flow.update(chosen) // the first app was added; the user may be adding more
+        #expect(flow.step == .paste && flow.onlyChosenApps)
+        flow.skipPaste(chosen) // Continue
+        #expect(flow.step == .tryIt && !flow.onlyChosenApps)
+        flow.update(chosen)
+        #expect(flow.step == .tryIt)
+        #expect(SetupFlow(status: chosen).step == .paste) // Run Setup Again
+    }
+
+    @Test func allAppsFinishThePasteStep() {
+        var flow = SetupFlow(status: chosen)
+        flow.update(status(true, true, true))
+        #expect(flow.step == .tryIt)
+    }
+
+    @Test func chosenAppsAfterARestartAreNotStillOff() {
+        #expect(!SetupFlow(status: chosen, resuming: .paste).pasteStillOff)
+        var flow = SetupFlow(status: status(true, true, false), resuming: .paste)
+        #expect(flow.pasteStillOff)
+        flow.update(chosen)
+        #expect(flow.step == .paste && !flow.pasteStillOff)
+    }
+
     @Test func aLostPermissionGoesBack() {
         var flow = SetupFlow(status: status(true, true, true))
         flow.update(status(false, true, true))

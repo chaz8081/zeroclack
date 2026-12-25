@@ -74,7 +74,8 @@ final class SetupModel {
         SetupFlow.Status(
             microphone: permissions.microphone == .granted,
             speechModel: speechModel,
-            paste: permissions.accessibility)
+            paste: permissions.accessibility,
+            onlyChosenApps: permissions.onlyChosenApps)
     }
 
     private var speechModel: SetupFlow.SpeechModel {
@@ -171,10 +172,14 @@ final class SetupModel {
     private func move(to updated: SetupFlow) {
         guard updated != flow else { return }
         let isNewStep = updated.step != flow.step
+        let isNewlyAllowed = updated.onlyChosenApps && !flow.onlyChosenApps
         flow = updated
         if isNewStep { window?.setAside(false) }
-        if isNewStep, window?.isVisible == true, session.phase == .idle {
+        guard window?.isVisible == true, session.phase == .idle else { return }
+        if isNewStep {
             system.announce("Step \(updated.step.number) of \(SetupFlow.Step.allCases.count): \(updated.step.title)")
+        } else if isNewlyAllowed {
+            system.announce("zclack may paste into the apps you chose.")
         }
     }
 

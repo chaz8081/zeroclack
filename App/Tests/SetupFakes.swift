@@ -15,6 +15,8 @@ import ZclackCore
 final class SetupWorld {
     var microphone: Permissions.Microphone
     var paste: Bool
+    /// `paste`, but only for apps the user chose (macOS 27.3).
+    var onlyChosenApps: Bool
     let speech: ScriptedSpeechModel
     let engines: EngineHub
     let loginService = SetupLoginItem()
@@ -32,6 +34,8 @@ final class SetupWorld {
         installed: Bool = true,
         hotkeyConflict: Bool = false,
         hearsText: Bool = false,
+        onlyChosenApps: Bool = false,
+        hasAppChoice: Bool = false,
         relaunching old: SetupWorld? = nil
     ) {
         suiteName = old?.suiteName ?? "dev.zclack.setup.\(UUID().uuidString)"
@@ -39,6 +43,7 @@ final class SetupWorld {
             .appending(path: "zclack-setup-models-\(UUID().uuidString)")
         self.microphone = microphone
         self.paste = paste
+        self.onlyChosenApps = onlyChosenApps
         let speech = ScriptedSpeechModel(speech)
         self.speech = speech
         engines = EngineHub(
@@ -52,8 +57,10 @@ final class SetupWorld {
             // owner's zclack uses.
             models: ModelLibrary(storeRoot: modelStore, defaults: defaults),
             permissions: Permissions(
-                probe: { [unowned self] in .init(microphone: self.microphone, accessibility: self.paste) },
-                requestPostEventAccess: {}, showManualGrant: {}),
+                probe: { [unowned self] in
+                    .init(microphone: self.microphone, accessibility: self.paste, onlyChosenApps: self.onlyChosenApps)
+                },
+                requestPostEventAccess: {}, showManualGrant: {}, hasAppChoice: hasAppChoice),
             capture: SilentCapture(),
             inserter: NoInserter(),
             makeRecognizer: hearsText ? Self.hearOneSentence : nil,

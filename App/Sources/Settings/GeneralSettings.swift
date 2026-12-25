@@ -43,6 +43,7 @@ struct GeneralSettings: View {
                 PermissionRow(title: "Microphone", granted: model.permissions.microphone == .granted,
                               off: "Off: zclack can't hear you", action: "Allow microphone") { model.setup.runAgain() }
                 PermissionRow(title: "Paste into apps", granted: model.permissions.accessibility,
+                              limit: model.permissions.onlyChosenApps ? "for the apps you chose" : nil,
                               off: "Off: zclack copies, you press ⌘V", action: "Allow pasting into apps") {
                     model.setup.runAgain()
                 }
@@ -58,6 +59,8 @@ struct GeneralSettings: View {
 private struct PermissionRow: View {
     let title: String
     let granted: Bool
+    /// What the permission is granted for, if not for everything.
+    var limit: String?
     let off: String
     /// VoiceOver's name for the button: both rows' buttons read "Allow…".
     let action: String
@@ -70,7 +73,7 @@ private struct PermissionRow: View {
                 Spacer()
                 if granted {
                     Label {
-                        Text("Allowed")
+                        Text(limit.map { "Allowed \($0)" } ?? "Allowed")
                     } icon: {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                     }
@@ -79,9 +82,11 @@ private struct PermissionRow: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(granted ? "\(title): allowed" : "\(title): \(off)")
+            .accessibilityLabel(granted ? "\(title): allowed\(limit.map { " \($0)" } ?? "")" : "\(title): \(off)")
             if !granted {
                 Button("Allow…", action: fix).accessibilityLabel(action)
+            } else if limit != nil {
+                Button("Change…", action: fix).accessibilityLabel(action)
             }
         }
     }
