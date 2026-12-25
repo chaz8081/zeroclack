@@ -36,6 +36,9 @@ struct AboutSettings: View {
             HStack {
                 Button("Privacy…") { openWindow(id: WindowID.privacy) }
                 Button("Acknowledgements…") { openWindow(id: WindowID.acknowledgements) }
+                Button("Diagnostics…") {
+                    WindowFront.open(WindowID.diagnostics) { openWindow(id: $0) }
+                }
             }
             .padding(.top, 8)
             Button("What's New…") { openURL(Self.changelog) }

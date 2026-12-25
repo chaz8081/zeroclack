@@ -5,6 +5,7 @@ enum WindowID {
     static let privacy = "privacy"
     static let settings = "settings"
     static let history = "history"
+    static let diagnostics = "diagnostics"
 }
 
 /// Starts the model's launch work once the app has finished launching, not while SwiftUI is
@@ -63,6 +64,12 @@ struct ZclackApp: App {
         Window("Privacy", id: WindowID.privacy) {
             DocumentWindowView(document: .privacy)
         }
+        Window("zclack Diagnostics", id: WindowID.diagnostics) {
+            DiagnosticsWindow(model: model)
+        }
+        .defaultSize(width: 520, height: 600)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 
     private var menuBarSymbol: String {
