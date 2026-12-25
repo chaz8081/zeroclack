@@ -141,6 +141,23 @@ import ZclackCore
         #expect(model.history.items.count == 1)
     }
 
+    @Test func textReplacedBeforeAnyoneReadItIsNotSaidToBeOnTheClipboard() async throws {
+        let pasteboard = NSPasteboard(name: .init("dev.zclack.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let environment = FakeEnvironment(pasteboard: pasteboard)
+        environment.takesText = false
+        environment.onPaste = { pasteboard.writeLocal(string: "something else") }
+        let model = makeModel(inserter: PasteInserter(
+            pasteboard: pasteboard, environment: environment, readDeadline: .milliseconds(20),
+            log: ErrorLog(write: { _ in })))
+        try await start(model)
+        await model.stopDictation()
+
+        #expect("\(model.panel.state)".contains("Something else is on the clipboard now"))
+        #expect(!"\(model.panel.state)".contains("It is on the clipboard"))
+        #expect(model.panel.unpastedText?.lowercased() == "hunter2")
+    }
+
     @Test func offByDefaultNoFileAndNoFolder() async throws {
         let model = makeModel(on: false)
         model.offerDraft()

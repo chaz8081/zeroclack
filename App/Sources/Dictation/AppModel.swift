@@ -418,7 +418,9 @@ final class AppModel {
         // Only the report of a paste says it.
         let loss = result.outcome == .pasted ? clipboardLossToTell() : nil
         panel.present(
-            PanelReport(result: result, canPaste: permissions.accessibility, clipboardLoss: loss),
+            PanelReport(
+                result: result, canPaste: permissions.accessibility, clipboardLoss: loss,
+                textLeftClipboard: inserter.textLeftClipboard),
             text: result.text)
     }
 

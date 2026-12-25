@@ -108,6 +108,8 @@ public protocol TextInserter: AnyObject {
     var onLateRead: (@MainActor () -> Void)? { get set }
     /// Set after `insert` if the old clipboard can't be put back, or not all of it.
     var clipboardLoss: ClipboardLoss? { get }
+    /// Set after `insert` has returned `notTaken` if something else replaced the text on the clipboard.
+    var textLeftClipboard: Bool { get }
     /// A dictation has started: the time to look at the clipboard, which `insert` will put back.
     func prepare()
     /// The dictation ended, and there is nothing to insert. Not needed after `insert`.
@@ -122,6 +124,7 @@ extension TextInserter {
         set {}
     }
     public var clipboardLoss: ClipboardLoss? { nil }
+    public var textLeftClipboard: Bool { false }
     public func prepare() {}
     public func unprepare() {}
     public func willQuit() {}

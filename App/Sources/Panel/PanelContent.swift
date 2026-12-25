@@ -92,8 +92,9 @@ struct PanelReport: Equatable {
 
     /// After a stop, or after the microphone ended the dictation. `canPaste` is whether zclack
     /// has the permission to paste: copied text means something else went wrong if it does.
-    /// `clipboardLoss` is what the paste could not keep of the old clipboard.
-    init(result: DictationResult, canPaste: Bool, clipboardLoss: ClipboardLoss? = nil) {
+    /// `clipboardLoss` is what the paste could not keep of the old clipboard. `textLeftClipboard` is
+    /// whether something replaced text that nothing had taken.
+    init(result: DictationResult, canPaste: Bool, clipboardLoss: ClipboardLoss? = nil, textLeftClipboard: Bool = false) {
         let reason = result.interruption.map(Self.reason)
         let lead = reason.map { $0 + " " } ?? ""
         // Recognition failed at the end, or was too far behind to wait for, after the text so far
@@ -124,10 +125,12 @@ struct PanelReport: Equatable {
         case .notTaken(let app):
             // Stays: the user believes that it was pasted. A read that comes late takes it away.
             let hint = app.map { " macOS may first want you to allow zclack in \($0.name)." } ?? ""
-            self.init(state: .kept(lead + "Nothing took the text. It is on the clipboard: press ⌘V where it should go." + hint + cutOff),
-                      hideAfter: nil)
+            let next = textLeftClipboard
+                ? "Something else is on the clipboard now: press Copy, then ⌘V where the text should go."
+                : "It is on the clipboard: press ⌘V where it should go."
+            self.init(state: .kept(lead + "Nothing took the text. " + next + hint + cutOff), hideAfter: nil)
             askableApp = app
-            mayStillBeTaken = true
+            mayStillBeTaken = !textLeftClipboard
         case .blockedBySecureInput:
             self.init(state: .kept(lead + "Not pasted: a password field is active." + cutOff), hideAfter: nil)
         case nil:

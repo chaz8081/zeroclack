@@ -73,6 +73,7 @@ final class PasteInserter: TextInserter {
 
     var onLateRead: (@MainActor () -> Void)?
     private(set) var clipboardLoss: ClipboardLoss?
+    private(set) var textLeftClipboard = false
 
     private let pasteboard: NSPasteboard
     private let environment: any InsertionEnvironment
@@ -138,6 +139,7 @@ final class PasteInserter: TextInserter {
 
     func insert(_ text: String) async -> InsertionOutcome {
         clipboardLoss = nil
+        textLeftClipboard = false
         defer { unprepare() }
         let outcome = await paste(text)
         if outcome != .pasted { joiner?.forget() }
@@ -238,6 +240,7 @@ final class PasteInserter: TextInserter {
     }
 
     private func deadlinePassed() {
+        textLeftClipboard = !holdsOurText
         answerCaller(false)
         guard holdsOurText else {
             current = nil // something else has taken the text's place: nothing can read it any more
