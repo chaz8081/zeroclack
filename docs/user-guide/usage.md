@@ -48,16 +48,18 @@ A small panel at the bottom of the screen shows what is happening:
 
 If you change microphones in the middle of a dictation (AirPods connected or removed, a new default input), zclack carries on with the new one. If it can't, the dictation ends, the text heard so far is pasted or copied, and the panel says why.
 
-If speech recognition fails while you speak, nothing is inserted. The panel gives the reason, says that your text was not pasted, and keeps the words heard so far, with **Copy** and **Dismiss**. If it fails after you stop, your words are pasted or copied as usual, and the panel adds that the end may be missing. If no words were heard, there is only a message.
+If speech recognition fails while you speak, nothing is inserted. The panel gives the reason, says that your text was not pasted, and keeps the words heard so far, with **Copy** and **Dismiss**. If it fails after you stop, your words are pasted or copied as usual, and the panel adds that the end may be missing. It says the same if zclack had fallen too far behind to hear everything when you stopped. If no words were heard, there is only a message.
+
+Text that was neither pasted nor copied stays until you click **Copy** or **Dismiss**. If you dictate again first, the panel shows it again afterwards, together with any new text that could not be pasted.
 
 ## The menu
 
 - The first line is the state, for example **Ready**, **Ready (copies only)** or **Listening**.
 - When something needs you, one more item appears under it: **Finish Setup…**, **Choose Another Hotkey…** or **Fix Hotkey Conflict…**. ⌃⌥Space is also macOS's "Select next source in Input menu" shortcut; if that is on, this item leads to the instructions.
 - **Start Dictation** (with the hotkey in its name) or **Stop Dictation**.
-- **Copy Last Dictation** copies the last text again. zclack keeps it in memory only, until the next dictation or until you quit. It is grayed out for text that a password field blocked.
+- **Copy Last Dictation** copies the last text again. zclack keeps it in memory only, until a later dictation has words or until you quit. It is grayed out for text that a password field blocked.
 - **History…**, while history is on or saved history exists. It lists dictations newest first, with search, **Copy** and **Delete** (and play and **Delete Audio** for entries with audio).
-- **Settings…** (⌘,), **About zclack** with the version and build number, and **Quit zclack** (⌘Q). **About zclack** opens Settings → About.
+- **Settings…** (⌘,), **About zclack** with the version and build number, and **Quit zclack** (⌘Q). zclack asks before it quits during a dictation or with unpasted text in the panel, because that text would be lost. **About zclack** opens Settings → About.
 
 The menu-bar icon is a waveform. It changes while you dictate, and shows a warning mark when setup is needed or the hotkey does not work.
 

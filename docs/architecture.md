@@ -122,11 +122,11 @@ stateDiagram-v2
 - **Pasted** means zclack sent ⌘V. macOS does not say whether the other app accepted it. ([ADR-018](../DECISIONS.md#adr-018-ux))
 - **Copied** is the fallback without the paste permission, or when the hotkey's keys are still held down.
 - **Recognition fails while you speak:** nothing is inserted. Words already heard are kept in the panel; without any, zclack only says what went wrong.
-- **Recognition fails after you stop:** the text so far is delivered like any other, and the panel says that the end may be missing.
-- **Kept in the panel** means inserting the words could be wrong: a password field is active, or recognition failed part way. The words stay until you copy them, dismiss them or start another dictation. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice))
+- **Recognition fails after you stop:** the text so far is delivered like any other, and the panel says that the end may be missing. It says so too when recognition was so far behind at the stop that the last audio went unheard. ([ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
+- **Kept in the panel** means inserting the words could be wrong: a password field is active, or recognition failed part way. The words stay until you copy or dismiss them. Another dictation covers them only until it is done. ([ADR-009](../DECISIONS.md#adr-009-dictation-core-slice), [ADR-025](../DECISIONS.md#adr-025-unpasted-text-is-not-lost-by-accident))
 - **The microphone is lost** when it is disconnected or changed and zclack can't carry on with another. The words heard so far are delivered as after a normal stop. ([ADR-012](../DECISIONS.md#adr-012-audio-capture-robustness))
 - **Nothing to insert** also covers microphone access that was switched off in System Settings: macOS then delivers silence, and zclack says so.
-- **Quitting zclack** during a dictation loses it. The installer therefore waits for you before it quits zclack. ([ADR-017](../DECISIONS.md#adr-017-local-installer))
+- **Quitting zclack** during a dictation, or with text kept in the panel, loses the words, so zclack asks first. A crash or a power cut loses them without asking: nothing is saved before the dictation is done. The installer quits zclack without that question, but waits for you before it does. ([ADR-017](../DECISIONS.md#adr-017-local-installer))
 
 Only one dictation runs at a time, because the engines are shared. A new one can start when the last one's work has ended.
 
@@ -167,7 +167,8 @@ The package files (`Package.swift`) and `project.yml` set these directions. The 
 | Data | Where | Until |
 |---|---|---|
 | Audio of a dictation | Memory | The dictation is done |
-| Text of the last dictation | Memory | The next dictation starts, or zclack quits |
+| Text of the last dictation | Memory | A later dictation has words, or zclack quits |
+| Text kept in the panel | Memory | You copy or dismiss it, or zclack quits |
 | Text being pasted | Clipboard, kept to this Mac | Shortly after the paste, when zclack puts the earlier contents back. A copied password, or anything else its app marked as temporary, is not put back: zclack clears the clipboard instead |
 | Text you paste yourself (copied) | Clipboard, kept to this Mac | Something else is copied |
 | How the last paste ended, in which app and when, and counts of keys and clicks (a trial, off by default) | Memory | The next paste, or zclack quits |

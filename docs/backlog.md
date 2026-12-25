@@ -24,6 +24,7 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 
 ## Later
 
+- **29. A phrase only Apple heard.** Parakeet's text replaces Apple's, even where Parakeet skipped a phrase: 24 words in one place in 60 minutes of public clips, at most 2 in 3 hours of the owner's voice (2026-12-24). ADR-024 covers only a second hearing. Idea: keep Apple's words where Parakeet lacks three or more in a row, after measuring that it brings back no misheard words.
 - **28. Microphone edge cases.** Aggregate and Continuity microphones are still prepared ahead, and stopping during a microphone switch can briefly stall the interface. Needs the real devices to check.
 - **10. Neural Engine memory and power.** Not measured in the spike. The owner runs `sudo powermetrics` during dictation; the results go next to the spike report.
 - **11. More voices and rooms.** All 25 test recordings are from one speaker. Add other speakers and noisy rooms before trusting the word error rate more widely.
@@ -32,6 +33,7 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 
 - **Hand checks:** `docs/verification/2026-12-22-ux-and-install.md` first (Open at Login is waiting for the next restart), then `docs/verification/open-checks.md`. They include item 1, spoken numbers and seams, which has not been tried in the app.
 - **21. A local error log.** Raw errors are not recorded anywhere, so a failure can't be looked into later. Proposal: macOS's own log, on this Mac only, error types and codes, never dictated text. Needs a yes, because PRIVACY.md would have to say so.
+- **30. A draft while you speak.** A crash or a power cut loses the whole dictation, however long (ADR-025). A draft file in zclack's container, deleted once the text is delivered, would save it. Needs a yes, because dictated text would be on disk with history off, and PRIVACY.md says it never is.
 - **27. A length cap for saved audio.** Audio saved with history has no limit. Decide the longest recording to keep.
 
 ## Only if the built app will be shared

@@ -16,6 +16,12 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - Say a word, wait 1 to 3 seconds, say it again and go on ("send the… the report", "restart the server… server and check"): the word is there once, also with AI Cleanup off (ADR-021).
 - Talk for about a minute with several pauses. Note any wrong sentence break and roughly where it was.
 
+## Quitting and unpasted text (ADR-025)
+
+- Start a dictation from the menu, say something, then menu → **Quit zclack**. An alert comes to the front. **Keep Dictating**: the app you were in has the keyboard again, and the stopped dictation is pasted there.
+- The same again with **Quit**: zclack quits.
+- Dictate into a password field, then into TextEdit: after "Pasted", the panel shows the first text again, with **Copy** and **Dismiss**.
+
 ## Microphones (items 2 and 3, ADR-012)
 
 - Connect and disconnect AirPods during a dictation, and change the default input during one. The dictation carries on, or ends with the text pasted and a reason in the panel.

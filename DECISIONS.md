@@ -496,3 +496,20 @@ The status is the one each entry records. The entry has the details.
   - One or two words lost in a second hearing are not noticed: that looks the same as a correction.
   - Where the parts are put together, a wrong sentence break can stay at the pause.
   - Real words in a rest shorter than 1 s come from Apple's pass.
+
+## ADR-025: Unpasted text is not lost by accident
+- **Date:** 2026-12-24
+- **Status:** Proposed (the owner asked for the three changes; accepted when merged)
+- **Context:** The owner asked whether a long dictation can be lost. zclack has no length limit, and replayed sessions of 15 minutes in real time and up to 2 hours faster than that kept their words. But nothing is saved before the stop, and three small gaps could lose text:
+  - Recognition fails part way. The text waits in the panel, and the press meant to stop the dictation starts a new one, which erased it, also for **Copy Last Dictation**.
+  - **Quit zclack** ended a dictation without asking.
+  - Past the 1.5 s stop deadline, audio nobody had heard was dropped, and the panel still said "Pasted".
+- **Decision:**
+  - **Unpasted text stays until Copy or Dismiss.** A new dictation has the panel to itself; afterwards the earlier text is shown again. A second unpasted text is added below the first. **Copy Last Dictation** changes only when a dictation has words.
+  - **zclack asks before it quits** during a dictation or with unpasted text. Return keeps it open. Logging out and shutting down ask too. The installer and Restart zclack do not: they wait for the dictation anyway.
+  - **"The end may be missing"** when the deadline passes and more than 2 s before the stop have no words from either pass. If only Parakeet was late, Apple's words are complete and the panel says "Pasted" as before.
+- **Not chosen:** refusing a new dictation while text waits (words spoken into it would be lost instead); waiting longer than 1.5 s at the stop (the user is waiting for the paste).
+- **Consequences:**
+  - Text a password field blocked, which may be a password, now also outlives the next dictation. It stays in memory and in sight until it is dismissed, as before, and is never saved.
+  - zclack can hold up logging out while text is waiting.
+  - A crash or a power cut still loses the dictation. Saving a draft while the user speaks would put dictated text on disk, which needs its own decision (backlog 30).
