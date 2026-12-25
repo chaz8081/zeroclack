@@ -31,12 +31,19 @@ final class HistoryStore {
         var refined: Bool
         var aiCleanup: Bool
         var date = Date()
+        /// The audio holds only the beginning of the dictation.
+        var audioCut = false
     }
+
+    /// How long a recording is kept while `recordingsExpire` is on.
+    static let recordingLifetime: TimeInterval = 30 * 24 * 60 * 60
 
     /// Saving dictations is on (Settings › Privacy). Off by default.
     private(set) var isEnabled: Bool
     /// Saving each dictation's audio is on too. Off by default; only with history on.
     private(set) var savesAudio: Bool
+    /// Recordings made from now on are deleted after 30 days. On by default (ADR-030).
+    private(set) var recordingsExpire: Bool
     /// Saved dictations, newest first. Empty until `load()` (or the first save).
     private(set) var items: [HistoryItem] = []
     /// The history folder exists: there is something to delete, even if the store can't be read.
@@ -51,11 +58,13 @@ final class HistoryStore {
     let folder: URL
     private let defaults: UserDefaults
     @ObservationIgnored private var container: ModelContainer?
+    private let migrationPlan: any SchemaMigrationPlan.Type
 
     static let storeFileName = "History.store"
     private static let audioFolderName = "Audio"
     private static let enabledKey = "historyEnabled"
     private static let audioKey = "historyAudio"
+    private static let expiryKey = "historyAudioExpires"
 
     /// `History.noindex` in the app's Application Support. Sandboxed, that is
     /// ~/Library/Containers/dev.zclack.app/Data/Library/Application Support. The `.noindex`
@@ -69,12 +78,17 @@ final class HistoryStore {
     /// no app group).
     static func configuration(in folder: URL) -> ModelConfiguration {
         ModelConfiguration(
-            "History", schema: Schema(versionedSchema: HistorySchemaV1.self),
+            "History", schema: Schema(versionedSchema: HistorySchemaV2.self),
             url: folder.appending(path: storeFileName), allowsSave: true, cloudKitDatabase: .none)
     }
 
-    /// Reads only the two switches; the store is opened by `load()` or the first save.
-    init(defaults: UserDefaults, folder: URL = HistoryStore.defaultFolder) {
+    /// Reads only the switches; the store is opened by `load()` or the first save.
+    init(
+        defaults: UserDefaults, folder: URL = HistoryStore.defaultFolder,
+        migrationPlan: any SchemaMigrationPlan.Type = HistoryMigrationPlan.self
+    ) {
+        self.migrationPlan = migrationPlan
+        recordingsExpire = defaults.object(forKey: Self.expiryKey) as? Bool ?? true
         self.defaults = defaults
         self.folder = folder
         let enabled = defaults.bool(forKey: Self.enabledKey)
@@ -106,6 +120,12 @@ final class HistoryStore {
         setAudio(on && isEnabled)
     }
 
+    /// Changes only what happens to recordings made from now on: each keeps what it was saved with.
+    func setRecordingsExpire(_ on: Bool) {
+        recordingsExpire = on
+        defaults.set(on, forKey: Self.expiryKey)
+    }
+
     private func setAudio(_ on: Bool) {
         savesAudio = on
         defaults.set(on, forKey: Self.audioKey)
@@ -115,8 +135,8 @@ final class HistoryStore {
 
     /// Opens the store and reads the entries, if a history folder exists. Creates nothing when
     /// history was never used. Also removes recordings no entry refers to (left by a crash or a
-    /// failed save).
-    func load() {
+    /// failed save), and recordings that have expired by `now`.
+    func load(now: Date = Date()) {
         hasData = FileManager.default.fileExists(atPath: folder.path)
         guard isEnabled || hasData else {
             items = []
@@ -126,6 +146,7 @@ final class HistoryStore {
         do {
             let descriptor = FetchDescriptor<HistoryEntry>(sortBy: [SortDescriptor(\.date, order: .reverse)])
             let entries = try context.fetch(descriptor)
+            removeExpiredRecordings(entries, in: context, now: now)
             items = entries.map(Self.item)
             removeStrayRecordings(keeping: Set(entries.compactMap(\.audioFile)))
         } catch {
@@ -149,9 +170,11 @@ final class HistoryStore {
     // MARK: Saving
 
     /// Saves a dictation, only while history is on and only if it has text. `audio` (16 kHz mono
-    /// samples) is written only while audio saving is on too. Returns whether it was saved.
+    /// samples) is written only while audio saving is on too. Also removes recordings that have
+    /// expired by `now`, because zclack can run for weeks without loading history again. Returns
+    /// whether it was saved.
     @discardableResult
-    func record(_ record: Record, audio: [Float]?) -> Bool {
+    func record(_ record: Record, audio: [Float]?, now: Date = Date()) -> Bool {
         let text = record.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isEnabled, !text.isEmpty, let context = openContext() else { return false }
         let id = UUID()
@@ -168,7 +191,10 @@ final class HistoryStore {
         }
         let entry = HistoryEntry(
             id: id, date: record.date, text: text, outcome: record.outcome.rawValue, duration: record.duration,
-            refined: record.refined, aiCleanup: record.aiCleanup, audioFile: audioFile)
+            refined: record.refined, aiCleanup: record.aiCleanup, audioFile: audioFile,
+            audioExpires: audioFile != nil && recordingsExpire
+                ? record.date.addingTimeInterval(Self.recordingLifetime) : nil,
+            audioCut: audioFile != nil && record.audioCut)
         context.insert(entry)
         do {
             try context.save()
@@ -181,6 +207,8 @@ final class HistoryStore {
         let item = Self.item(entry)
         let index = items.firstIndex { $0.date <= item.date } ?? items.endIndex
         items.insert(item, at: index)
+        let expiring = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.audioExpires != nil })
+        removeExpiredRecordings((try? context.fetch(expiring)) ?? [], in: context, now: now)
         return true
     }
 
@@ -207,6 +235,7 @@ final class HistoryStore {
     func deleteAudio(_ id: UUID) {
         guard let context = openContext(), let entry = entry(id), let name = entry.audioFile else { return }
         entry.audioFile = nil
+        entry.audioExpires = nil
         do {
             try context.save()
         } catch {
@@ -214,7 +243,21 @@ final class HistoryStore {
             return
         }
         removeAudio(named: name)
-        if let index = items.firstIndex(where: { $0.id == id }) { items[index] = Self.item(entry) }
+        refresh(entry)
+    }
+
+    /// Keeps one entry's recording until the user deletes it.
+    func keepRecording(_ id: UUID) {
+        guard let context = openContext(), let entry = entry(id), entry.audioExpires != nil else { return }
+        entry.audioExpires = nil
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            lastError = Self.message("The recording could not be marked to keep", error)
+            return
+        }
+        refresh(entry)
     }
 
     /// Deletes every entry and recording: closes the store and removes the whole folder, so no
@@ -243,8 +286,9 @@ final class HistoryStore {
         if let container { return container.mainContext }
         do {
             try prepareFolder()
+            try HistoryUpgrade.run(in: folder, plan: migrationPlan)
             let container = try ModelContainer(
-                for: Schema(versionedSchema: HistorySchemaV1.self), migrationPlan: HistoryMigrationPlan.self,
+                for: Schema(versionedSchema: HistorySchemaV2.self), migrationPlan: migrationPlan,
                 configurations: [Self.configuration(in: folder)])
             self.container = container
             lastError = nil
@@ -286,6 +330,31 @@ final class HistoryStore {
         return try? context.fetch(descriptor).first
     }
 
+    /// Deletes the recordings among `entries` that have expired, and never their text. The files
+    /// go only after the entries are saved without them.
+    private func removeExpiredRecordings(_ entries: [HistoryEntry], in context: ModelContext, now: Date) {
+        let expired = entries.filter { $0.audioExpires.map { $0 <= now } ?? false }
+        guard !expired.isEmpty else { return }
+        let names = expired.compactMap(\.audioFile)
+        for entry in expired {
+            entry.audioFile = nil
+            entry.audioExpires = nil
+        }
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            lastError = Self.message("Old recordings could not be deleted", error)
+            return
+        }
+        for name in names { removeAudio(named: name) }
+        for entry in expired { refresh(entry) }
+    }
+
+    private func refresh(_ entry: HistoryEntry) {
+        if let index = items.firstIndex(where: { $0.id == entry.id }) { items[index] = Self.item(entry) }
+    }
+
     private func removeAudio(named name: String?) {
         guard let name else { return }
         try? FileManager.default.removeItem(at: audioFolder.appending(path: name))
@@ -306,6 +375,6 @@ final class HistoryStore {
         HistoryItem(
             id: entry.id, date: entry.date, text: entry.text, outcome: Outcome(rawValue: entry.outcome) ?? .pasted,
             duration: entry.duration, refined: entry.refined, aiCleanup: entry.aiCleanup,
-            hasAudio: entry.audioFile != nil)
+            hasAudio: entry.audioFile != nil, audioExpires: entry.audioExpires, audioCut: entry.audioCut)
     }
 }

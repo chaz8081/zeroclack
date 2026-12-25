@@ -123,7 +123,7 @@ import Testing
         store.record(.init(text: "First.", outcome: .pasted, duration: 1, refined: true, aiCleanup: false), audio: nil)
         do {
             let container = try ModelContainer(
-                for: Schema(versionedSchema: HistorySchemaV1.self),
+                for: Schema(versionedSchema: HistorySchemaV2.self),
                 configurations: [HistoryStore.configuration(in: folder)])
             let sentence = "Let's move the review to Thursday and send the notes to the whole team afterwards. "
             for index in 1..<20_000 {

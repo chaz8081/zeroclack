@@ -80,6 +80,7 @@ private struct HistoryRow: View {
             // Not selectable: copying goes through the Copy button (writeLocal, this Mac only).
             Text(item.text)
                 .lineLimit(4)
+            if item.hasAudio { recording }
             HStack(spacing: 10) {
                 Text(details)
                     .font(.caption)
@@ -111,6 +112,29 @@ private struct HistoryRow: View {
             .buttonStyle(.borderless)
         }
         .padding(.vertical, 4)
+    }
+
+    /// How long the recording stays, and whether it is the whole dictation.
+    private var recording: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let expires = item.audioExpires {
+                    Text("Recording kept until \(expires.formatted(date: .abbreviated, time: .omitted)).")
+                } else {
+                    Text("Recording kept until you delete it.")
+                }
+                if item.audioCut {
+                    Text("The recording holds only the first 10 minutes. The text is complete.")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if item.audioExpires != nil {
+                Button("Keep Recording") { history.keepRecording(item.id) }
+                    .controlSize(.small)
+                    .help("Don't delete this recording automatically")
+            }
+        }
     }
 
     private var details: String {

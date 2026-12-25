@@ -323,9 +323,10 @@ import ZclackAudio
     }
 
     @Test func theSchemaIsVersioned() {
-        #expect(HistoryMigrationPlan.schemas.count == 1)
-        #expect(HistorySchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
-        #expect(HistoryStore.configuration(in: folder).schema?.version == Schema.Version(1, 0, 0))
+        #expect(HistoryMigrationPlan.schemas.map { $0.versionIdentifier }
+            == [Schema.Version(1, 0, 0), Schema.Version(2, 0, 0)])
+        #expect(HistoryMigrationPlan.stages.count == 1)
+        #expect(HistoryStore.configuration(in: folder).schema?.version == Schema.Version(2, 0, 0))
     }
 
     @Test func turningHistoryOffAndKeepingLeavesTheEntriesButStopsSaving() {
