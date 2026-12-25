@@ -45,9 +45,10 @@ enum PasteDecision: Equatable {
     /// `answer` is macOS's about one app, nil if it has none (before 27.3). It isn't asked for when
     /// it can't change anything.
     ///
-    /// Nobody knows yet whether macOS answers an app in the sandbox correctly, so no answer is
-    /// trusted alone. A wrong "yes", or none, shows after ⌘V, when nothing reads the text. A wrong
-    /// "no" would stop zclack from ever pasting, so it doesn't count against the right to every app.
+    /// macOS 27.3.1 answered an app in the sandbox correctly, but only a few cases have been tried, so
+    /// no answer is trusted alone. A wrong "yes", or none, shows after ⌘V, when nothing reads the
+    /// text. A wrong "no" would stop zclack from ever pasting, so it doesn't count against the right
+    /// to every app.
     static func make(
         everyApp: Bool, someApp: @autoclosure () -> Bool, frontApp: PasteTarget?, answer: (String) -> Bool?
     ) -> PasteDecision {
