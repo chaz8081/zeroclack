@@ -52,7 +52,8 @@ zclack does not save which app or window you dictated into. Text that macOS bloc
 - **Text** stays until you delete it.
 - **Recordings** are deleted 30 days after the dictation, while **Delete recordings after 30 days** is on in Settings → Privacy. It is on by default. Only the audio goes, never the text.
 - **Keep Recording** on an entry in History keeps that recording until you delete it. History shows until when each recording is kept.
-- Recordings made while the switch is off, and recordings saved by an earlier version of zclack, never expire by themselves. Changing the switch affects only recordings made afterwards.
+- Turning the switch off stops all automatic deletion: every recording already saved loses its date and stays until you delete it. Turning it on again affects only recordings made from then on.
+- Recordings made while the switch is off, and recordings saved by an earlier version of zclack, never expire by themselves.
 - zclack removes expired recordings when it reads history and when it saves a dictation, so a file can stay somewhat past its date if zclack is not running or not used. The date comes from your Mac's clock: if the clock is set far ahead, recordings are deleted early.
 
 When a new version of zclack changes the history database, it changes a copy first and replaces the old database only when the copy is complete. The copy is inside the history folder and is removed afterwards.

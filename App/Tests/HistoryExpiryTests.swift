@@ -78,11 +78,22 @@ import Testing
         #expect(store.items.first?.hasAudio == true)
     }
 
-    @Test func turningTheSwitchOffLeavesEarlierRecordingsAsTheyWereSaved() {
+    /// Off means zclack deletes nothing by itself, also not what was saved while it was on.
+    @Test func turningTheSwitchOffStopsAllAutomaticDeletion() {
         let store = makeStore()
-        save("Old.", on: start, to: store)
-        store.setRecordingsExpire(false)
-        #expect(store.items.first?.audioExpires == start + 30 * day)
+        save("First.", on: start, to: store)
+        save("Second.", on: start + day, to: store)
+        // As after a relaunch, with nothing loaded yet.
+        let relaunched = HistoryStore(defaults: defaults, folder: folder)
+        relaunched.setRecordingsExpire(false)
+        relaunched.load(now: .distantFuture)
+        #expect(relaunched.items.map(\.hasAudio) == [true, true])
+        #expect(relaunched.items.map(\.audioExpires) == [nil, nil])
+        #expect(audioFiles() == 2)
+        relaunched.setRecordingsExpire(true) // only for recordings made from now on
+        save("Third.", on: start + 40 * day, to: relaunched)
+        relaunched.load(now: .distantFuture)
+        #expect(relaunched.items.map(\.hasAudio) == [false, true, true])
     }
 
     @Test func aKeptRecordingStays() throws {

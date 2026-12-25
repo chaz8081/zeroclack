@@ -52,7 +52,7 @@ Do `2026-12-22-ux-and-install.md` first: it covers install, setup, the panel, th
 - Quit and relaunch with history on: entries are still there.
 - **Update from the version without recording limits** (ADR-030), with history and at least one recording saved: open **History…** after installing. Every entry is there, its text copies, its recording plays and says "Recording kept until you delete it". No `Upgrade` folder is left in `History.noindex`.
 - With audio on, dictate: the entry says it is kept until a date 30 days ahead. **Keep Recording** changes that to "kept until you delete it", also after a relaunch.
-- Turn off **Delete recordings after 30 days**, dictate: the new recording has no date; earlier ones keep theirs.
+- Turn off **Delete recordings after 30 days**: every recording in History changes to "kept until you delete it". Dictate: the new one has no date either. Turn it on again: earlier ones stay without a date, and the next dictation gets one.
 - Dictate for more than 10 minutes with audio on: the whole text arrives, the recording is 10 minutes long, and the entry says it holds only the first 10 minutes.
 - With a long history, type quickly in the History window's search field: typing does not stall, and "No Results" does not flash.
 

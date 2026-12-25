@@ -28,10 +28,11 @@ struct PrivacySettings: View {
                     .padding(.leading, 18)
                 Toggle("Delete recordings after 30 days", isOn: Binding(
                     get: { history.recordingsExpire }, set: { history.setRecordingsExpire($0) }))
-                    .disabled(!history.savesAudio)
+                    // Also with audio off: earlier recordings may still have a date.
+                    .disabled(!history.savesAudio && !history.hasData)
                     .padding(.leading, 18)
-                SettingsNote("Only the audio is deleted, never the text. This applies to recordings "
-                    + "made from now on.")
+                SettingsNote("Only the audio is deleted, never the text. Turning this off keeps every "
+                    + "recording already saved.")
                 SettingsNote(historyNote)
                 HStack {
                     Button("Show History…") { openWindow(id: WindowID.history) }

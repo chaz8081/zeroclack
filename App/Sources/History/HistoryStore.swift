@@ -120,8 +120,12 @@ final class HistoryStore {
         setAudio(on && isEnabled)
     }
 
-    /// Changes only what happens to recordings made from now on: each keeps what it was saved with.
+    /// Off: zclack deletes nothing by itself any more, so every saved recording loses its expiry
+    /// date. On again: only recordings made from then on get one.
     func setRecordingsExpire(_ on: Bool) {
+        // Also when turning on: a date that could not be removed must not come back to life.
+        let cleared = removeExpiryDates()
+        guard cleared || !on else { return }
         recordingsExpire = on
         defaults.set(on, forKey: Self.expiryKey)
     }
@@ -333,6 +337,7 @@ final class HistoryStore {
     /// Deletes the recordings among `entries` that have expired, and never their text. The files
     /// go only after the entries are saved without them.
     private func removeExpiredRecordings(_ entries: [HistoryEntry], in context: ModelContext, now: Date) {
+        guard recordingsExpire else { return }
         let expired = entries.filter { $0.audioExpires.map { $0 <= now } ?? false }
         guard !expired.isEmpty else { return }
         let names = expired.compactMap(\.audioFile)
@@ -349,6 +354,24 @@ final class HistoryStore {
         }
         for name in names { removeAudio(named: name) }
         for entry in expired { refresh(entry) }
+    }
+
+    /// Returns false when the dates could not be removed.
+    private func removeExpiryDates() -> Bool {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return true }
+        guard let context = openContext() else { return false }
+        do {
+            let expiring = FetchDescriptor<HistoryEntry>(predicate: #Predicate { $0.audioExpires != nil })
+            let entries = try context.fetch(expiring)
+            for entry in entries { entry.audioExpires = nil }
+            try context.save()
+            for entry in entries { refresh(entry) }
+            return true
+        } catch {
+            context.rollback()
+            lastError = Self.message("The recordings could not be marked to keep", error)
+            return false
+        }
     }
 
     private func refresh(_ entry: HistoryEntry) {
