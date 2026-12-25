@@ -1,6 +1,6 @@
 # Backlog
 
-Groomed 2026-12-22, after the new interface and installer (ADR-017, ADR-018) went into `main`. Every open item was checked against the code that day. Items 18 to 20 and 22 to 26 were finished the same night and are in `main`. Item numbers never change or get reused, so gaps are normal.
+Groomed 2026-12-25: twelve branches were merged (ADR-027 to ADR-033), and what they finished or left open is noted below. Item numbers never change or get reused, so gaps are normal.
 
 Order: first what can lose or expose the user's words, then what makes daily dictation better, then upkeep. Distribution comes last, because zclack is for personal use for now.
 
@@ -26,17 +26,21 @@ Order: first what can lose or expose the user's words, then what makes daily dic
 
 - **28. Microphone edge cases.** Aggregate and Continuity microphones are still prepared ahead, and stopping during a microphone switch can briefly stall the interface. Needs the real devices to check.
 - **10. Neural Engine memory and power.** Not measured in the spike. The owner runs `sudo powermetrics` during dictation; the results go next to the spike report.
-- **11. More voices and rooms.** All 25 test recordings are from one speaker. Add other speakers and noisy rooms before trusting the word error rate more widely.
+- **11. More voices and rooms.** Measured with 38 LibriSpeech readers and with other people talking added to the recordings ([evaluation](records/evaluations/2026-12-24-voices-and-noise.md)). Still missing: real recordings of ten other people ([how to record one](verification/record-another-voice.md)), and real rooms, fans, keyboards and distant microphones. The owner's 25 recordings remain the only ones of real dictation.
+- **34. Loud background talk.** With other people talking 5 to 10 dB below the speaker, zclack finds no pauses inside a dictation and writes some of their words ([evaluation](records/evaluations/2026-12-24-voices-and-noise.md)).
 
 ## Needs the owner
 
 - **Hand checks:** `docs/verification/2026-12-22-ux-and-install.md` first (Open at Login is waiting for the next restart), then `docs/verification/open-checks.md`. They include item 1, spoken numbers and seams, which has not been tried in the app.
+- **31. macOS 27.3.** zclack was built for it without running on it. Work through [the check list](verification/2026-12-25-macos-27-3.md) in a virtual machine or on a second Mac, before your own Mac gets the update.
+- **32. macOS 26.** zclack says it runs on macOS 26, but has only been run on macOS 27. Run it there once, or raise the minimum.
+- **33. Required checks on `main`.** Both checks now report on every pull request, so require them in the repository's ruleset ([ADR-031](../DECISIONS.md#adr-031-a-red-result-means-a-fault), [their names](development.md#on-github)).
 
 ## Only if the built app will be shared
 
 The source code has been public since 2026-12-23. This is about giving others an app that is ready to run.
 
-- **12. Developer ID signing and notarization.** Needs a paid Apple Developer account (owner decision). Replaces the local self-signed identity for anything shared.
+- **12. Developer ID signing and notarization.** Needs a paid Apple Developer account (owner decision). Replaces the local self-signed identity for anything shared. The steps are ready: `Tools/release.sh` prepares a release ([Release zclack](release.md), [ADR-032](../DECISIONS.md#adr-032-how-zclack-would-be-shared)). It has never run against Apple's service.
     - Before that, re-read the Apple pages that could not be fetched for `docs/legal/foundation-models-terms.md` (item 13).
 
 ## Done

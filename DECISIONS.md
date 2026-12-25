@@ -12,7 +12,7 @@ The status is the one each entry records. The entry has the details.
 |---|---|---|---|
 | [001](#adr-001-primary-use-case-is-dictation-into-other-apps) | Primary use case is dictation into other apps | 2026-11-29 | Accepted |
 | [002](#adr-002-insert-final-text-once-on-stop) | Insert final text once, on stop | 2026-11-29 | Accepted |
-| [003](#adr-003-distribute-directly-developer-id--notarization) | Distribute directly (Developer ID + notarization) | 2026-11-29 | Accepted. Sandbox question resolved by ADR-008, timing amended by ADR-017 |
+| [003](#adr-003-distribute-directly-developer-id--notarization) | Distribute directly (Developer ID + notarization) | 2026-11-29 | Accepted. Sandbox question resolved by ADR-008, timing amended by ADR-017. ADR-032 adds to it |
 | [004](#adr-004-bundle-one-model-allow-user-import-no-network-entitlement) | Bundle one model, allow user import; no network entitlement | 2026-11-29 | Accepted |
 | [005](#adr-005-approve-cc-by-40-for-nvidia-parakeet-tdt-06b-v3-weights) | Approve CC-BY-4.0 for NVIDIA Parakeet TDT 0.6B v3 weights | 2026-11-29 | Accepted |
 | [006](#adr-006-exclude-nvidia-nemotron-streaming-weights-pending-review) | Exclude NVIDIA Nemotron streaming weights pending review | 2026-11-29 | Accepted |
@@ -24,17 +24,17 @@ The status is the one each entry records. The entry has the details.
 | [012](#adr-012-audio-capture-robustness) | Audio capture robustness | 2026-12-01 | Accepted, owner to confirm |
 | [013](#adr-013-confirmation-latency-and-cross-pause-restarts) | Confirmation latency and cross-pause restarts | 2026-12-02 | Accepted by the agent, owner away |
 | [014](#adr-014-settings-window-and-configurable-hotkey) | Settings window and configurable hotkey | 2026-12-02 | Accepted, owner to confirm. Parts superseded by ADR-018 |
-| [015](#adr-015-opt-in-local-history) | Opt-in local history | 2026-12-02 | Accepted, owner to confirm |
+| [015](#adr-015-opt-in-local-history) | Opt-in local history | 2026-12-02 | Accepted, owner to confirm. Amended by ADR-030 |
 | [016](#adr-016-verified-model-import) | Verified model import | 2026-12-02 | Accepted. Its place in Settings superseded by ADR-018 |
-| [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003 |
+| [017](#adr-017-local-installer) | Local installer | 2026-12-22 | Accepted. Amends the timing of ADR-003. ADR-032 adds to it |
 | [018](#adr-018-ux) | UX | 2026-12-22 | Accepted. What "Pasted" means replaced by ADR-027 |
 | [019](#adr-019-joining-dictations-in-a-row-trial) | Joining dictations in a row (trial) | 2026-12-22 | Trial, off by default |
 | [020](#adr-020-pass-2-hears-the-speech-around-a-pause-together) | Pass 2 hears the speech around a pause together | 2026-12-23 | Accepted |
 | [021](#adr-021-a-word-said-again-after-a-pause-is-written-once) | A word said again after a pause is written once | 2026-12-23 | Accepted |
 | [022](#adr-022-zclacks-own-code-is-under-apache-20) | zclack's own code is under Apache 2.0 | 2026-12-23 | Accepted |
-| [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted |
+| [023](#adr-023-checks-on-github-and-dependabot) | Checks on GitHub, and Dependabot | 2026-12-23 | Accepted. Amended by ADR-031 |
 | [024](#adr-024-no-words-nobody-said-and-no-lost-sentences) | No words nobody said, and no lost sentences | 2026-12-24 | Accepted. ADR-026 changes what counts as lost |
-| [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted |
+| [025](#adr-025-unpasted-text-is-not-lost-by-accident) | Unpasted text is not lost by accident | 2026-12-24 | Accepted. Amended by ADR-027 and ADR-029 |
 | [026](#adr-026-apples-words-fill-the-phrases-parakeet-skips) | Apple's words fill the phrases Parakeet skips | 2026-12-24 | Accepted |
 | [027](#adr-027-paste-only-where-macos-allows-it-and-say-pasted-only-when-the-text-was-taken) | Paste only where macOS allows it, and say Pasted only when the text was taken | 2026-12-24 | Proposed |
 | [028](#adr-028-a-local-error-log-without-words) | A local error log, without words | 2026-12-24 | Proposed |
@@ -62,7 +62,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-003: Distribute directly (Developer ID + notarization)
 - **Date:** 2026-11-29
-- **Status:** Accepted; sandbox question resolved by ADR-008 (keep sandbox, paste-only insertion); timing amended by ADR-017
+- **Status:** Accepted; sandbox question resolved by ADR-008 (keep sandbox, paste-only insertion); timing amended by ADR-017. ADR-032 adds how zclack would be shared.
 - **Context:** The Mac App Store requires App Sandbox, which may block Accessibility-based text insertion into other apps.
 - **Decision:** Target direct distribution. Keep App Sandbox on with no network entitlement if AX insertion works under it; otherwise ship non-sandboxed with Hardened Runtime and enforce "no networking" via CI binary checks. The spike decides which (follow-up ADR).
 - **Consequences:** No Mac App Store build for now.
@@ -315,7 +315,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-015: Opt-in local history
 - **Date:** 2026-12-02
-- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-016 is reserved for model import.
+- **Status:** Accepted (implemented while the owner was away; owner to confirm). ADR-016 is reserved for model import. ADR-030 amends it: saved recordings have limits.
 - **Context:** Backlog item 8 and spec §5.1: history off by default, a local SwiftData store with CloudKit off and backup exclusion, per-entry and delete-all actions, audio only behind a separate switch. PRIVACY.md promised exactly this as "planned".
 - **Decision:**
   - **Switches** (Settings → Privacy): **Save history** and **Also save audio**, both off by default, stored as `historyEnabled` and `historyAudio`. Audio can only be on while history is on; turning history off turns audio off too, so turning history on again later never silently resumes saving audio. Turning history off with entries saved asks **Keep History** / **Delete History** (Cancel leaves it on). **Delete All History…** asks first.
@@ -376,7 +376,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-017: Local installer
 - **Date:** 2026-12-22
-- **Status:** Accepted (owner, 2026-12-22: "Just me for now"). Amends the timing of ADR-003, not its choice.
+- **Status:** Accepted (owner, 2026-12-22: "Just me for now"). Amends the timing of ADR-003, not its choice. ADR-032 adds how zclack would be shared.
 - **Context:** zclack ran from the build folder (`build/DerivedData`). Installing and updating it should take one command.
 - **Decision:**
   - `Tools/install.sh` checks what it needs, downloads the speech models only after a yes, builds, signs with the owner's certificate (`zclack Local Signing`), runs `check-privacy.sh` on the copy to be installed, warns that a running zclack will quit and waits for Return, or for the user to quit zclack (quitting loses a running dictation), and replaces `/Applications/Zclack.app`. With no input to wait for, it stops. `--uninstall` removes the app and asks separately, with No as the default, before deleting the container.
@@ -478,7 +478,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-023: Checks on GitHub, and Dependabot
 - **Date:** 2026-12-23
-- **Status:** Accepted (asked for by the owner, 2026-12-23)
+- **Status:** Accepted (asked for by the owner, 2026-12-23). ADR-031 amends it: the Tests check reports for every change.
 - **Context:** Every check ran only on the owner's Mac, when someone remembered to run it. Nothing said when a library had a new version.
 - **Decision:**
   - GitHub Actions runs the same scripts as the Mac: `Tools/ci/lint.sh` on Linux for every change, `Tools/ci/run-all.sh` on macOS unless only documents changed. The workflows contain no checks of their own.
@@ -509,7 +509,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-025: Unpasted text is not lost by accident
 - **Date:** 2026-12-24
-- **Status:** Accepted (owner asked for the three changes and for the merge, 2026-12-24)
+- **Status:** Accepted (owner asked for the three changes and for the merge, 2026-12-24). ADR-027 changes when the panel says "Pasted" and also keeps text that nothing took. ADR-029 adds an opt-in draft against a crash.
 - **Context:** The owner asked whether a long dictation can be lost. zclack has no length limit, and replayed sessions of 15 minutes in real time and up to 2 hours faster than that kept their words. But nothing is saved before the stop, and three small gaps could lose text:
   - Recognition fails part way. The text waits in the panel, and the press meant to stop the dictation starts a new one, which erased it, also for **Copy Last Dictation**.
   - **Quit zclack** ended a dictation without asking.
