@@ -910,7 +910,7 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(model.panelState == .notice("Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."))
     }
 
-    /// Starting clears the panel's text, so it must not start only to find the microphone off.
+    /// A dictation must not start only to find the microphone off, with text waiting in the panel.
     @Test func unpastedTextSurvivesMicrophoneAccessBeingTurnedOff() async {
         var microphone = Permissions.Microphone.granted
         let model = makeModel(
@@ -929,8 +929,124 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         // With access back, the next dictation starts as usual.
         microphone = .granted
         await startAndHear(model)
-        #expect(!model.hasUnpastedText)
+        #expect(model.panelState == .listening)
         await model.stopDictation()
+    }
+
+    // MARK: Text that was not pasted
+
+    /// In press-to-start mode, a press meant to stop a dictation that has just failed starts a new
+    /// one. The text must survive that.
+    @Test func unpastedTextComesBackAfterTheNextDictation() async {
+        var copied: [String] = []
+        var fails = true
+        let model = makeModel(
+            copy: { copied.append($0) },
+            makeRecognizer: { _, _ in ScriptedRecognizer(events: fails ? [final("hello world")] : [], failsAfterEvents: fails) })
+        model.hotkeyMode = .toggle
+        model.startDictation()
+        #expect(await eventually { model.session.phase == .idle })
+        #expect(model.unpastedText == "Hello world")
+        fails = false
+        model.hotkeyPressed()
+        model.hotkeyReleased()
+        #expect(model.panelState == .listening)
+        #expect(model.panelSnapshot.isEmpty) // the new dictation has the panel to itself
+        await model.stopDictation()
+        #expect(model.panelState == .nothingHeard)
+        #expect(await eventually { model.panelState == .kept(AppModel.earlierTextMessage) })
+        #expect(model.panelSnapshot.text == "Hello world")
+        #expect(model.panelContent?.showsCopy == true && model.panelContent?.showsTranscript == true)
+        #expect(!model.hasPendingAutoHide)
+        #expect(panel.shows.last == true)
+        #expect(model.canCopyLastDictation) // a dictation without words doesn't replace it either
+        model.copyLastText()
+        #expect(copied == ["Hello world"])
+        #expect(model.panelState == .hidden && !model.hasUnpastedText)
+    }
+
+    @Test func aPastedDictationLeavesTheEarlierTextWaiting() async {
+        let inserter = FakeInserter(outcome: .blockedBySecureInput)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        inserter.outcome = .pasted
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.panelState == .pasted)
+        #expect(model.hasUnpastedText && !model.canRelaunch)
+        #expect(await eventually { model.panelState == .kept(AppModel.earlierTextMessage) })
+        model.dismissPanel()
+        #expect(model.panelState == .hidden && !model.hasUnpastedText)
+    }
+
+    @Test func dismissingCopiedTextShowsTheEarlierTextAgain() async {
+        let inserter = FakeInserter(outcome: .blockedBySecureInput)
+        let model = makeModel(inserter: inserter)
+        await startAndHear(model)
+        await model.stopDictation()
+        inserter.outcome = .copiedOnly
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.hasPendingAutoHide) // the copied text, which hides by itself
+        model.dismissPanel()
+        #expect(model.panelState == .kept(AppModel.earlierTextMessage))
+    }
+
+    @Test func twoUnpastedTextsAreKeptTogether() async {
+        var copied: [String] = []
+        let model = makeModel(inserter: FakeInserter(outcome: .blockedBySecureInput), copy: { copied.append($0) })
+        for _ in 0..<2 {
+            await startAndHear(model)
+            await model.stopDictation()
+        }
+        #expect(model.panelSnapshot.text == "Hello world\n\nHello world")
+        model.copyLastText()
+        #expect(copied == ["Hello world\n\nHello world"])
+    }
+
+    // MARK: Quitting
+
+    @Test func quittingAsksOnlyWhenWordsWouldBeLost() async {
+        let gate = Gate()
+        let inserter = FakeInserter(outcome: .blockedBySecureInput, gate: gate)
+        let model = makeModel(inserter: inserter)
+        #expect(model.quitWarning == nil)
+        await startAndHear(model)
+        #expect(model.quitWarning == .dictating)
+        let stop = Task { await model.stopDictation() }
+        #expect(await eventually { !inserter.texts.isEmpty })
+        #expect(model.quitWarning == .dictating) // stopped, but not pasted yet
+        gate.open()
+        await stop.value
+        #expect(model.quitWarning == .unpastedText)
+        model.dismissPanel()
+        #expect(model.quitWarning == nil)
+        inserter.outcome = .pasted
+        await startAndHear(model)
+        await model.stopDictation()
+        #expect(model.quitWarning == nil)
+    }
+
+    @Test func aRestartDoesNotAsk() async {
+        var warning: QuitWarning? = .dictating
+        var quits = 0
+        var model: AppModel?
+        model = makeModel(accessibility: false, startNewInstance: { true }, quit: {
+            warning = model?.quitWarning
+            quits += 1
+        })
+        model?.showSetup()
+        model?.relaunch()
+        #expect(await eventually { quits == 1 })
+        #expect(warning == nil)
+    }
+
+    @Test(arguments: [QuitWarning.dictating, .unpastedText])
+    func returnDoesNotQuit(warning: QuitWarning) {
+        let alert = warning.makeAlert()
+        #expect(alert.buttons.map(\.title) == [warning.stayButton, "Quit"])
+        #expect(alert.buttons.map(\.keyEquivalent) == ["\r", ""])
     }
 
     @Test func microphoneIsPreparedOnlyWithPermission() {

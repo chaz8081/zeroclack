@@ -18,6 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !AppModel.isHostingTests else { return }
         model?.launch()
     }
+
+    /// Quit in the menu, ⌘Q, and logging out or shutting down.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !AppModel.isHostingTests, let warning = model?.quitWarning else { return .terminateNow }
+        return warning.confirm() ? .terminateNow : .terminateCancel
+    }
 }
 
 @main

@@ -48,9 +48,13 @@ final class AppModel {
     /// Why the last shortcut change was refused (shown under the recorder in Settings).
     private(set) var shortcutMessage: String?
     private(set) var panelState: PanelState = .hidden
-    /// The last dictation that started and ended, without its audio, for Copy Last Dictation.
-    /// Kept here because `session.lastResult` is replaced when a later start fails.
+    /// The last dictation that ended with words, without its audio, for Copy Last Dictation.
+    /// Kept here because `session.lastResult` is replaced when a later dictation starts.
     private var lastDictation: DictationResult?
+    /// Text that was neither pasted nor copied. It is nowhere else, so it stays until Copy or
+    /// Dismiss: a new dictation only covers it, and the panel shows it again afterwards.
+    private(set) var unpastedText: String?
+    static let earlierTextMessage = "Your earlier text is still here. It was not pasted."
     /// The step the setup window shows.
     private(set) var setup = SetupFlow(status: .init(microphone: false, speechModel: .working, paste: false))
     /// Setup has never been finished: it opens at launch.
@@ -341,7 +345,13 @@ final class AppModel {
 
     /// nil while the panel is hidden.
     var panelContent: PanelContent? {
-        PanelContent(state: panelState, hasText: !session.snapshot.isEmpty, stopHint: stopHint, accuracyNote: accuracyNote)
+        PanelContent(state: panelState, hasText: !panelSnapshot.isEmpty, stopHint: stopHint, accuracyNote: accuracyNote)
+    }
+
+    /// The text in the panel: the unpasted text, or else the current or latest dictation.
+    var panelSnapshot: TranscriptSnapshot {
+        guard showsUnpastedText, let unpastedText else { return session.snapshot }
+        return TranscriptSnapshot(runs: [.init(text: unpastedText, style: .confirmed)])
     }
 
     /// True while a panel message is waiting to hide itself.
@@ -682,12 +692,21 @@ final class AppModel {
 
     func copyLastText() {
         // Not `lastResult`: after a failed start it is empty, while the panel still shows the text.
-        copy(session.snapshot.text)
-        present(.hidden)
+        copy(panelSnapshot.text)
+        dismissPanel()
     }
 
     func dismissPanel() {
-        present(.hidden)
+        if showsUnpastedText { unpastedText = nil }
+        leaveMessage()
+    }
+
+    /// What quitting now would lose, if anything: the app asks first (`AppDelegate`).
+    var quitWarning: QuitWarning? {
+        // The new copy is already running (`relaunch()`, which waits for both of these).
+        guard !isRelaunching else { return nil }
+        if session.phase == .listening || session.phase == .finishing { return .dictating }
+        return hasUnpastedText ? .unpastedText : nil
     }
 
     private func perform(_ action: HotkeyGesture.Action) {
@@ -736,7 +755,7 @@ final class AppModel {
         cancelRecordingShortcut()
         // Audio before the microphone starts is lost, so a grant already known is trusted here
         // and re-read once the microphone is on (each read takes about 16 ms, ADR-012). Not while
-        // unpasted text is waiting: starting clears it, so it must be sure the microphone works.
+        // unpasted text is waiting: a dictation that hears nothing would only get in its way.
         let knownGranted = permissions.microphone == .granted && !hasUnpastedText
         if !knownGranted { permissions.refreshMicrophone() }
         guard permissions.microphone == .granted else {
@@ -760,7 +779,7 @@ final class AppModel {
         guard session.start(with: recognizer, cleanup: cleanup, keepingAudio: keepAudio) else {
             switch session.phase {
             case .finishing, .draining:
-                // Unpasted text stays until Copy, Dismiss or the next dictation that starts.
+                // Unpasted text stays until Copy or Dismiss.
                 if case .kept = panelState { break }
                 present(.notice("Finishing the previous dictation…"), hideAfter: .milliseconds(1500))
             case .idle, .listening:
@@ -771,7 +790,6 @@ final class AppModel {
             return
         }
         dictationFlags = (refined: recognizer.refines, aiCleanup: cleanup?.model != nil)
-        lastDictation = nil
         joiner.dictationStarted(at: countsAtStart, hotkeyPresses: hotkeyMode == .holdToTalk ? 1 : 2)
         // The first segment reaches the model seconds from now; loading is cheap once loaded.
         if cleanup?.model != nil { engines.checkAICleanup(prewarm: true) }
@@ -779,10 +797,11 @@ final class AppModel {
         if knownGranted { recheckMicrophoneAccess() }
     }
 
-    /// The panel holds text that was neither pasted nor copied: it is nowhere else, so it stays
-    /// until Copy, Dismiss or the next dictation that starts.
-    var hasUnpastedText: Bool {
-        if case .kept = panelState { return autoHideDelay == nil }
+    var hasUnpastedText: Bool { unpastedText != nil }
+
+    /// The panel shows the unpasted text now, not text zclack copied (that hides by itself).
+    private var showsUnpastedText: Bool {
+        if case .kept = panelState { return hasUnpastedText && autoHideDelay == nil }
         return false
     }
 
@@ -815,10 +834,10 @@ final class AppModel {
         guard isDictating else { return }
         present(.finishing)
         guard let result = await session.stop() else {
-            present(.hidden)
+            leaveMessage()
             return
         }
-        lastDictation = result.withoutAudio
+        remember(result)
         show(result)
         saveToHistory(result)
     }
@@ -849,18 +868,29 @@ final class AppModel {
     /// Shows how a finished dictation went: after a stop, or after the microphone ended it.
     private func show(_ result: DictationResult) {
         permissions.refresh()
-        let report = PanelReport(result: result, canPaste: permissions.accessibility)
+        present(PanelReport(result: result, canPaste: permissions.accessibility), text: result.text)
+    }
+
+    /// For Copy Last Dictation. One without words does not take the place of the last text.
+    private func remember(_ result: DictationResult) {
+        if !result.text.isEmpty { lastDictation = result.withoutAudio }
+    }
+
+    /// Shows the report. Text that was neither pasted nor copied joins what is still waiting.
+    private func present(_ report: PanelReport, text: String) {
+        if case .kept = report.state, report.hideAfter == nil {
+            unpastedText = [unpastedText, text].compactMap(\.self).joined(separator: "\n\n")
+        }
         present(report.state, hideAfter: report.hideAfter)
     }
 
     /// The dictation ended by itself while listening. After an engine failure the text heard so
     /// far was not inserted; after the microphone ended it, it was, as on a normal stop.
     private func pipelineEnded(_ result: DictationResult) {
-        lastDictation = result.withoutAudio
+        remember(result)
         saveToHistory(result)
         guard result.interruption == nil else { return show(result) }
-        let report = PanelReport(failed: result)
-        present(report.state, hideAfter: report.hideAfter)
+        present(PanelReport(failed: result), text: result.text)
     }
 
     /// Opens setup unprompted if it is still needed, at most once per launch, and never during a
@@ -910,8 +940,13 @@ final class AppModel {
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled else { return }
-                self?.present(.hidden)
+                self?.leaveMessage()
             }
         }
+    }
+
+    /// The panel's message is over: back to the unpasted text, or hidden if there is none.
+    private func leaveMessage() {
+        present(hasUnpastedText ? .kept(Self.earlierTextMessage) : .hidden)
     }
 }
