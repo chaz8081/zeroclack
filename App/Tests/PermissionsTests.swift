@@ -76,6 +76,15 @@ import ZclackCore
         #expect(manualRoutes == (macOSAsks ? 0 : 1))
     }
 
+    @Test func openingThePaneWorksWithOnlyChosenApps() {
+        var opened = 0
+        let permissions = Permissions(
+            probe: { .init(microphone: .granted, accessibility: true, onlyChosenApps: true) },
+            requestPostEventAccess: {}, showManualGrant: { opened += 1 })
+        permissions.requestAccessibility()
+        #expect(opened == 1)
+    }
+
     @Test func settingsLinkOpensTheAccessibilityPane() {
         #expect(Permissions.settingsURL(Permissions.accessibilityPane)?.absoluteString
             == "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")

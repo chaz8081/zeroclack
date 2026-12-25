@@ -101,11 +101,12 @@ final class Permissions {
     /// Asks macOS for the right to post keyboard events, which zclack needs only to send ⌘V,
     /// then re-reads the status. macOS 27 often neither prompts nor lists the app (seen with
     /// this sandboxed app after its entry was removed), so when the right is still missing,
-    /// also open the settings pane, where the user can add zclack with +.
+    /// also open the settings pane, where the user can add zclack with +. With only chosen apps
+    /// allowed it opens too: apps are added there.
     func requestAccessibility() {
         requestPostEventAccess()
         refresh()
-        if !accessibility { showManualGrant() }
+        if !accessibility || onlyChosenApps { showManualGrant() }
     }
 
     /// Has macOS ask whether zclack may control one app (27.3 or later). For a button only, never
