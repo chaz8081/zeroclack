@@ -8,9 +8,11 @@ import ZclackCore
 protocol InsertionEnvironment {
     /// A password field (or similar) has turned on secure event input.
     var isSecureInputActive: Bool { get }
-    /// zclack may post keyboard events (the Accessibility permission: Device Control and Data
-    /// Access on macOS 27).
-    var canPostEvents: Bool { get }
+    /// Where zclack may paste.
+    var rights: any PasteRights { get }
+    /// The app in front, which gets ⌘V. nil if macOS can't be asked about it: it has no bundle
+    /// identifier, or it is zclack itself (the last step of setup).
+    var frontApp: PasteTarget? { get }
     /// Waits until no modifier keys are held (the hotkey's ⌃⌥), or until `timeout`.
     /// Returns true if they were released, false if some are still held.
     func waitForModifierRelease(timeout: Duration) async -> Bool
@@ -20,8 +22,8 @@ protocol InsertionEnvironment {
 /// Inserts text by paste (spec §3.4, ADR-008): snapshot the clipboard, write the text marked
 /// transient, send ⌘V, then put the clipboard back. Every write is kept to this Mac (never
 /// shared through Universal Clipboard). Never inserts while secure input is active.
-/// Without the Accessibility permission, or while a modifier is still held, leaves the text on
-/// the clipboard instead (spec §5.2).
+/// Where zclack may not paste (`PasteDecision`), or while a modifier is still held, leaves the text
+/// on the clipboard instead (spec §5.2).
 ///
 /// `insert` returns as soon as ⌘V is sent, so the session is free for the next dictation; the
 /// clipboard is put back by a pending restore that runs after `restoreDelay`.
@@ -83,7 +85,15 @@ final class PasteInserter: TextInserter {
 
     private func paste(_ text: String) async -> InsertionOutcome {
         guard !environment.isSecureInputActive else { return .blockedBySecureInput }
-        guard environment.canPostEvents else { return copyOnly(text) }
+        let rights = environment.rights
+        switch PasteDecision.make(
+            everyApp: rights.coverEveryApp, someApp: rights.coverSomeApp,
+            frontApp: environment.frontApp, answer: rights.cover)
+        {
+        case .paste: break
+        case .copy: return copyOnly(text)
+        case .appNotAllowed(let app): return copyOnly(text, outcome: .appNotAllowed(app))
+        }
         // A still-held ⌃⌥ would turn ⌘V into ⌃⌥⌘V, which may trigger something else.
         guard await environment.waitForModifierRelease(timeout: .milliseconds(500)) else { return copyOnly(text) }
         // A password field may have taken focus while we waited.
@@ -109,10 +119,10 @@ final class PasteInserter: TextInserter {
         return .pasted
     }
 
-    private func copyOnly(_ text: String) -> InsertionOutcome {
+    private func copyOnly(_ text: String, outcome: InsertionOutcome = .copiedOnly) -> InsertionOutcome {
         finishPendingRestore()
         pasteboard.writeLocal(string: text)
-        return .copiedOnly
+        return outcome
     }
 
     /// The target app reads the clipboard when it handles ⌘V; restoring at once could race it.
@@ -239,7 +249,13 @@ enum PasteKey {
 @MainActor
 struct SystemInsertionEnvironment: InsertionEnvironment {
     var isSecureInputActive: Bool { IsSecureEventInputEnabled() }
-    var canPostEvents: Bool { Permissions.canPostEvents() } // the same check the setup window shows
+    let rights: any PasteRights = SystemPasteRights()
+    var frontApp: PasteTarget? {
+        guard let app = NSWorkspace.shared.frontmostApplication, let identifier = app.bundleIdentifier,
+              identifier != Bundle.main.bundleIdentifier
+        else { return nil }
+        return PasteTarget(name: app.localizedName ?? identifier, bundleIdentifier: identifier)
+    }
 
     func waitForModifierRelease(timeout: Duration) async -> Bool {
         let held: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]

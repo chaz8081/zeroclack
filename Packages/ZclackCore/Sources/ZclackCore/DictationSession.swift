@@ -50,10 +50,24 @@ extension AudioCapture {
     public var level: Float { 0 }
 }
 
+/// The app a text was meant for: a name to show, and the identifier macOS is asked about.
+public struct PasteTarget: Sendable, Equatable {
+    public var name: String
+    public var bundleIdentifier: String
+
+    public init(name: String, bundleIdentifier: String) {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+    }
+}
+
 public enum InsertionOutcome: Sendable, Equatable {
     case pasted
     /// Accessibility is not granted: the text was left on the clipboard for the user to paste.
     case copiedOnly
+    /// The user lets zclack control some apps, but not this one (macOS 27.3 or later, ADR-027). The
+    /// text was left on the clipboard, as with `copiedOnly`.
+    case appNotAllowed(PasteTarget)
     /// Secure input (a password field) is active: nothing was inserted (spec §3.4).
     case blockedBySecureInput
 }

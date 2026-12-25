@@ -3,10 +3,36 @@ import Testing
 import ZclackCore
 @testable import Zclack
 
+/// What macOS says about zclack's right to paste, set by the test.
+@MainActor
+final class FakePasteRights: PasteRights {
+    var coverEveryApp = true
+    var coverSomeApp = true
+    /// The apps zclack may control, as macOS 27.3 tells; nil: an older macOS.
+    var chosenApps: Set<String>?
+    var coverAllByName: Bool? { chosenApps.map { _ in coverEveryApp } }
+    private(set) var asked: [String] = []
+    func cover(_ bundleIdentifier: String) -> Bool? {
+        asked.append(bundleIdentifier)
+        return chosenApps?.contains(bundleIdentifier)
+    }
+
+    /// Paste turned on for every app, or not at all.
+    var isOn: Bool {
+        get { coverEveryApp }
+        set { (coverEveryApp, coverSomeApp) = (newValue, newValue) }
+    }
+
+    /// macOS 27.3 with "Choose Apps".
+    func choose(_ apps: Set<String>) { (coverEveryApp, coverSomeApp, chosenApps) = (false, true, apps) }
+}
+
 @MainActor
 private final class FakeEnvironment: InsertionEnvironment {
     var isSecureInputActive = false
-    var canPostEvents = true
+    let fakeRights = FakePasteRights()
+    var rights: any PasteRights { fakeRights }
+    var frontApp: PasteTarget? = PasteTarget(name: "TextEdit", bundleIdentifier: "com.apple.TextEdit")
     var modifiersReleased = true
     var pastes = 0
     var onPaste: (() -> Void)?
@@ -99,7 +125,7 @@ private final class FakeEnvironment: InsertionEnvironment {
         putOldContents()
         let inserter = inserter(restoreDelay: .milliseconds(200))
         #expect(await inserter.insert("first") == .pasted)
-        environment.canPostEvents = false
+        environment.fakeRights.isOn = false
         #expect(await inserter.insert("second") == .copiedOnly)
         #expect(!inserter.hasPendingRestore)
         #expect(pasteboard.string(forType: .string) == "second")
@@ -142,11 +168,25 @@ private final class FakeEnvironment: InsertionEnvironment {
 
     @Test func withoutAccessibilityTheTextIsLeftOnTheClipboard() async {
         putOldContents()
-        environment.canPostEvents = false
+        environment.fakeRights.isOn = false
         #expect(await insertAndRestore("new text") == .copiedOnly)
         #expect(environment.pastes == 0)
         #expect(pasteboard.string(forType: .string) == "new text")
         #expect(!(pasteboard.pasteboardItems?.first?.types.contains(Self.transient) ?? true)) // so it can be pasted
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func anAppTheUserDidNotChooseGetsACopyAndItsName() async throws {
+        putOldContents()
+        environment.fakeRights.choose(["com.apple.Notes"])
+        let app = try #require(environment.frontApp)
+        #expect(await insertAndRestore("new text") == .appNotAllowed(app))
+        #expect(environment.pastes == 0)
+        #expect(pasteboard.string(forType: .string) == "new text")
+        #expect(!(pasteboard.pasteboardItems?.first?.types.contains(Self.transient) ?? true)) // like any copy
+        environment.fakeRights.choose([app.bundleIdentifier])
+        #expect(await insertAndRestore("more text") == .pasted)
+        #expect(environment.pastes == 1)
         pasteboard.releaseGlobally()
     }
 

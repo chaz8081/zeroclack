@@ -18,7 +18,9 @@ final class FakeDesk: InsertionEnvironment {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.zclack.tests.\(UUID().uuidString)"))
     private(set) var pasted: [String] = []
     var isSecureInputActive = false
-    var canPostEvents = true
+    let fakeRights = FakePasteRights()
+    var rights: any PasteRights { fakeRights }
+    var frontApp: PasteTarget? { app.map { PasteTarget(name: "App \($0)", bundleIdentifier: "dev.zclack.tests.app\($0)") } }
     func waitForModifierRelease(timeout: Duration) async -> Bool { true }
     func postCommandV() {
         pasted.append(pasteboard.string(forType: .string) ?? "")
@@ -138,10 +140,10 @@ final class FakeDesk: InsertionEnvironment {
         let joiner = desk.makeJoiner()
         let inserter = PasteInserter(pasteboard: desk.pasteboard, environment: desk, restoreDelay: .zero, joiner: joiner)
         await dictate("One.", joiner, inserter)
-        desk.canPostEvents = false
+        desk.fakeRights.isOn = false
         await dictate("Copied.", joiner, inserter)
         #expect(desk.pasteboard.string(forType: .string) == "Copied.") // as said, with no space
-        desk.canPostEvents = true
+        desk.fakeRights.isOn = true
         await dictate("Two.", joiner, inserter)
         joiner.isEnabled = false
         joiner.isEnabled = true

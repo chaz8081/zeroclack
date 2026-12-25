@@ -91,6 +91,9 @@ struct PanelReport: Equatable {
             // paste. If the microphone ended the dictation, holding it was no mistake.
             let advice = canPaste && reason == nil ? " To paste automatically, release the hotkey sooner." : ""
             self.init(state: .kept(lead + "Copied. Press ⌘V to paste." + advice + cutOff), hideAfter: .seconds(10))
+        case .appNotAllowed(let app): // phase 2
+            self.init(state: .kept(lead + "Copied. macOS doesn't let zclack paste into \(app.name). Press ⌘V to paste." + cutOff),
+                      hideAfter: .seconds(10))
         case .blockedBySecureInput:
             self.init(state: .kept(lead + "Not pasted: a password field is active." + cutOff), hideAfter: nil)
         case nil:

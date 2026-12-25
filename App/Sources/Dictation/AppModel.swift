@@ -369,7 +369,7 @@ final class AppModel {
         let outcome: HistoryStore.Outcome
         switch result.outcome {
         case .pasted: outcome = .pasted
-        case .copiedOnly: outcome = .copied
+        case .copiedOnly, .appNotAllowed: outcome = .copied // phase 2
         case .blockedBySecureInput: return
         case nil:
             guard result.failure != nil else { return }

@@ -157,7 +157,7 @@ extension DraftRules.Outcome {
     /// As `PanelReport` shows it: text that stays in the panel is waiting.
     init(_ result: DictationResult) {
         switch result.outcome {
-        case .pasted, .copiedOnly: self = .delivered
+        case .pasted, .copiedOnly, .appNotAllowed: self = .delivered
         case .blockedBySecureInput: self = .blocked
         case nil: self = result.failure != nil && !result.text.isEmpty ? .waiting(result.text) : .nothing
         }

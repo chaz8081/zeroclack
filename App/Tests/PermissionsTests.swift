@@ -1,4 +1,5 @@
 import Testing
+import ZclackCore
 @testable import Zclack
 
 @MainActor
@@ -51,6 +52,28 @@ import Testing
             showManualGrant: { manualRoutes += 1 })
         permissions.requestAccessibility()
         #expect(manualRoutes == 0)
+    }
+
+    @Test(arguments: [true, false]) func refreshSaysWhetherOnlyChosenAppsAreAllowed(chosen: Bool) {
+        let permissions = Permissions(
+            probe: { Permissions.Status(microphone: .granted, accessibility: true, onlyChosenApps: chosen) },
+            requestPostEventAccess: {}, showManualGrant: {})
+        #expect(!permissions.onlyChosenApps)
+        permissions.refresh()
+        #expect(permissions.onlyChosenApps == chosen)
+    }
+
+    /// The setting itself is only shown by a macOS that has no question about one app.
+    @Test(arguments: [true, false]) func aButtonCanAskAboutOneApp(macOSAsks: Bool) {
+        var asked: [String] = []
+        var manualRoutes = 0
+        let permissions = Permissions(
+            probe: { Permissions.Status(microphone: .granted, accessibility: true) },
+            requestPostEventAccess: {}, showManualGrant: { manualRoutes += 1 },
+            askAboutApp: { asked.append($0); return macOSAsks })
+        permissions.requestPaste(into: PasteTarget(name: "TextEdit", bundleIdentifier: "com.apple.TextEdit"))
+        #expect(asked == ["com.apple.TextEdit"])
+        #expect(manualRoutes == (macOSAsks ? 0 : 1))
     }
 
     @Test func settingsLinkOpensTheAccessibilityPane() {
