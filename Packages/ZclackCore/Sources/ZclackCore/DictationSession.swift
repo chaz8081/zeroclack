@@ -16,6 +16,14 @@ public enum CaptureInterruption: Sendable, Equatable {
     case inputLost
 }
 
+/// Which part of a dictation failed, for `DictationSession.onError`.
+public enum DictationFailureStage: Sendable, Equatable {
+    /// The microphone didn't start.
+    case captureStart
+    /// Recognition failed while dictating.
+    case pipeline
+}
+
 /// Live audio for one session (the microphone, or a fake in tests).
 public protocol AudioCapture: Sendable {
     func start() throws -> AsyncStream<AudioChunk>
@@ -180,6 +188,10 @@ public final class DictationSession {
     /// (`onUnexpectedEnd` follows once the text is inserted).
     @ObservationIgnored public var onMicrophoneEnded: ((CaptureInterruption) -> Void)?
 
+    /// Gets the real error behind a `DictationResult.failure` sentence, before the result is
+    /// handed out. For the error log: it must not keep anything the error says.
+    @ObservationIgnored public var onError: (@MainActor (DictationFailureStage, any Error) -> Void)?
+
     private let capture: any AudioCapture
     private let inserter: any TextInserter
     private let stopDeadline: Duration
@@ -226,6 +238,7 @@ public final class DictationSession {
         do {
             audio = try capture.start()
         } catch {
+            onError?(.captureStart, error)
             lastResult = DictationResult(
                 text: "", outcome: nil, hitDeadline: false,
                 failure: userSentence(error, otherwise: "The microphone couldn't start. Try again."))
@@ -288,11 +301,14 @@ public final class DictationSession {
         }
 
         let (events, sink) = AsyncStream<TranscriptEvent>.makeStream()
+        let report = onError
         runTask = Task.detached(priority: .userInitiated) {
             do {
                 try await recognizer.run(audio: audio) { sink.yield($0) }
             } catch {
                 failure.record(userSentence(error, otherwise: recognitionStopped))
+                // A run cancelled after the stop deadline did not fail.
+                if !(error is CancellationError) { await report?(.pipeline, error) }
             }
             sink.finish()
         }

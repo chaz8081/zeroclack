@@ -14,6 +14,14 @@ import ZclackCore
 /// between `start()` and `stop()`. A Bluetooth input is never prepared ahead: whether that
 /// changes the headset's audio mode is not verified yet (ADR-012).
 public final class MicrophoneSource: @unchecked Sendable {
+    /// Where capture dealt with an error itself, so no caller saw it.
+    public enum SilentFailure: Sendable, Equatable {
+        /// Capture could not restart after the input changed.
+        case restart
+        /// Audio could not be converted, so a piece of it is missing.
+        case conversion
+    }
+
     /// More input changes than this in one dictation end it (`.inputChanged`): the device is
     /// flapping, and each restart loses a little audio.
     static let maxRestarts = 5
@@ -49,6 +57,9 @@ public final class MicrophoneSource: @unchecked Sendable {
     private var tapGeneration = 0
     private var _interruption: CaptureInterruption?
     private var _level: Float = 0
+    private var errorHandler: (@Sendable (SilentFailure, any Error) -> Void)?
+    /// A failing converter fails on every buffer: one report per dictation says enough.
+    private var reportedConversion = false
 
     public convenience init() {
         self.init(engine: SystemCaptureEngine())
@@ -72,6 +83,13 @@ public final class MicrophoneSource: @unchecked Sendable {
 
     /// How loud the last chunk was (0 to 1); 0 when the microphone is off.
     public var level: Float { lock.withLock { _level } }
+
+    /// Told about errors capture handles itself (the error log). Called on a background queue,
+    /// for audio conversion at most once per dictation.
+    public var onError: (@Sendable (SilentFailure, any Error) -> Void)? {
+        get { lock.withLock { errorHandler } }
+        set { lock.withLock { errorHandler = newValue } }
+    }
 
     public static func requestPermission() async -> Bool {
         await AVCaptureDevice.requestAccess(for: .audio)
@@ -114,6 +132,7 @@ public final class MicrophoneSource: @unchecked Sendable {
                 self.continuation = continuation
                 nextStartSample = 0
                 dropped = 0
+                reportedConversion = false
                 _interruption = nil
                 tapGeneration += 1
                 return tapGeneration
@@ -225,6 +244,7 @@ public final class MicrophoneSource: @unchecked Sendable {
                 installTap(format: format, generation: generation)
                 try engine.start()
             } catch {
+                lock.withLock { report(.restart, error) }
                 engine.removeTap()
                 engine.stop()
                 needsRebuild.withLock { $0 = true }
@@ -280,6 +300,7 @@ public final class MicrophoneSource: @unchecked Sendable {
                 emit(try converter.convert(buffer), to: continuation)
             } catch {
                 dropped += 1
+                reportConversion(error)
             }
         }
     }
@@ -299,11 +320,26 @@ public final class MicrophoneSource: @unchecked Sendable {
 
     /// Emits what the converter still holds for the current input. Caller holds `lock`.
     private func drainConverter() {
-        guard let converter, let inputFormat, let continuation,
-              let empty = try? AVAudioPCMBuffer.make(samples: [], format: inputFormat),
-              let tail = try? converter.convert(empty, isFinal: true)
-        else { return }
-        emit(tail, to: continuation)
+        guard let converter, let inputFormat, let continuation else { return }
+        do {
+            let empty = try AVAudioPCMBuffer.make(samples: [], format: inputFormat)
+            emit(try converter.convert(empty, isFinal: true), to: continuation)
+        } catch {
+            reportConversion(error)
+        }
+    }
+
+    /// Caller holds `lock`.
+    private func reportConversion(_ error: any Error) {
+        guard !reportedConversion else { return }
+        reportedConversion = true
+        report(.conversion, error)
+    }
+
+    /// Caller holds `lock`. The handler runs later, off the audio thread and outside the locks.
+    private func report(_ failure: SilentFailure, _ error: any Error) {
+        guard let errorHandler else { return }
+        queue.async { errorHandler(failure, error) }
     }
 
     /// Caller holds `lock`.

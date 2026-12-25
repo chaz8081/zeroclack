@@ -25,7 +25,10 @@ private struct WordyStruct: Error, CustomStringConvertible {
     var description: String { text }
 }
 
-enum LogProbeError: Error { case broke(String), quiet }
+enum LogProbeError: Error {
+    case broke(String)
+    case quiet
+}
 
 private func expectNoSecrets(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) {
     for secret in secrets + ["Zebras", "alex", "Alex", "Secret"] {
