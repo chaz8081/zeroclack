@@ -499,7 +499,7 @@ The status is the one each entry records. The entry has the details.
 
 ## ADR-025: Unpasted text is not lost by accident
 - **Date:** 2026-12-24
-- **Status:** Proposed (the owner asked for the three changes; accepted when merged)
+- **Status:** Accepted (owner asked for the three changes and for the merge, 2026-12-24)
 - **Context:** The owner asked whether a long dictation can be lost. zclack has no length limit, and replayed sessions of 15 minutes in real time and up to 2 hours faster than that kept their words. But nothing is saved before the stop, and three small gaps could lose text:
   - Recognition fails part way. The text waits in the panel, and the press meant to stop the dictation starts a new one, which erased it, also for **Copy Last Dictation**.
   - **Quit zclack** ended a dictation without asking.
