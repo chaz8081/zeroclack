@@ -301,10 +301,10 @@ struct DocumentTypesetter {
     }
 }
 
-private extension PresentationIntent.IntentType {
-    var isTable: Bool {
+extension PresentationIntent.IntentType {
+    fileprivate var isTable: Bool {
         if case .table = kind { true } else { false }
     }
 
-    var isList: Bool { kind == .orderedList || kind == .unorderedList }
+    fileprivate var isList: Bool { kind == .orderedList || kind == .unorderedList }
 }
