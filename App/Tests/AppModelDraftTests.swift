@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 import ZclackCore
 @testable import Zclack
@@ -25,7 +25,7 @@ import ZclackCore
 
     private func makeModel(
         on: Bool = true, heard: String = "hunter2", fails: Bool = false,
-        inserter: Fake.FakeInserter? = nil
+        inserter: (any TextInserter)? = nil
     ) -> AppModel {
         let draft = DraftStore(defaults: defaults, folder: folder)
         if on { draft.setEnabled(true) }
@@ -98,6 +98,30 @@ import ZclackCore
         let next = makeModel(on: false)
         try await offer(next)
         return next
+    }
+
+    /// AppKit reads promised clipboard text while it terminates. That is not a paste.
+    @Test func quittingKeepsTheDraftOfTextNothingTook() async throws {
+        let pasteboard = NSPasteboard(name: .init("dev.zclack.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let environment = FakeEnvironment(pasteboard: pasteboard)
+        environment.takesText = false
+        let model = makeModel(inserter: PasteInserter(
+            pasteboard: pasteboard, environment: environment, readDeadline: .milliseconds(20),
+            lateReadLimit: .seconds(5), log: ErrorLog(write: { _ in })))
+        try await start(model)
+        await model.stopDictation()
+        #expect(saved() == "hunter2")
+
+        let delegate = AppDelegate()
+        delegate.model = model
+        #expect(delegate.applicationShouldTerminate(NSApplication.shared) == .terminateNow)
+        // What AppKit then does.
+        #expect(pasteboard.string(forType: .string)?.lowercased() == "hunter2")
+
+        #expect(saved() == "hunter2")
+        #expect(model.panel.hasUnpastedText)
+        #expect(pasteboard.types?.contains(PasteInserter.transientType) == false)
     }
 
     @Test func offByDefaultNoFileAndNoFolder() async throws {

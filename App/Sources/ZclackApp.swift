@@ -22,8 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quit in the menu, ⌘Q, and logging out or shutting down.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !AppModel.isHostingTests, let warning = model?.quitWarning else { return .terminateNow }
-        return warning.confirm() ? .terminateNow : .terminateCancel
+        if !AppModel.isHostingTests, let warning = model?.quitWarning, !warning.confirm() { return .terminateCancel }
+        // Here, not in applicationWillTerminate: AppKit has read promised clipboard text before that.
+        model?.willQuit()
+        return .terminateNow
     }
 }
 

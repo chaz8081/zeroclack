@@ -559,7 +559,7 @@ The status is the one each entry records. The entry has the details.
 - **Measured:**
   - An app in another process gets the text 0.3 ms after it asks for it, plain data in 0.2 ms. ⌘V goes out 0.2 ms after the start of the paste, as before. The second is the delay zclack always had: an app that needs longer got the old contents until now.
   - Behind the app that needs 2 s, ⌘V goes out after 0.2 s, and after 1 ms if the dictation lasted long enough to read everything.
-  - Quitting hands the promised text over: it stays on the clipboard. After a crash it is gone. That is why the promise ends after a minute.
+  - Quitting hands the promised text over: AppKit asks for it during `terminate`, before `applicationWillTerminate`. So zclack ends an unread paste when it agrees to quit, and leaves the text as an ordinary copy. After a crash the promised text is gone. That is why the promise ends after a minute.
   - Asking a pasteboard for its items on a second thread while the first one writes crashes in AppKit. Reading the data of items fetched on the main thread did not, in 48,000 rounds. zclack does the second.
 - **Not chosen:** checking the front app's text through Accessibility, as TypeWhisper does (the sandbox blocks it, ADR-008); putting the old clipboard back at the deadline (a slow app would paste it, and the text would be gone); making the text an ordinary copy at the deadline (a late read could not be noticed).
 - **Consequences:**

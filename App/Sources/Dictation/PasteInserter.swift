@@ -184,6 +184,16 @@ final class PasteInserter: TextInserter {
         return reader.changeCount == pasteboard.changeCount ? old : .lost(.tooSlow)
     }
 
+    /// Quitting hands promised text over to macOS, which asks for it as an app would. So a paste that
+    /// nothing has taken ends now, and its text stays as an ordinary copy: without the transient
+    /// marker, the next paste or logging out leaves it alone.
+    func willQuit() {
+        guard let paste = current, paste.state != .read else { return }
+        paste.timer?.cancel()
+        answerCaller(false)
+        leaveAsCopy()
+    }
+
     private func copyOnly(_ text: String, outcome: InsertionOutcome = .copiedOnly) -> InsertionOutcome {
         endCurrentPaste()
         pasteboard.writeLocal(string: text)

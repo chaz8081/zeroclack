@@ -63,7 +63,7 @@ final class SlowOwner: NSObject, NSPasteboardItemDataProvider {
 
 /// The system and the app in front, which reads the text when it gets ⌘V.
 @MainActor
-private final class FakeEnvironment: InsertionEnvironment {
+final class FakeEnvironment: InsertionEnvironment {
     let pasteboard: NSPasteboard
     /// Whether the app in front takes the text, as it would with the cursor in a text field.
     var takesText = true

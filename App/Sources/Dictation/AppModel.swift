@@ -247,6 +247,11 @@ final class AppModel {
         return draft.keeps(dictation: false, unpasted: unpasted) ? .unpastedTextInDraft : .unpastedText
     }
 
+    /// The app has agreed to quit. Before macOS collects what is promised on the clipboard.
+    func willQuit() {
+        inserter.willQuit()
+    }
+
     // MARK: Draft (ADR-029)
 
     /// At launch: text left by a crash or a quit goes back into the panel. It is never pasted.

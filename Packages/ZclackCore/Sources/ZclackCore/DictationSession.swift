@@ -47,6 +47,7 @@ public protocol AudioCapture: Sendable {
 extension AudioCapture {
     public func prepare() {}
     public func unprepare() {}
+    public func willQuit() {}
     public var level: Float { 0 }
 }
 
@@ -111,6 +112,8 @@ public protocol TextInserter: AnyObject {
     func prepare()
     /// The dictation ended, and there is nothing to insert. Not needed after `insert`.
     func unprepare()
+    /// The app is about to quit. From here on, a read of the text is not a paste.
+    func willQuit()
 }
 
 extension TextInserter {
@@ -121,6 +124,7 @@ extension TextInserter {
     public var clipboardLoss: ClipboardLoss? { nil }
     public func prepare() {}
     public func unprepare() {}
+    public func willQuit() {}
 }
 
 public struct DictationResult: Sendable, Equatable {
