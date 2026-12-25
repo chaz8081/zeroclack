@@ -24,6 +24,7 @@ These describe zclack as it is now. Correct them when zclack changes.
 | [Backlog](backlog.md) | Owner | What is next, and what waits for a decision? |
 | [Open hand checks](verification/open-checks.md) | Owner | What can only a person check, and is still open? |
 | [Check list: install, setup, panel, menu and Settings](verification/2026-12-22-ux-and-install.md) | Owner | The first list to work through. Its results are still to be filled in. |
+| [Record another voice](verification/record-another-voice.md) | Owner | How do I measure how well zclack hears someone else? |
 
 ## Records
 
@@ -58,6 +59,7 @@ Code comments that say "spec §" mean the sections of the 2026-11-29 spec.
 | 2026-12-23 | [Does FluidAudio 0.18.7 keep the words of long speech?](records/evaluations/2026-12-23-fluidaudio-0.18.7.md) | None needed: zclack uses 0.18.7 |
 | 2026-12-24 | [Which words are invented or lost?](records/evaluations/2026-12-24-invented-and-lost-words.md) | ADR-024 |
 | 2026-12-24 | [What about phrases that Parakeet skips?](records/evaluations/2026-12-24-skipped-phrases.md) | ADR-026 |
+| 2026-12-24 | [How well does zclack hear other voices and a noisy room?](records/evaluations/2026-12-24-voices-and-noise.md) | None yet |
 | 2026-12-24 | [Could zclack insert text as an input method?](records/evaluations/2026-12-24-input-method.md) | ADR-033 |
 
 ### Finished checks and reviews
