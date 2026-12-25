@@ -255,9 +255,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func hotkeyModeDefaultsToHoldToTalkAndPersists() {
         let model = makeModel()
-        #expect(model.hotkeyMode == .holdToTalk)
-        model.hotkeyMode = .toggle
-        #expect(makeModel().hotkeyMode == .toggle)
+        #expect(model.hotkey.mode == .holdToTalk)
+        model.hotkey.mode = .toggle
+        #expect(makeModel().hotkey.mode == .toggle)
     }
 
     @Test func cleanupSettingsDefaultOnAndPersist() {
@@ -290,17 +290,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let inserter = PasteInserter(pasteboard: desk.pasteboard, environment: desk, restoreDelay: .zero, joiner: joiner)
         let model = makeModel(inserter: inserter, joiner: joiner)
         model.joinsDictations = true
-        model.hotkeyMode = mode
+        model.hotkey.mode = mode
         for _ in 0..<2 {
-            model.hotkeyPressed()
+            model.hotkey.pressed()
             if mode == .toggle {
                 desk.typeKey()
-                model.hotkeyReleased()
+                model.hotkey.released()
             }
             #expect(await eventually { !model.session.snapshot.text.isEmpty })
-            if mode == .toggle { model.hotkeyPressed() }
+            if mode == .toggle { model.hotkey.pressed() }
             desk.typeKey()
-            model.hotkeyReleased()
+            model.hotkey.released()
             #expect(await eventually { model.session.phase == .idle && model.panelState == .pasted })
             await joiner.waitUntilSettled()
         }
@@ -659,9 +659,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
                 return true
             },
             quit: { quits += 1 })
-        model.changeShortcut(shortcut)
-        model.activateHotkey()
-        defer { model.deactivateHotkey() }
+        model.hotkey.changeShortcut(shortcut)
+        model.hotkey.activate()
+        defer { model.hotkey.deactivate() }
         model.showSetup()
         model.relaunch()
         model.relaunch() // a second click starts no second copy
@@ -682,9 +682,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
                 return false
             },
             quit: { quits += 1 })
-        model.changeShortcut(shortcut)
-        model.activateHotkey()
-        defer { model.deactivateHotkey() }
+        model.hotkey.changeShortcut(shortcut)
+        model.hotkey.activate()
+        defer { model.hotkey.deactivate() }
         model.showSetup()
         model.relaunch()
         #expect(await eventually { starts == 1 && !isFree(shortcut) })
@@ -716,15 +716,15 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     @Test func stopHintNamesTheHotkeyGesture() async {
         let model = makeModel()
         model.permissions.refresh() // launch() does this in the app
-        model.hotkeyMode = .toggle
-        #expect(model.stopHint == "\(model.shortcutDisplay) to finish")
-        model.hotkeyMode = .holdToTalk
-        model.hotkeyPressed() // starts dictating; the keys are held
+        model.hotkey.mode = .toggle
+        #expect(model.stopHint == "\(model.hotkey.shortcutDisplay) to finish")
+        model.hotkey.mode = .holdToTalk
+        model.hotkey.pressed() // starts dictating; the keys are held
         #expect(model.stopHint == "Release to paste")
-        model.hotkeyReleased()
+        model.hotkey.released()
         #expect(await eventually { model.session.phase == .idle })
         // Started from the menu in hold mode: pressing (and releasing) the hotkey stops.
-        #expect(model.stopHint == "\(model.shortcutDisplay) to finish")
+        #expect(model.stopHint == "\(model.hotkey.shortcutDisplay) to finish")
     }
 
     @Test func panelSaysWhetherParakeetRefinesThisDictation() async {
@@ -941,13 +941,13 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         let model = makeModel(
             copy: { copied.append($0) },
             makeRecognizer: { _, _ in ScriptedRecognizer(events: fails ? [final("hello world")] : [], failsAfterEvents: fails) })
-        model.hotkeyMode = .toggle
+        model.hotkey.mode = .toggle
         model.startDictation()
         #expect(await eventually { model.session.phase == .idle })
         #expect(model.unpastedText == "Hello world")
         fails = false
-        model.hotkeyPressed()
-        model.hotkeyReleased()
+        model.hotkey.pressed()
+        model.hotkey.released()
         #expect(model.panelState == .listening)
         #expect(model.panelSnapshot.isEmpty) // the new dictation has the panel to itself
         await model.stopDictation()
@@ -1083,8 +1083,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         await model.stopDictation()
         #expect(model.session.phase == .draining)
         #expect(model.panelState == .pasted)
-        model.hotkeyPressed()
-        model.hotkeyReleased()
+        model.hotkey.pressed()
+        model.hotkey.released()
         #expect(model.panelState == .notice("Finishing the previous dictation…"))
         #expect(model.hasPendingAutoHide)
         gate.open()
@@ -1106,8 +1106,8 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
             gate.open()
             return
         }
-        model.hotkeyPressed()
-        model.hotkeyReleased()
+        model.hotkey.pressed()
+        model.hotkey.released()
         #expect(model.panelState == kept)
         #expect(!model.hasPendingAutoHide)
         gate.open()
@@ -1203,9 +1203,9 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     @Test func releaseToCopyWhileHeldWithoutThePastePermission() async {
         let model = makeModel(accessibility: false)
         model.permissions.refresh() // launch() does this in the app
-        model.hotkeyPressed()
+        model.hotkey.pressed()
         #expect(model.stopHint == "Release to copy")
-        model.hotkeyReleased()
+        model.hotkey.released()
         #expect(await eventually { model.session.phase == .idle })
     }
 
@@ -1237,48 +1237,48 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func shortcutDefaultsToControlOptionSpaceAndPersists() {
         let model = makeModel()
-        #expect(model.shortcut == .defaultDictation)
-        #expect(model.shortcutDisplay == "⌃⌥Space")
+        #expect(model.hotkey.shortcut == .defaultDictation)
+        #expect(model.hotkey.shortcutDisplay == "⌃⌥Space")
         let new = Self.rare(kVK_F20)
-        #expect(model.changeShortcut(new))
-        #expect(model.shortcutDisplay == "⌃⌥⇧⌘F20")
-        #expect(makeModel().shortcut == new)
-        model.resetShortcut()
-        #expect(model.shortcut == .defaultDictation)
-        #expect(makeModel().shortcut == .defaultDictation)
+        #expect(model.hotkey.changeShortcut(new))
+        #expect(model.hotkey.shortcutDisplay == "⌃⌥⇧⌘F20")
+        #expect(makeModel().hotkey.shortcut == new)
+        model.hotkey.resetShortcut()
+        #expect(model.hotkey.shortcut == .defaultDictation)
+        #expect(makeModel().hotkey.shortcut == .defaultDictation)
     }
 
     @Test func anUnusableStoredShortcutFallsBackToTheDefault() {
         store.set(kVK_ANSI_K, forKey: "hotkeyKeyCode")
         store.set(0, forKey: "hotkeyModifiers")
-        #expect(makeModel().shortcut == .defaultDictation)
+        #expect(makeModel().hotkey.shortcut == .defaultDictation)
     }
 
     @Test func anUnusableShortcutIsRefusedAndExplained() {
         let model = makeModel()
-        #expect(!model.changeShortcut(Shortcut(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(shiftKey))))
-        #expect(model.shortcut == .defaultDictation)
-        #expect(model.shortcutMessage == Shortcut.Problem.needsModifier.message)
-        #expect(model.changeShortcut(Self.rare(kVK_F20)))
-        #expect(model.shortcutMessage == nil)
+        #expect(!model.hotkey.changeShortcut(Shortcut(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(shiftKey))))
+        #expect(model.hotkey.shortcut == .defaultDictation)
+        #expect(model.hotkey.shortcutMessage == Shortcut.Problem.needsModifier.message)
+        #expect(model.hotkey.changeShortcut(Self.rare(kVK_F20)))
+        #expect(model.hotkey.shortcutMessage == nil)
     }
 
     @Test func panelHintNamesTheNewShortcut() {
         let model = makeModel()
-        model.hotkeyMode = .toggle
-        model.changeShortcut(Self.rare(kVK_F20))
+        model.hotkey.mode = .toggle
+        model.hotkey.changeShortcut(Self.rare(kVK_F20))
         #expect(model.stopHint == "⌃⌥⇧⌘F20 to finish")
     }
 
     @Test func changingTheShortcutMovesTheRegisteredHotkey() {
         let model = makeModel()
-        model.changeShortcut(Self.rare(kVK_F13)) // before launch: stored only
+        model.hotkey.changeShortcut(Self.rare(kVK_F13)) // before launch: stored only
         #expect(isFree(Self.rare(kVK_F13)))
-        model.activateHotkey() // launch
-        defer { model.deactivateHotkey() }
-        #expect(model.hotkeyError == nil)
+        model.hotkey.activate() // launch
+        defer { model.hotkey.deactivate() }
+        #expect(model.hotkey.error == nil)
         #expect(!isFree(Self.rare(kVK_F13)))
-        #expect(model.changeShortcut(Self.rare(kVK_F14)))
+        #expect(model.hotkey.changeShortcut(Self.rare(kVK_F14)))
         #expect(isFree(Self.rare(kVK_F13)))
         #expect(!isFree(Self.rare(kVK_F14)))
     }
@@ -1288,69 +1288,69 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         defer { other.invalidate() }
         try other.register(Self.rare(kVK_F15))
         let model = makeModel()
-        model.changeShortcut(Self.rare(kVK_F16))
-        model.activateHotkey()
-        defer { model.deactivateHotkey() }
-        #expect(!model.changeShortcut(Self.rare(kVK_F15)))
-        #expect(model.shortcut == Self.rare(kVK_F16))
-        #expect(model.shortcutMessage?.contains("already in use") == true)
-        #expect(model.shortcutMessage?.contains("⌃⌥⇧⌘F16") == true)
-        #expect(model.hotkeyError == nil)
+        model.hotkey.changeShortcut(Self.rare(kVK_F16))
+        model.hotkey.activate()
+        defer { model.hotkey.deactivate() }
+        #expect(!model.hotkey.changeShortcut(Self.rare(kVK_F15)))
+        #expect(model.hotkey.shortcut == Self.rare(kVK_F16))
+        #expect(model.hotkey.shortcutMessage?.contains("already in use") == true)
+        #expect(model.hotkey.shortcutMessage?.contains("⌃⌥⇧⌘F16") == true)
+        #expect(model.hotkey.error == nil)
         #expect(!isFree(Self.rare(kVK_F16))) // still zclack's
-        #expect(makeModel().shortcut == Self.rare(kVK_F16)) // the refused one is not stored
+        #expect(makeModel().hotkey.shortcut == Self.rare(kVK_F16)) // the refused one is not stored
     }
 
     @Test func recordingTurnsTheHotkeyOffUntilItEnds() {
         let shortcut = Self.rare(kVK_F17)
         let model = makeModel()
-        model.changeShortcut(shortcut)
-        model.activateHotkey()
-        defer { model.deactivateHotkey() }
-        model.beginRecordingShortcut()
-        #expect(model.isRecordingShortcut)
+        model.hotkey.changeShortcut(shortcut)
+        model.hotkey.activate()
+        defer { model.hotkey.deactivate() }
+        model.hotkey.beginRecording()
+        #expect(model.hotkey.isRecording)
         // Pressing the current shortcut now records it instead of starting a dictation.
         #expect(isFree(shortcut))
-        model.recordShortcut(.rejected("Try another."))
-        #expect(model.isRecordingShortcut)
-        #expect(model.shortcutMessage == "Try another.")
-        model.recordShortcut(.cancel) // Escape
-        #expect(!model.isRecordingShortcut)
-        #expect(model.shortcutMessage == nil)
+        model.hotkey.record(.rejected("Try another."))
+        #expect(model.hotkey.isRecording)
+        #expect(model.hotkey.shortcutMessage == "Try another.")
+        model.hotkey.record(.cancel) // Escape
+        #expect(!model.hotkey.isRecording)
+        #expect(model.hotkey.shortcutMessage == nil)
         #expect(!isFree(shortcut))
 
-        model.beginRecordingShortcut()
-        model.recordShortcut(.record(shortcut)) // the same one again
-        #expect(!model.isRecordingShortcut)
-        #expect(model.shortcut == shortcut)
+        model.hotkey.beginRecording()
+        model.hotkey.record(.record(shortcut)) // the same one again
+        #expect(!model.hotkey.isRecording)
+        #expect(model.hotkey.shortcut == shortcut)
         #expect(!isFree(shortcut))
 
-        model.beginRecordingShortcut()
-        model.cancelRecordingShortcut() // the window closed, or zclack lost focus
-        #expect(!model.isRecordingShortcut)
+        model.hotkey.beginRecording()
+        model.hotkey.cancelRecording() // the window closed, or zclack lost focus
+        #expect(!model.hotkey.isRecording)
         #expect(!isFree(shortcut))
     }
 
     @Test func noRecordingWhileDictating() async {
         let model = makeModel()
         await startAndHear(model)
-        model.beginRecordingShortcut()
-        #expect(!model.isRecordingShortcut)
+        model.hotkey.beginRecording()
+        #expect(!model.hotkey.isRecording)
         await model.stopDictation()
-        model.beginRecordingShortcut()
-        #expect(model.isRecordingShortcut)
-        model.cancelRecordingShortcut()
+        model.hotkey.beginRecording()
+        #expect(model.hotkey.isRecording)
+        model.hotkey.cancelRecording()
     }
 
     @Test func aSystemShortcutClashIsCheckedForTheNewShortcut() {
         let taken = Self.rare(kVK_F20)
         let model = makeModel(systemConflict: { $0 == taken || $0 == .defaultDictation })
-        model.changeShortcut(taken)
-        #expect(model.hotkeyWarning?.contains("⌃⌥⇧⌘F20") == true)
-        #expect(model.hotkeyWarning?.contains("Keyboard Shortcuts") == true)
-        model.changeShortcut(Self.rare(kVK_F13))
-        #expect(model.hotkeyWarning == nil)
-        model.resetShortcut()
-        #expect(model.hotkeyWarning?.contains("Input Sources") == true)
+        model.hotkey.changeShortcut(taken)
+        #expect(model.hotkey.warning?.contains("⌃⌥⇧⌘F20") == true)
+        #expect(model.hotkey.warning?.contains("Keyboard Shortcuts") == true)
+        model.hotkey.changeShortcut(Self.rare(kVK_F13))
+        #expect(model.hotkey.warning == nil)
+        model.hotkey.resetShortcut()
+        #expect(model.hotkey.warning?.contains("Input Sources") == true)
     }
 
     @Test func speechModeDefaultsToParakeetAndPersists() {
@@ -1378,21 +1378,21 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     @Test func commandWithThePasteKeyIsRefused() {
         let model = makeModel()
         let paste = Shortcut(keyCode: UInt32(PasteKey.current()), modifiers: UInt32(cmdKey))
-        #expect(!model.changeShortcut(paste))
-        #expect(model.shortcutMessage == Shortcut.Problem.pasteKey.message)
-        #expect(model.shortcut == .defaultDictation)
+        #expect(!model.hotkey.changeShortcut(paste))
+        #expect(model.hotkey.shortcutMessage == Shortcut.Problem.pasteKey.message)
+        #expect(model.hotkey.shortcut == .defaultDictation)
     }
 
     @Test func startingADictationEndsRecording() async {
         let shortcut = Shortcut(keyCode: UInt32(kVK_F15), modifiers: UInt32(cmdKey | controlKey | optionKey))
         let model = makeModel()
-        model.changeShortcut(shortcut)
-        model.activateHotkey()
-        defer { model.deactivateHotkey() }
-        model.beginRecordingShortcut()
+        model.hotkey.changeShortcut(shortcut)
+        model.hotkey.activate()
+        defer { model.hotkey.deactivate() }
+        model.hotkey.beginRecording()
         #expect(isFree(shortcut))
         model.toggleFromMenu() // the menu's Start Dictation
-        #expect(!model.isRecordingShortcut)
+        #expect(!model.hotkey.isRecording)
         #expect(!isFree(shortcut)) // the hotkey works again, so it can stop this dictation
         #expect(model.panelState == .listening)
         await model.stopDictation()
@@ -1401,11 +1401,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     @Test func noShortcutChangeWhileDictating() async {
         let model = makeModel()
         await startAndHear(model)
-        #expect(!model.changeShortcut(Self.rare(kVK_F20)))
-        #expect(model.shortcut == .defaultDictation)
-        #expect(model.shortcutMessage != nil)
+        #expect(!model.hotkey.changeShortcut(Self.rare(kVK_F20)))
+        #expect(model.hotkey.shortcut == .defaultDictation)
+        #expect(model.hotkey.shortcutMessage != nil)
         await model.stopDictation()
-        #expect(model.changeShortcut(Self.rare(kVK_F20)))
+        #expect(model.hotkey.changeShortcut(Self.rare(kVK_F20)))
     }
 
     @Test func appleOnlyDoesNotLoadAppleIntelligence() {
@@ -1438,17 +1438,17 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
         defer { another.invalidate() }
         try another.register(alsoHeld)
         let model = makeModel()
-        model.changeShortcut(held)
-        model.activateHotkey() // another app holds it at launch
-        defer { model.deactivateHotkey() }
-        #expect(model.hotkeyError != nil)
-        #expect(!model.changeShortcut(alsoHeld))
-        #expect(model.shortcutMessage?.contains("Still using") == false)
-        #expect(model.shortcutMessage?.contains("No hotkey is active") == true)
+        model.hotkey.changeShortcut(held)
+        model.hotkey.activate() // another app holds it at launch
+        defer { model.hotkey.deactivate() }
+        #expect(model.hotkey.error != nil)
+        #expect(!model.hotkey.changeShortcut(alsoHeld))
+        #expect(model.hotkey.shortcutMessage?.contains("Still using") == false)
+        #expect(model.hotkey.shortcutMessage?.contains("No hotkey is active") == true)
 
         other.invalidate() // the other app let go
-        model.retryHotkeyIfNeeded() // zclack became active
-        #expect(model.hotkeyError == nil)
+        model.hotkey.retryIfNeeded() // zclack became active
+        #expect(model.hotkey.error == nil)
         #expect(!isFree(held))
     }
 }
@@ -1457,14 +1457,14 @@ extension AppModelTests {
     @Test func aHotkeyThatTakesACharacterFromTypingSaysSoButIsNoProblem() {
         let optionE = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))
         let model = makeModel(takenCharacter: { $0 == optionE ? "´" : nil })
-        #expect(model.hotkeyNote == nil)
+        #expect(model.hotkey.note == nil)
         let problem = model.menuStatus.problem
-        #expect(model.changeShortcut(optionE))
-        #expect(model.hotkeyNote?.contains("normally types ´") == true)
-        #expect(model.hotkeyWarning == nil)
+        #expect(model.hotkey.changeShortcut(optionE))
+        #expect(model.hotkey.note?.contains("normally types ´") == true)
+        #expect(model.hotkey.warning == nil)
         #expect(model.menuStatus.problem == problem)
-        model.resetShortcut()
-        #expect(model.hotkeyNote == nil)
+        model.hotkey.resetShortcut()
+        #expect(model.hotkey.note == nil)
     }
 
     @Test func aLayoutChangeThatMakesTheHotkeyReservedWarns() {
@@ -1474,17 +1474,17 @@ extension AppModelTests {
         let layout = Layout()
         let model = makeModel(reservedKeys: { layout.keys })
         let commandPeriod = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey))
-        #expect(model.changeShortcut(commandPeriod)) // ⌘. on a US layout
-        #expect(model.hotkeyWarning == nil)
+        #expect(model.hotkey.changeShortcut(commandPeriod)) // ⌘. on a US layout
+        #expect(model.hotkey.warning == nil)
 
         layout.keys = dvorak // that key now types "v": the hotkey is ⌘V
-        model.inputSourceChanged()
-        #expect(model.shortcut == commandPeriod) // never changed behind the user's back
-        #expect(model.hotkeyWarning?.contains("pick another in Settings") == true)
+        model.hotkey.inputSourceChanged()
+        #expect(model.hotkey.shortcut == commandPeriod) // never changed behind the user's back
+        #expect(model.hotkey.warning?.contains("pick another in Settings") == true)
 
         layout.keys = .us
-        model.inputSourceChanged()
-        #expect(model.hotkeyWarning == nil)
+        model.hotkey.inputSourceChanged()
+        #expect(model.hotkey.warning == nil)
     }
 }
 
@@ -1721,14 +1721,14 @@ extension AppModelTests {
         }
         #expect(read(makeModel()).menuStatus.problem == nil)
         let shared = read(makeModel(systemConflict: { _ in true }))
-        shared.inputSourceChanged()
+        shared.hotkey.inputSourceChanged()
         #expect(shared.menuStatus.problem == .hotkeyConflict)
         var keys = HotkeyCenter.Shortcut.ReservedKeys.us
         let reserved = read(makeModel(reservedKeys: { keys }))
         let commandPeriod = HotkeyCenter.Shortcut(keyCode: UInt32(kVK_ANSI_Period), modifiers: UInt32(cmdKey))
-        #expect(reserved.changeShortcut(commandPeriod))
+        #expect(reserved.hotkey.changeShortcut(commandPeriod))
         keys = .init(paste: UInt32(kVK_ANSI_Period), standard: []) // that key now types "v"
-        reserved.inputSourceChanged()
+        reserved.hotkey.inputSourceChanged()
         #expect(reserved.menuStatus.problem == .chooseHotkey)
         store.removeObject(forKey: "hotkeyKeyCode")
         store.removeObject(forKey: "hotkeyModifiers")
@@ -1759,11 +1759,11 @@ extension AppModelTests {
         store.set(false, forKey: "aiCleanup")
         store.set("appleOnly", forKey: "speechMode")
         let model = makeModel()
-        #expect(model.hotkeyMode == .toggle)
+        #expect(model.hotkey.mode == .toggle)
         #expect(!model.cleanupRules)
         #expect(!model.aiCleanup)
         #expect(model.speechMode == .appleOnly)
-        model.hotkeyMode = .holdToTalk
+        model.hotkey.mode = .holdToTalk
         model.cleanupRules = true
         model.aiCleanup = true
         model.speechMode = .parakeet

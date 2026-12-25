@@ -10,29 +10,29 @@ struct GeneralSettings: View {
                 LabeledContent("Dictation hotkey") {
                     ShortcutRecorder(model: model)
                 }
-                if model.isRecordingShortcut {
+                if model.hotkey.isRecording {
                     SettingsNote("Press the new shortcut, with at least one of ⌃, ⌥ or ⌘ (or a function key). Esc cancels.")
                 }
-                if let message = model.shortcutMessage {
+                if let message = model.hotkey.shortcutMessage {
                     SettingsNote(message, warning: true)
                 }
-                if let error = model.hotkeyError {
+                if let error = model.hotkey.error {
                     SettingsNote(error, warning: true)
                 }
-                if let warning = model.hotkeyWarning {
+                if let warning = model.hotkey.warning {
                     SettingsNote(warning, warning: true)
                 }
-                if let note = model.hotkeyNote {
+                if let note = model.hotkey.note {
                     SettingsNote(note, warning: true)
                 }
             }
             Section {
-                Picker("Hotkey mode", selection: Bindable(model).hotkeyMode) {
+                Picker("Hotkey mode", selection: Bindable(model.hotkey).mode) {
                     Text("Hold to Talk").tag(HotkeyMode.holdToTalk)
                     Text("Press to Toggle").tag(HotkeyMode.toggle)
                 }
                 .pickerStyle(.radioGroup)
-                SettingsNote(model.hotkeyMode == .holdToTalk
+                SettingsNote(model.hotkey.mode == .holdToTalk
                     ? "Hold the hotkey while you speak; release it to insert the text."
                     : "Press the hotkey to start; press it again to insert the text.")
             }

@@ -84,7 +84,7 @@ private func settle() async throws { try await Task.sleep(for: .milliseconds(250
         try await check("try it, paste skipped", .tryIt)
         world.loginService.afterRegister = .requiresApproval
         model.loginItem.set(true)
-        model.inputSourceChanged() // the hotkey warning, the longest note
+        model.hotkey.inputSourceChanged() // the hotkey warning, the longest note
         try await check("approval needed and a hotkey warning", .tryIt)
         world.paste = true
         model.permissions.refresh()

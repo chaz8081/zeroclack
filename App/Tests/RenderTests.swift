@@ -167,14 +167,14 @@ struct RenderTests {
         try Self.setup("4-try-no-paste-not-installed", copies)
         // The most this step can hold: a long hotkey warning and approval needed.
         let busy = await world(paste: false, hotkeyConflict: true)
-        busy.model.inputSourceChanged()
+        busy.model.hotkey.inputSourceChanged()
         busy.model.skipPasteSetup()
         busy.loginService.status = .requiresApproval
         busy.model.loginItem.refresh()
-        busy.model.hotkeyMode = .toggle
+        busy.model.hotkey.mode = .toggle
         try Self.setup("4-try-busy", busy)
         let refused = await world(hotkeyConflict: true)
-        refused.model.inputSourceChanged()
+        refused.model.hotkey.inputSourceChanged()
         refused.loginService.fails = true
         refused.model.loginItem.set(true)
         try Self.setup("4-try-login-error", refused)
@@ -182,10 +182,10 @@ struct RenderTests {
         defer { taken.center.invalidate() }
         // With approval needed too: the most this step can hold with a hotkey error.
         let failed = await world(paste: false)
-        failed.model.changeShortcut(taken.shortcut)
-        failed.model.activateHotkey()
-        defer { failed.model.deactivateHotkey() }
-        #expect(failed.model.hotkeyError != nil)
+        failed.model.hotkey.changeShortcut(taken.shortcut)
+        failed.model.hotkey.activate()
+        defer { failed.model.hotkey.deactivate() }
+        #expect(failed.model.hotkey.error != nil)
         failed.model.skipPasteSetup()
         failed.loginService.status = .requiresApproval
         failed.model.loginItem.refresh()
@@ -263,17 +263,17 @@ struct RenderTests {
         try Self.settings("general", fine, .general)
         try Self.settings("general-permissions-off", await world(microphone: .denied, paste: false), .general)
         let conflict = await world(hotkeyConflict: true)
-        conflict.model.inputSourceChanged()
+        conflict.model.hotkey.inputSourceChanged()
         try Self.settings("general-hotkey-conflict", conflict, .general)
         let accent = await world()
-        #expect(accent.model.changeShortcut(.init(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))))
+        #expect(accent.model.hotkey.changeShortcut(.init(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))))
         try Self.settings("general-hotkey-takes-character", accent, .general)
         let taken = try Self.takenHotkey()
         defer { taken.center.invalidate() }
         let failed = await world()
-        failed.model.changeShortcut(taken.shortcut)
-        failed.model.activateHotkey()
-        defer { failed.model.deactivateHotkey() }
+        failed.model.hotkey.changeShortcut(taken.shortcut)
+        failed.model.hotkey.activate()
+        defer { failed.model.hotkey.deactivate() }
         try Self.settings("general-hotkey-error", failed, .general)
         try Self.settings("general-not-installed", await world(installed: false), .general)
         let approval = await world()

@@ -19,7 +19,7 @@ struct MenuContent: View {
         case .idle:
             // The hotkey is part of the title: as a menu shortcut it could fire twice, once
             // here and once as the global hotkey.
-            Button("Start Dictation (\(model.shortcutDisplay))") { model.toggleFromMenu() }
+            Button("Start Dictation (\(model.hotkey.shortcutDisplay))") { model.toggleFromMenu() }
                 .disabled(!model.engines.canDictate)
         }
         Button("Copy Last Dictation") { model.copyLastDictation() }

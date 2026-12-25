@@ -188,9 +188,9 @@ struct TryItStep: View {
     var body: some View {
         SetupStep(
             step: .tryIt, symbol: "waveform",
-            text: model.hotkeyMode == .holdToTalk
-                ? "Hold \(model.shortcutDisplay), say something, then let go."
-                : "Press \(model.shortcutDisplay), say something, then press it again."
+            text: model.hotkey.mode == .holdToTalk
+                ? "Hold \(model.hotkey.shortcutDisplay), say something, then let go."
+                : "Press \(model.hotkey.shortcutDisplay), say something, then press it again."
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 // A real text field and a real paste: the same path as in any other app.
@@ -220,7 +220,7 @@ struct TryItStep: View {
     }
 
     private var note: String? {
-        if let problem = Self.hotkeyNote(error: model.hotkeyError, warning: model.hotkeyWarning) { return problem }
+        if let problem = Self.hotkeyNote(error: model.hotkey.error, warning: model.hotkey.warning) { return problem }
         if !model.engines.canDictate { return "Loading Apple's speech model…" }
         if !model.permissions.accessibility { return "When zclack says \"Copied\", press ⌘V." }
         if model.speechMode == .parakeet, [.notStarted, .preparing].contains(model.engines.refinement) {
